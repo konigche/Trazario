@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Trazo · Levantamientos</title>
+<meta name="claude:search" content="Herramienta de croquis para levantamientos arquitectónicos: se dibuja a mano alzada con lápiz y el trazo se convierte en polígonos con rectas y curvas, con cotas que se corrigen con un teclado numérico flotante. Las líneas se ven como dibujo a mano pero la geometría es exacta, con muros de distintos grosores, intensidad de corrección ajustable y exportación a DXF para AutoCAD. Pensada para tabletas de tinta electrónica.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/architects-daughter@5.0.8/index.css">
+<style>
+/* VOICE: herramienta de campo, silenciosa y precisa, nivel de app nativa de Apple
+   IDEA: libreta de levantamiento: hoja blanca infinita, tinta, cotas a mano
+   PICTURE: el lienzo es la pantalla completa; las herramientas flotan en pastillas
+   COLOUR+TYPE: papel blanco, tinta negra, grafito; system-ui en la interfaz, Architects Daughter en cotas
+   LAYOUT: pastillas flotantes arriba, zoom abajo a la derecha, teclado flotante junto a la cota */
+:root{color-scheme:light;--ink:#0d0d0d;--g1:#6b6b6b;--g2:#d6d6d6;--g3:#f2f2f2;--r:14px}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#fff;color:var(--ink);font:15px/1.35 system-ui,-apple-system,"SF Pro Text",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L15.6 5a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z"/><path d="M13.8 6.8l3.4 3.4"/><path d="M4 20l4.6-1.2"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12.5V6.2a1.6 1.6 0 0 1 3.2 0V11"/><path d="M11.2 10.5V4.8a1.6 1.6 0 0 1 3.2 0v5.7"/><path d="M14.4 10.5V6.2a1.6 1.6 0 0 1 3.2 0v7.6c0 4-2.6 6.7-6.3 6.7-2.4 0-3.8-1-5-2.8l-2.4-3.7a1.5 1.5 0 0 1 2.4-1.8L8 14"/></symbol>
+  <symbol id="i-erase" viewBox="0 0 24 24"><path d="M15.2 4.8l4 4a1.8 1.8 0 0 1 0 2.5l-7.7 7.7H7.6l-3-3a1.8 1.8 0 0 1 0-2.5l8.1-8.7a1.8 1.8 0 0 1 2.5 0z"/><path d="M9.3 9.2l5.5 5.5"/><path d="M11.5 19H20"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4.5 9.5 9 5"/><path d="M4.5 9.5H15a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l4.5-4.5L15 5"/><path d="M19.5 9.5H9a5 5 0 0 0 0 10h3"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3.5v11"/><path d="M8 7.2l4-3.8 4 3.8"/><path d="M8.5 10.5H7a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5a2 2 0 0 0-2-2h-1.5"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><rect x="8.5" y="8.5" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.9 12a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4l.9-12"/><path d="M10.2 11v5.5M13.8 11v5.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5.5h9.5A1.5 1.5 0 0 1 20 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3.8 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></symbol>
+  <symbol id="i-arc" viewBox="0 0 24 24"><path d="M4 18C4 10 8.5 5.5 12 5.5S20 10 20 18"/><circle cx="4" cy="18" r="1.3"/><circle cx="20" cy="18" r="1.3"/></symbol>
+  <symbol id="i-line" viewBox="0 0 24 24"><path d="M4.5 18.5l15-13"/><circle cx="4.5" cy="18.5" r="1.3"/><circle cx="19.5" cy="5.5" r="1.3"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path d="M8 10h8M8 14h8"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3.5h6.5L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z"/><path d="M13 3.5V8h5M12 11.5v6M9 14.5h6"/></symbol>
+</svg>
+
+<style>
+#cv{position:fixed;inset:0;touch-action:none;display:block}
+.pill{position:fixed;display:flex;align-items:center;gap:2px;padding:4px;background:rgba(255,255,255,.96);border:1px solid var(--g2);border-radius:var(--r);box-shadow:0 1px 2px rgba(0,0,0,.06),0 6px 18px rgba(0,0,0,.08);z-index:5}
+.ib{appearance:none;border:0;background:transparent;color:var(--ink);width:44px;height:44px;border-radius:10px;display:grid;place-items:center;cursor:pointer;padding:0;font:inherit}
+.ib:disabled{color:#bcbcbc;cursor:default}
+.ib.on{background:var(--ink);color:#fff}
+.ib:focus-visible,.key:focus-visible,.seg button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.div{width:1px;height:26px;background:var(--g2);margin:0 4px;flex:none}
+#pTop{top:12px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 24px);overflow-x:auto;scrollbar-width:none}
+#pHist{top:12px;left:12px}
+#pDoc{top:12px;right:12px}
+#pZoom{bottom:12px;right:12px}
+.th{width:44px;height:44px;border-radius:10px;border:0;background:transparent;display:grid;grid-template-rows:1fr auto;align-items:center;justify-items:center;padding:7px 0 5px;cursor:pointer;color:var(--ink);font:600 10.5px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.th i{display:block;width:26px;border-radius:1px;background:repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 3.2px);box-shadow:inset 0 0 0 1px currentColor}
+.th[data-th="0"] i{height:2px;background:currentColor;box-shadow:none}
+.th.on{background:var(--ink);color:#fff}
+@media(max-width:820px){#pHist{top:68px}#pDoc{top:68px}.pop{top:124px}}
+</style>
+<div class="pill" id="pHist">
+  <button class="ib" id="undo" aria-label="Deshacer" title="Deshacer"><svg class="i"><use href="#i-undo"/></svg></button>
+  <button class="ib" id="redo" aria-label="Rehacer" title="Rehacer"><svg class="i"><use href="#i-redo"/></svg></button>
+</div>
+<div class="pill" id="pTop">
+  <button class="ib on" data-tool="pen" aria-label="Lápiz" title="Lápiz"><svg class="i"><use href="#i-pen"/></svg></button>
+  <button class="ib" data-tool="pan" aria-label="Mover" title="Mover"><svg class="i"><use href="#i-hand"/></svg></button>
+  <button class="ib" data-tool="erase" aria-label="Borrador" title="Borrador"><svg class="i"><use href="#i-erase"/></svg></button>
+  <span class="div"></span>
+  <div id="thk" style="display:flex;gap:2px" role="group" aria-label="Grosor de muro">
+    <button class="th on" data-th="0" title="Línea"><i></i>Línea</button>
+    <button class="th" data-th="0.10" title="Muro 10 cm"><i style="height:4px"></i>10</button>
+    <button class="th" data-th="0.12" title="Muro 12 cm"><i style="height:5px"></i>12</button>
+    <button class="th" data-th="0.15" title="Muro 15 cm"><i style="height:6px"></i>15</button>
+    <button class="th" data-th="0.20" title="Muro 20 cm"><i style="height:8px"></i>20</button>
+    <button class="th" data-th="0.25" title="Muro 25 cm"><i style="height:10px"></i>25</button>
+    <button class="th" data-th="0.30" title="Muro 30 cm"><i style="height:12px"></i>30</button>
+  </div>
+</div>
+<div class="pill" id="pDoc">
+  <button class="ib" id="setBtn" aria-label="Ajustes" title="Ajustes"><svg class="i"><use href="#i-sliders"/></svg></button>
+  <button class="ib" id="dxf" aria-label="Exportar DXF" title="Exportar DXF"><svg class="i"><use href="#i-share"/></svg></button>
+</div>
+<div class="pill" id="pZoom">
+  <button class="ib" id="zOut" aria-label="Alejar"><svg class="i"><use href="#i-minus"/></svg></button>
+  <button class="ib" id="fit" aria-label="Encuadrar"><svg class="i"><use href="#i-fit"/></svg></button>
+  <button class="ib" id="zIn" aria-label="Acercar"><svg class="i"><use href="#i-plus"/></svg></button>
+</div>
+<canvas id="cv"></canvas>
+
+<style>
+#pSel{bottom:12px;left:50%;transform:translateX(-50%);gap:6px;padding:4px 4px 4px 14px;font-weight:600;font-size:14px}
+#pSel[hidden],.pop[hidden],.pad[hidden],.toast[hidden]{display:none}
+.pop{position:fixed;top:68px;right:12px;width:min(340px,calc(100vw - 24px));background:#fff;border:1px solid var(--g2);border-radius:18px;box-shadow:0 10px 40px rgba(0,0,0,.14);z-index:9;padding:6px 0}
+.pop h3{margin:10px 18px 4px;font-size:12px;font-weight:600;color:var(--g1)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;min-height:50px}
+.row+.row{border-top:1px solid var(--g3)}
+.row small{display:block;color:var(--g1);font-size:12.5px;margin-top:2px}
+.sw{appearance:none;width:51px;height:31px;border-radius:16px;background:var(--g2);position:relative;flex:none;cursor:pointer;margin:0}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .18s}
+.sw:checked{background:var(--ink)}.sw:checked::after{left:22px}
+.rng{display:grid;gap:8px;padding:12px 18px 14px}
+.rng .lab{display:flex;justify-content:space-between;font-weight:500}
+.rng output{font-variant-numeric:tabular-nums;color:var(--g1)}
+input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
+.ends{display:flex;justify-content:space-between;font-size:12px;color:var(--g1)}
+.tip{margin:4px 18px 10px;padding:10px 12px;background:var(--g3);border-radius:12px;font-size:13px;line-height:1.4}
+.danger{appearance:none;border:0;background:none;color:#c00;font:600 15px system-ui,sans-serif;padding:0;cursor:pointer;display:flex;gap:8px;align-items:center;min-height:44px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;pointer-events:none;background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;z-index:12;font-size:14px;max-width:90vw;text-align:center}
+</style>
+<div class="pill" id="pSel" hidden>
+  <span id="selTxt">Muro 15 cm</span>
+  <button class="ib" id="del" aria-label="Borrar trazo" title="Borrar trazo"><svg class="i"><use href="#i-trash"/></svg></button>
+  <button class="ib" id="desel" aria-label="Quitar selección" title="Quitar selección"><svg class="i"><use href="#i-x"/></svg></button>
+</div>
+<div class="pop" id="pop" hidden role="dialog" aria-label="Ajustes">
+  <h3>Trazo</h3>
+  <div class="rng">
+    <div class="lab"><span>Corrección del trazo</span><output id="kOut">50%</output></div>
+    <input type="range" id="kRng" min="0" max="100" step="5" value="50" aria-label="Intensidad de corrección">
+    <div class="ends"><span>Respeta tu mano</span><span>Geometría limpia</span></div>
+  </div>
+  <div class="row"><div>Orto<small>Endereza a 0° y 90° lo que ya va casi recto</small></div><input type="checkbox" class="sw" id="orto" checked></div>
+  <div class="row"><div>Dibujar con el dedo<small>Si está apagado, el dedo mueve y hace zoom</small></div><input type="checkbox" class="sw" id="finger"></div>
+  <h3>Pantalla de tinta</h3>
+  <div class="tip">Para menos retraso en la Viwoods: en Ajustes, en la configuración de pantalla por app, pon Chrome en el refresco más rápido. Mientras dibujas, la app solo pinta el trazo nuevo y no redibuja el plano.</div>
+  <div class="row"><button class="danger" id="new"><svg class="i"><use href="#i-doc"/></svg>Hoja nueva</button></div>
+</div>
+
+<style>
+.pad{position:fixed;width:280px;background:#fff;border:1px solid var(--g2);border-radius:20px;box-shadow:0 12px 44px rgba(0,0,0,.18);z-index:10;padding:8px 10px 10px;touch-action:none}
+.padh{display:flex;align-items:center;gap:6px;height:34px;cursor:grab}
+.padh .t{flex:1;font-size:13px;font-weight:600;color:var(--g1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.padh svg{color:#aaa}
+.seg{display:flex;background:var(--g3);border-radius:10px;padding:2px;gap:2px;margin:4px 0 8px}
+.seg button{flex:1;appearance:none;border:0;background:transparent;border-radius:8px;height:32px;font:600 13px system-ui,sans-serif;color:var(--g1);cursor:pointer}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.val{display:flex;align-items:baseline;justify-content:flex-end;gap:6px;height:56px;padding:0 12px;border-radius:12px;border:1.5px solid var(--ink);margin-bottom:8px;font-variant-numeric:tabular-nums}
+.val b{font:600 32px/56px system-ui,sans-serif;letter-spacing:-.5px}
+.val b.fresh{background:var(--ink);color:#fff;border-radius:6px;padding:0 6px;line-height:44px}
+.val span{color:var(--g1);font-size:16px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.anc{display:flex;align-items:center;gap:10px;margin:-2px 0 8px;font-size:13px;color:var(--g1)}.anc .seg{flex:1;margin:0}.seg.sm button{height:28px;font-size:12.5px}
+.key{appearance:none;border:0;height:50px;border-radius:12px;background:var(--g3);font:500 22px system-ui,sans-serif;color:var(--ink);cursor:pointer;display:grid;place-items:center;padding:0}
+.key:active{background:var(--g2)}
+.key.ok{background:var(--ink);color:#fff;grid-row:span 2;height:auto}
+.key.soft{background:#fff;border:1px solid var(--g2)}
+</style>
+<div class="pad" id="pad" hidden role="dialog" aria-label="Medida">
+  <div class="padh" id="padh"><svg class="i"><use href="#i-grip"/></svg><span class="t" id="padT">Lado 1</span><button class="ib" id="kCancel" aria-label="Cancelar" style="width:34px;height:34px"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="seg" id="seg"><button data-f="len" class="on">Longitud</button><button data-f="ang">Ángulo</button></div>
+  <div class="val"><b id="vNum" class="fresh">0.00</b><span id="vUnit">m</span></div>
+  <div class="anc"><span>Queda fijo</span><div class="seg sm" id="ancSeg"><button data-a="a" class="on">Inicio</button><button data-a="b">Final</button></div></div>
+  <div class="keys" id="keys">
+    <button class="key" data-k="7">7</button><button class="key" data-k="8">8</button><button class="key" data-k="9">9</button><button class="key soft" data-k="back" aria-label="Borrar"><svg class="i"><use href="#i-back"/></svg></button>
+    <button class="key" data-k="4">4</button><button class="key" data-k="5">5</button><button class="key" data-k="6">6</button><button class="key soft" data-k="curve" id="kCurve" aria-label="Recta o curva"><svg class="i"><use href="#i-arc"/></svg></button>
+    <button class="key" data-k="1">1</button><button class="key" data-k="2">2</button><button class="key" data-k="3">3</button><button class="key ok" data-k="ok" aria-label="Aceptar"><svg class="i"><use href="#i-check"/></svg></button>
+    <button class="key" data-k=".">.</button><button class="key" data-k="0">0</button><button class="key" data-k="neg">±</button>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="src/app.js"></script>
+</body>
+</html>
