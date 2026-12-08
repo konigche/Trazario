@@ -354,7 +354,7 @@ Como en ArchiCAD, la línea que dibujas y cuyas medidas escribes puede ser la ca
 - `tools/leer_dwg.py`: lector independiente del escritor, escrito a partir de la especificación. Revisa CRC de cada sección y objeto, que cada objeto consuma exactamente sus bits, el mapa de objetos, y que cada handle apunte a un objeto del tipo correcto (cadenas de entidades, capas, bloques, diccionarios, layouts). Lee sin errores los DWG 2000 guardados por AutoCAD de las muestras de LibreDWG.
 - `tools/comparar_dwg_dxf.py`: compara entidad por entidad el DWG con el DXF del que salió (ezdxf).
 - El cargador DWG de ezdxf revisa además el CRC del encabezado y de las variables.
-- Falta abrirlo en AutoCAD real; hasta entonces `EscritorDwg.LISTO = false` y la app no ofrece DWG.
+- Rafael abrió el DWG de prueba en su AutoCAD sin que pidiera reparar (8 de diciembre); desde entonces `EscritorDwg.LISTO = true` y la app ofrece DWG.
 
 ### 6.5 Cambios al formato de datos
 

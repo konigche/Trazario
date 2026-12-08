@@ -102,8 +102,8 @@ internal class BitsOut {
 }
 
 object EscritorDwg {
-    /** La app ofrece DWG solo cuando esto es true. */
-    const val LISTO = false
+    /** La app ofrece DWG solo cuando esto es true. Rafael abrió el DWG de prueba en AutoCAD sin reparar (8 dic 2026). */
+    const val LISTO = true
 
     // ---------- CRC y codificaciones de bytes ----------
     private val TABLA = IntArray(256) { i -> var c = i; repeat(8) { c = if (c and 1 != 0) (c ushr 1) xor 0xA001 else c ushr 1 }; c }
