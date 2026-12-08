@@ -457,12 +457,37 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             val ar = abs(areaOf(P))
             if (ar * view.z * view.z > 6000) {
                 // obstáculos: los otros trazos que pasan por adentro del cuarto
-                val obst = ArrayList<Pair<Pt, Pt>>()
-                for (o in shapes) { if (o === s) continue; val dd = dense(o, 4 / view.z); for (q in 0 until dd.size - 1) obst.add(dd[q] to dd[q + 1]) }
-                val g = toS(polylabel(P, Js.max(.005, 2 / view.z), obst))
+                val g = toS(etiquetaArea(s))
                 c.font("15px $font"); c.fillStyle("#444"); c.textAlign("center"); c.textBaseline("middle"); c.fillText("${Js.toFixed(ar, 2)} m²", g.x, g.y)
             }
         }
+    }
+
+    /** Firma de la geometría de todos los trazos: si no cambia, los puntos de las áreas siguen valiendo. */
+    private var firmaGeo = 0L
+    private val cacheArea = HashMap<Int, Pair<Long, Pt>>()
+    private fun calcularFirmaGeo(): Long {
+        var h = 1125899906842597L
+        for (o in shapes) { h = 31 * h + o.id; h = 31 * h + (if (o.closed) 1 else 0)
+            for (p in o.pts) { h = 31 * h + p.x.toRawBits(); h = 31 * h + p.y.toRawBits() }
+            for (b in o.bulge) h = 31 * h + b.toRawBits() }
+        return h
+    }
+
+    /**
+     * Punto donde va el área de un cuarto (en el mundo). Se calcula en metros con precisión fija, sin depender del
+     * zoom, y se guarda hasta que cambie la geometría: así mover o acercar el plano no lo recalcula (era el 90 % del
+     * tiempo de cada repintado).
+     */
+    private fun etiquetaArea(s: Forma): Pt {
+        cacheArea[s.id]?.let { (f, p) -> if (f == firmaGeo) return p }
+        val P = dense(s, .25)
+        val obst = ArrayList<Pair<Pt, Pt>>()
+        for (o in shapes) { if (o === s) continue; val dd = dense(o, .25); for (q in 0 until dd.size - 1) obst.add(dd[q] to dd[q + 1]) }
+        val g = polylabel(P, .02, obst)
+        if (cacheArea.size > 256) cacheArea.clear()
+        cacheArea[s.id] = firmaGeo to g
+        return g
     }
 
     /** ¿La caja de una etiqueta (centro, ángulo, ancho, alto en px) tapa otra etiqueta u otro trazo? */
@@ -492,6 +517,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         var x = ((view.x % gp) + gp) % gp
         while (x < W) { var y = ((view.y % gp) + gp) % gp; while (y < H) { c.fillRect(x - 1, y - 1, 2.0, 2.0); y += gp }; x += gp }
         labels = ArrayList()
+        if (!compat) firmaGeo = calcularFirmaGeo()
         for (s in shapes) fillShape(c, s)
         for (s in shapes) inkShape(c, s)
         for (s in shapes) if (!s.closed) patchT(c, s)
