@@ -19,12 +19,15 @@ App de levantamientos arquitectónicos: dibujo a mano alzada que se corrige a po
 - `web/dist/trazo-standalone.html`: un solo archivo igual al publicado en claude.ai. Regenéralo con el script inline de `app.js` si cambias la web.
 - `tools/smoke_test.py`: prueba de humo con Playwright (usa `window.__trazo`). **Córrela después de cada cambio.**
 - `tools/check_dxf.py`: valida un DXF con ezdxf.
+- `tools/leer_dwg.py` y `tools/comparar_dwg_dxf.py`: validan los DWG R2000 que escribe `EscritorDwg` (los genera `DwgTest` en `android/core/build/salidas/dwg`).
 
 ## Comandos
 ```bash
 python3 -m http.server -d web 8000
 python3 tools/smoke_test.py
 python3 tools/check_dxf.py salida.dxf
+python3 tools/leer_dwg.py android/core/build/salidas/dwg/*.dwg
+python3 tools/comparar_dwg_dxf.py android/core/build/salidas/dwg
 ```
 
 ## Siguiente trabajo previsto

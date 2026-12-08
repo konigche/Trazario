@@ -96,7 +96,7 @@ Un solo repo, para que los vectores, la web y Android cambien juntos en el mismo
 
 - **Herramientas:** Kotlin 2.x, JDK 17, Gradle con catálogo de versiones. compileSdk 36 (lo que usa el SDK de Viwoods).
 - **El plano es una `View` propia** (`PlanoView`). La tinta de Viwoods necesita un `Bitmap` y el origen de la vista en pantalla, y necesitamos control total de la entrada. Como en la web, hay dos capas: un bitmap con el plano completo y la vista, que en pan o zoom solo transforma ese bitmap.
-- **La interfaz flotante es Compose** encima del plano. Sin ripple ni animaciones (tema propio con `indication = null`).
+- **La interfaz flotante son `View` propias** encima del plano (se cambió Compose por Views el 8 de diciembre: sin AndroidX, menos dependencias de Google y se puede revisar que compila sin el SDK). Sin ripple ni animaciones. El módulo `:tinta` quedó dentro de `:app`.
 - **Iconos:** los `<symbol>` SVG de `index.html` se convierten a `VectorDrawable` con los mismos trazos. Los iconos nuevos se dibujan con el mismo grosor de 1.7, extremos redondeados y cuadrícula de 24.
 - **Tipografías:** interfaz en Roboto, que es lo que hoy muestra Chrome en la Viwoods. **Architects Daughter** (licencia OFL) para cotas, empaquetada en el APK y también en la web (corrige el #13).
 - **perfect-freehand** (MIT) se porta a Kotlin dentro de `:core`, con atribución, y se valida con vectores generados por la librería JS 1.2.2.
@@ -348,6 +348,13 @@ Como en ArchiCAD, la línea que dibujas y cuyas medidas escribes puede ser la ca
 - Antes de 1.0, se abre en AutoCAD real (y en BricsCAD si está a la mano).
 
 **Rafael eligió el escritor propio** (8 de diciembre). Si en F5 resultara demasiado frágil, el respaldo es el ODA SDK, previa consulta.
+
+**Cómo quedó (8 de diciembre):** `EscritorDwg` en `:core` convierte el mismo DXF que exporta la app en un DWG R2000 (polilíneas como LWPOLYLINE, cotas alineadas reales con su bloque `*D`, unidades en metros). Compilar LibreDWG aquí no fue posible, así que la verificación es propia:
+
+- `tools/leer_dwg.py`: lector independiente del escritor, escrito a partir de la especificación. Revisa CRC de cada sección y objeto, que cada objeto consuma exactamente sus bits, el mapa de objetos, y que cada handle apunte a un objeto del tipo correcto (cadenas de entidades, capas, bloques, diccionarios, layouts). Lee sin errores los DWG 2000 guardados por AutoCAD de las muestras de LibreDWG.
+- `tools/comparar_dwg_dxf.py`: compara entidad por entidad el DWG con el DXF del que salió (ezdxf).
+- El cargador DWG de ezdxf revisa además el CRC del encabezado y de las variables.
+- Falta abrirlo en AutoCAD real; hasta entonces `EscritorDwg.LISTO = false` y la app no ofrece DWG.
 
 ### 6.5 Cambios al formato de datos
 
