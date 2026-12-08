@@ -210,6 +210,8 @@ Lo cubre `tools/smoke_test.py` (Playwright + ezdxf). Todo pasa en Chromium de es
 
 ## 9. Migración a Kotlin (Android)
 
+> Plan detallado, con fases, verificación de paridad y decisión por bug: [`docs/MIGRACION_KOTLIN.md`](docs/MIGRACION_KOTLIN.md). Ahí también están siete bugs nuevos (#18 a #24) encontrados al revisar el código.
+
 ### Por qué
 La Viwoods pinta su propia tinta rápida en una capa del sistema (WritingSurface, ~81 Hz) que solo es accesible desde una app nativa. Desde Chrome no hay forma de usarla, y en otras tabletas de tinta electrónica se reportan 200–300 ms de retraso en canvas web. Además, los ajustes de firmware 3.12+ permiten fijar el modo de refresco por app, lo cual ayuda pero no resuelve.
 

@@ -28,6 +28,7 @@ python3 tools/check_dxf.py salida.dxf
 ```
 
 ## Siguiente trabajo previsto
+Plan completo en `docs/MIGRACION_KOTLIN.md` (la interfaz se conserva tal cual; la web es el oráculo de paridad).
 1. Extraer `web/src/core/` sin DOM (geometría, reconocimiento, solver, uniones, DXF) con pruebas por vectores JSON en `testdata/`.
 2. Proyecto `android/` en Kotlin: módulo `:core` portado 1:1 y `:app` con tinta rápida de Viwoods (`ENoteSetting`, ver HANDOFF §9).
 3. Bugs de HANDOFF §8, empezando por el #2 y el #4.
