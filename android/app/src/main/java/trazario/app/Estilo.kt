@@ -1,0 +1,168 @@
+package trazario.app
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Build
+import trazario.core.Svg
+
+/**
+ * El lenguaje visual de la web (index.html), en dp:
+ * --ink #0d0d0d, --g1 #6b6b6b, --g2 #d6d6d6, --g3 #f2f2f2, radio 14, botones de 44, iconos de línea de 1.7.
+ */
+object Estilo {
+    const val INK = 0xFF0D0D0D.toInt()
+    const val G1 = 0xFF6B6B6B.toInt()
+    const val G2 = 0xFFD6D6D6.toInt()
+    const val G3 = 0xFFF2F2F2.toInt()
+    const val DESHABILITADO = 0xFFBCBCBC.toInt()
+    const val PELIGRO = 0xFFCC0000.toInt()
+    const val BLANCO = Color.WHITE
+
+    var densidad = 1f; private set
+    /** Pantalla de tinta electrónica: sin sombras ni grises de adorno. */
+    var tintaElectronica = false
+    lateinit var sistema: Typeface; private set
+    lateinit var sistemaMedio: Typeface; private set
+    lateinit var sistemaSemi: Typeface; private set
+    lateinit var sistemaNegrita: Typeface; private set
+    lateinit var mano: Typeface; private set
+
+    fun iniciar(ctx: Context) {
+        densidad = ctx.resources.displayMetrics.density
+        tintaElectronica = Build.MANUFACTURER.lowercase().contains("viwoods") || Build.BRAND.lowercase().contains("viwoods") || BuildConfig.FLAVOR == "viwoods"
+        sistema = Typeface.SANS_SERIF
+        if (Build.VERSION.SDK_INT >= 28) {
+            sistemaMedio = Typeface.create(Typeface.SANS_SERIF, 500, false)
+            sistemaSemi = Typeface.create(Typeface.SANS_SERIF, 600, false)
+            sistemaNegrita = Typeface.create(Typeface.SANS_SERIF, 700, false)
+        } else {
+            sistemaMedio = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            sistemaSemi = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            sistemaNegrita = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        mano = try { Typeface.createFromAsset(ctx.assets, "fonts/ArchitectsDaughter.ttf") } catch (_: Exception) { Typeface.SERIF }
+    }
+
+    fun dp(v: Float) = v * densidad
+    fun dp(v: Int) = (v * densidad + .5f).toInt()
+
+    fun texto(tamDp: Float, color: Int, tf: Typeface = sistema) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = dp(tamDp); this.color = color; typeface = tf; isSubpixelText = true
+    }
+
+    /** Sombra suave dibujada a mano (box-shadow), omitida en tinta electrónica. */
+    fun sombra(c: Canvas, r: RectF, radio: Float, dy: Float, blur: Float, alfa: Float) {
+        if (tintaElectronica || alfa <= 0f) return
+        val p = Paint(Paint.ANTI_ALIAS_FLAG); val pasos = 6
+        for (k in pasos downTo 1) {
+            val e = blur * k / pasos / 2
+            p.color = Color.argb((alfa * 255 / pasos * 1.2f).toInt().coerceIn(0, 255), 0, 0, 0)
+            val q = RectF(r.left - e, r.top - e + dy, r.right + e, r.bottom + e + dy)
+            c.drawRoundRect(q, radio + e, radio + e, p)
+        }
+    }
+
+    /** Fondo de pastilla: blanco, borde #d6d6d6 de 1 dp y sombra 0 1 2 .06 / 0 6 18 .08. */
+    fun pastilla(c: Canvas, r: RectF, radio: Float, sombraFuerte: Boolean = false) {
+        if (sombraFuerte) sombra(c, r, radio, dp(12f), dp(44f), .18f) else { sombra(c, r, radio, dp(1f), dp(2f), .06f); sombra(c, r, radio, dp(6f), dp(18f), .08f) }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG); p.color = if (sombraFuerte) BLANCO else Color.argb(245, 255, 255, 255)
+        c.drawRoundRect(r, radio, radio, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = G2
+        val i = RectF(r); i.inset(dp(.5f), dp(.5f)); c.drawRoundRect(i, radio - dp(.5f), radio - dp(.5f), p)
+    }
+}
+
+/** Iconos de línea de la web (viewBox 24×24, trazo 1.7, puntas redondas). */
+object Iconos {
+    private sealed class El { class P(val d: String) : El(); class Circ(val cx: Float, val cy: Float, val r: Float) : El(); class Rect(val x: Float, val y: Float, val w: Float, val h: Float, val rx: Float) : El() }
+    private fun p(vararg d: String) = d.map { El.P(it) }
+
+    private val defs: Map<String, List<El>> = mapOf(
+        "pen" to p("M4 20l1.2-4.6L15.6 5a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z", "M13.8 6.8l3.4 3.4", "M4 20l4.6-1.2"),
+        "hand" to p("M8 12.5V6.2a1.6 1.6 0 0 1 3.2 0V11", "M11.2 10.5V4.8a1.6 1.6 0 0 1 3.2 0v5.7", "M14.4 10.5V6.2a1.6 1.6 0 0 1 3.2 0v7.6c0 4-2.6 6.7-6.3 6.7-2.4 0-3.8-1-5-2.8l-2.4-3.7a1.5 1.5 0 0 1 2.4-1.8L8 14"),
+        "erase" to p("M15.2 4.8l4 4a1.8 1.8 0 0 1 0 2.5l-7.7 7.7H7.6l-3-3a1.8 1.8 0 0 1 0-2.5l8.1-8.7a1.8 1.8 0 0 1 2.5 0z", "M9.3 9.2l5.5 5.5", "M11.5 19H20"),
+        "undo" to p("M9 14L4.5 9.5 9 5", "M4.5 9.5H15a5 5 0 0 1 0 10h-3"),
+        "redo" to p("M15 14l4.5-4.5L15 5", "M19.5 9.5H9a5 5 0 0 0 0 10h3"),
+        "share" to p("M12 3.5v11", "M8 7.2l4-3.8 4 3.8", "M8.5 10.5H7a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5a2 2 0 0 0-2-2h-1.5"),
+        "sliders" to listOf(El.P("M4 7h9M17 7h3M4 17h3M11 17h9"), El.Circ(15f, 7f, 2f), El.Circ(9f, 17f, 2f)),
+        "plus" to p("M12 5v14M5 12h14"),
+        "minus" to p("M5 12h14"),
+        "fit" to listOf(El.P("M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"), El.Rect(8.5f, 8.5f, 7f, 7f, 1f)),
+        "trash" to p("M4.5 7h15M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2", "M6.5 7l.9 12a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4l.9-12", "M10.2 11v5.5M13.8 11v5.5"),
+        "check" to p("M5 12.5l4.5 4.5L19 7.5"),
+        "x" to p("M6.5 6.5l11 11M17.5 6.5l-11 11"),
+        "back" to p("M9 5.5h9.5A1.5 1.5 0 0 1 20 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3.8 12z", "M11.5 9.5l5 5M16.5 9.5l-5 5"),
+        "arc" to listOf(El.P("M4 18C4 10 8.5 5.5 12 5.5S20 10 20 18"), El.Circ(4f, 18f, 1.3f), El.Circ(20f, 18f, 1.3f)),
+        "line" to listOf(El.P("M4.5 18.5l15-13"), El.Circ(4.5f, 18.5f, 1.3f), El.Circ(19.5f, 5.5f, 1.3f)),
+        "grip" to p("M8 10h8M8 14h8"),
+        "doc" to p("M7 3.5h6.5L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z", "M13 3.5V8h5M12 11.5v6M9 14.5h6"),
+        // añadidos con el mismo trazo
+        "libreta" to p("M7 3.5h10.5A1.5 1.5 0 0 1 19 5v14a1.5 1.5 0 0 1-1.5 1.5H7z", "M7 3.5v17", "M4.5 7.5h4.5M4.5 12h4.5M4.5 16.5h4.5", "M11 8h5"),
+        "cara" to p("M5 8.5h13.5", "M15 5l3.5 3.5L15 12", "M19 15.5H5.5", "M9 12l-3.5 3.5L9 19"),
+        "chevron" to p("M14.5 5.5L8 12l6.5 6.5"),
+        "mas" to listOf(El.Circ(6f, 12f, .9f), El.Circ(12f, 12f, .9f), El.Circ(18f, 12f, .9f)),
+        "restaurar" to p("M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9", "M4.5 4.5V9H9"),
+        "carpeta" to p("M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"),
+        "dxf" to p("M12 3.5v11", "M8 10.8l4 3.7 4-3.7", "M5 17.5v1a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-1"),
+        "lapiz" to p("M4 20l1.2-4.6L15.6 5a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z"),
+    )
+
+    private val cache = HashMap<String, List<Path>>()
+
+    private fun rutas(nombre: String): List<Path> = cache.getOrPut(nombre) {
+        (defs[nombre] ?: emptyList()).map { e ->
+            val q = Path()
+            when (e) {
+                is El.P -> for (op in Svg.parse(e.d)) when (op) {
+                    is Svg.Op.M -> q.moveTo(op.x.toFloat(), op.y.toFloat())
+                    is Svg.Op.L -> q.lineTo(op.x.toFloat(), op.y.toFloat())
+                    is Svg.Op.C -> q.cubicTo(op.x1.toFloat(), op.y1.toFloat(), op.x2.toFloat(), op.y2.toFloat(), op.x.toFloat(), op.y.toFloat())
+                    Svg.Op.Z -> q.close()
+                }
+                is El.Circ -> q.addCircle(e.cx, e.cy, e.r, Path.Direction.CW)
+                is El.Rect -> q.addRoundRect(RectF(e.x, e.y, e.x + e.w, e.y + e.h), e.rx, e.rx, Path.Direction.CW)
+            }
+            q
+        }
+    }
+
+    private val pincel = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+
+    /** Dibuja el icono centrado en (cx, cy) con lado `lado` (22 dp en la web). */
+    fun dibujar(c: Canvas, nombre: String, cx: Float, cy: Float, lado: Float, color: Int, grosor: Float = 1.7f) {
+        val k = lado / 24f
+        c.save(); c.translate(cx - lado / 2, cy - lado / 2); c.scale(k, k)
+        pincel.color = color; pincel.strokeWidth = grosor
+        for (r in rutas(nombre)) c.drawPath(r, pincel)
+        c.restore()
+    }
+
+    /**
+     * Icono de línea de referencia: una esquina de muro (L) con la línea marcada en la cara interior, el eje o la cara exterior.
+     * Lo de adentro de la L es el cuarto.
+     */
+    fun referencia(c: Canvas, ref: String, cx: Float, cy: Float, lado: Float, color: Int) {
+        val k = lado / 24f
+        c.save(); c.translate(cx - lado / 2, cy - lado / 2); c.scale(k, k)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; this.color = color }
+        // achurado del muro, entre la cara exterior (4) y la interior (10)
+        val banda = Path().apply { moveTo(4f, 21f); lineTo(4f, 4f); lineTo(21f, 4f); lineTo(21f, 10f); lineTo(10f, 10f); lineTo(10f, 21f); close() }
+        c.save(); c.clipPath(banda)
+        p.strokeWidth = .9f; p.alpha = 150
+        var t = -20f; while (t < 30f) { c.drawLine(t, 24f, t + 24f, 0f, p); t += 3.2f }
+        c.restore(); p.alpha = 255
+        p.strokeWidth = 1.1f
+        c.drawPath(Path().apply { moveTo(4f, 21f); lineTo(4f, 4f); lineTo(21f, 4f) }, p)
+        c.drawPath(Path().apply { moveTo(10f, 21f); lineTo(10f, 10f); lineTo(21f, 10f) }, p)
+        // la línea de referencia, gruesa
+        val o = when (ref) { "e" -> 4f; "c" -> 7f; else -> 10f }
+        p.strokeWidth = 2.8f
+        c.drawPath(Path().apply { moveTo(o, 22f); lineTo(o, o); lineTo(22f, o) }, p)
+        c.restore()
+    }
+}

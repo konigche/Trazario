@@ -1,0 +1,320 @@
+package trazario.app
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import trazario.app.Estilo.dp
+import trazario.core.Formato
+import trazario.core.Js
+import trazario.core.Libretas
+import trazario.core.Plano
+import trazario.core.Prefs
+import trazario.core.Vista
+import trazario.core.deepCopy
+import java.util.concurrent.Executors
+
+/**
+ * La pantalla del plano: el lienzo y, encima, las pastillas flotantes de la web
+ * (historial, herramientas, documento, zoom, selección), el teclado flotante, los popovers y el aviso.
+ */
+@SuppressLint("ViewConstructor")
+class PantallaPlano(
+    ctx: Context,
+    private val libretas: Libretas,
+    val libreta: Libretas.InfoLibreta,
+    private val hoja: Formato.Hoja,
+    prefs: Prefs,
+    private val acciones: Acciones,
+) : ViewGroup(ctx) {
+    interface Acciones {
+        fun volver()
+        fun exportar(pl: Plano, nombre: String, formato: String, compartir: Boolean)
+        fun compartirRegistro()
+        fun prefsCambiadas(p: Prefs)
+    }
+
+    companion object {
+        /** Grosor elegido (se conserva entre hojas, como en la web durante la sesión). */
+        var grosorSesion = 0.0
+        private val guardador = Executors.newSingleThreadExecutor()
+    }
+
+    val pl = Plano(compat = false)
+    val plano = PlanoView(ctx, pl)
+    private val h = Handler(Looper.getMainLooper())
+
+    // pastilla de historial
+    private val bLibreta = BotonIcono(ctx, "libreta", "Volver a la libreta")
+    private val bDeshacer = BotonIcono(ctx, "undo", "Deshacer")
+    private val bRehacer = BotonIcono(ctx, "redo", "Rehacer")
+    private val pHist = Pastilla(ctx)
+    // herramientas
+    private val herramientas = listOf("pen" to BotonIcono(ctx, "pen", "Lápiz"), "pan" to BotonIcono(ctx, "hand", "Mover"), "erase" to BotonIcono(ctx, "erase", "Borrador"))
+    private val grosores = listOf(0.0 to ("Línea" to 2f), .10 to ("10" to 4f), .12 to ("12" to 5f), .15 to ("15" to 6f), .20 to ("20" to 8f), .25 to ("25" to 10f), .30 to ("30" to 12f))
+        .map { (t, e) -> BotonGrosor(ctx, t, e.first, e.second) }
+    private val refs = listOf(BotonRef(ctx, "i", "Int", "Referencia en la cara interior"), BotonRef(ctx, "c", "Eje", "Referencia en el eje"), BotonRef(ctx, "e", "Ext", "Referencia en la cara exterior"))
+    private val bMuro = BotonMuro(ctx)
+    private val pTop = Pastilla(ctx)
+    // documento y zoom
+    private val bAjustes = BotonIcono(ctx, "sliders", "Ajustes")
+    private val bExportar = BotonIcono(ctx, "share", "Exportar DXF o DWG")
+    private val pDoc = Pastilla(ctx)
+    private val pZoom = Pastilla(ctx)
+    // selección
+    private val selTxt = Etiqueta(ctx)
+    private val bCara = BotonIcono(ctx, "cara", "Cambiar cara del muro")
+    private val pSel = Pastilla(ctx, relleno = 14, hueco = 6)
+    // teclado, popovers, aviso
+    private val teclado = Teclado(ctx) { k -> tecla(k) }
+    private var popover: View? = null
+    private var popoverTipo = ""
+    private var panelAjustes: PanelAjustes? = null
+    private val aviso = Aviso(ctx)
+    private var celular = false
+
+    init {
+        clipChildren = false
+        pl.prefs = prefs.copy(); pl.curRef = prefs.ref; pl.curTh = grosorSesion
+        pl.padW = Teclado.ANCHO.toDouble(); pl.padH = Teclado.ALTO.toDouble()
+        addView(plano)
+        pHist.addView(bLibreta); pHist.addView(bDeshacer); pHist.addView(bRehacer)
+        for ((t, b) in herramientas) { b.alTocar = { pl.elegirHerramienta(t); actualizar() } }
+        for (b in grosores) b.alTocar = { pl.elegirGrosor(b.th); grosorSesion = pl.curTh; actualizar() }
+        for (b in refs) b.alTocar = { pl.elegirRef(b.ref); if (pl.sel() == null && pl.ed == null) { pl.prefs.ref = b.ref; acciones.prefsCambiadas(pl.prefs) }; actualizar() }
+        bMuro.alTocar = { alternarPopover("muro") }
+        armarHerramientas(false)
+        pDoc.addView(bAjustes); pDoc.addView(bExportar)
+        val zOut = BotonIcono(ctx, "minus", "Alejar"); val fit = BotonIcono(ctx, "fit", "Encuadrar"); val zIn = BotonIcono(ctx, "plus", "Acercar")
+        pZoom.addView(zOut); pZoom.addView(fit); pZoom.addView(zIn)
+        zOut.alTocar = { pl.alejar() }; zIn.alTocar = { pl.acercar() }; fit.alTocar = { pl.fit() }
+        pSel.addView(selTxt); pSel.addView(bCara)
+        val bBorrar = BotonIcono(ctx, "trash", "Borrar trazo"); val bQuitar = BotonIcono(ctx, "x", "Quitar selección")
+        pSel.addView(bBorrar); pSel.addView(bQuitar)
+        bBorrar.alTocar = { pl.borrarSeleccion() }; bQuitar.alTocar = { pl.quitarSeleccion() }; bCara.alTocar = { pl.cambiarCara() }
+        bLibreta.alTocar = { salir() }
+        bDeshacer.alTocar = { pl.deshacer() }; bRehacer.alTocar = { pl.rehacer() }
+        bAjustes.alTocar = { alternarPopover("ajustes") }
+        bExportar.alTocar = { alternarPopover("exportar") }
+        teclado.alArrastrar = { x, y -> pl.moverPad(x / Estilo.densidad.toDouble(), y / Estilo.densidad.toDouble()); requestLayout() }
+        for (v in listOf(pHist, pTop, pDoc, pZoom, pSel, teclado)) addView(v)
+        addView(aviso)
+        pSel.visibility = GONE; teclado.visibility = GONE
+
+        pl.alUi = { actualizar() }
+        pl.alAviso = { aviso.mostrar(it) }
+        pl.alGuardar = { guardarPronto() }
+        pl.alPrefs = { acciones.prefsCambiadas(it) }
+        plano.zonasExcluidas = { zonas() }
+        plano.permitirViwoods = prefs.tinta != "basica"
+        plano.alListo = { arrancar() }
+    }
+
+    private fun armarHerramientas(cel: Boolean) {
+        celular = cel
+        pTop.removeAllViews()
+        for ((_, b) in herramientas) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
+        pTop.addView(Divisor(context))
+        if (cel) pTop.addView(bMuro)
+        else {
+            for (b in grosores) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
+            pTop.addView(Divisor(context))
+            for (b in refs) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
+        }
+    }
+
+    private fun arrancar() {
+        val k = Estilo.densidad
+        pl.arrancar(plano.width / k.toDouble(), plano.height / k.toDouble(), hoja.shapes to hoja.nextId, pl.prefs)
+        pl.undoS.addAll(hoja.undo); pl.redoS = ArrayList(hoja.redo)
+        hoja.vista?.let { pl.view = it.copy(); pl.render() }
+        if (esEjemplo) aviso.mostrar("Plano de ejemplo · toca una cota para corregirla")
+        actualizar()
+    }
+
+    /** La primera hoja de la primera libreta trae el plano de ejemplo de la web. */
+    var esEjemplo = false
+
+    // ---------- estado → controles (ui() de la web) ----------
+    fun actualizar() {
+        val e = pl.estadoUi()
+        for ((t, b) in herramientas) b.activo = e.tool == t
+        for (b in grosores) b.activo = Js.abs(b.th - e.grosorActivo) < 1e-6
+        for (b in refs) b.activo = b.ref == e.refActiva
+        bMuro.fijar(e.grosorActivo, e.refActiva); bMuro.activo = popoverTipo == "muro"
+        bDeshacer.habilitado = e.puedeDeshacer; bRehacer.habilitado = e.puedeRehacer
+        pSel.visibility = if (e.selVisible) VISIBLE else GONE
+        selTxt.texto = e.selTexto ?: ""
+        bCara.visibility = if (e.puedeCambiarCara) VISIBLE else GONE
+        bAjustes.activo = popoverTipo == "ajustes"; bExportar.activo = popoverTipo == "exportar"
+        val t = pl.teclado()
+        if (pl.padVisible && t != null) {
+            teclado.mostrar(t); teclado.visibility = VISIBLE
+            if (t.aviso != null && t.aviso != ultimoAviso) aviso.mostrar(t.aviso!!)
+            ultimoAviso = t.aviso
+        } else { teclado.visibility = GONE; ultimoAviso = null }
+        if (!pl.popVisible && popover != null) cerrarPopover()
+        requestLayout()
+    }
+    private var ultimoAviso: String? = null
+
+    private fun tecla(k: String) {
+        if (k == "cancel") pl.closePad(false) else pl.key(k)
+        actualizar()
+    }
+
+    init {
+        teclado.campos.alElegir = { pl.elegirCampo(it); actualizar() }
+        teclado.ancla.alElegir = { pl.elegirAncla(it); actualizar() }
+        teclado.ajuste.alElegir = { pl.elegirAjuste(it); actualizar() }
+    }
+
+    // ---------- popovers ----------
+    private fun alternarPopover(tipo: String) {
+        if (popoverTipo == tipo) { cerrarPopover(); actualizar(); return }
+        cerrarPopover()
+        val v: View = when (tipo) {
+            "ajustes" -> PanelAjustes(context, pl.prefs, plano.permitirViwoods || EnoteViwoods().disponible() || BuildConfig.FLAVOR == "viwoods", plano.estadoTinta,
+                alCambiar = { p ->
+                    acciones.prefsCambiadas(p)
+                    val v = p.tinta != "basica"
+                    if (v != plano.permitirViwoods) { plano.permitirViwoods = v; panelAjustes?.estadoTinta(plano.estadoTinta) }
+                },
+                alHojaNueva = { cerrarPopover(); pl.hojaNueva(); actualizar() },
+                alRegistro = { cerrarPopover(); actualizar(); acciones.compartirRegistro() }).also { panelAjustes = it }
+            "exportar" -> {
+                val n = "${libreta.nombre} - ${hoja.nombre}"
+                val ops = ArrayList<Triple<String, String?, () -> Unit>>()
+                for (f in listOf("dxf", "dwg")) if (f == "dxf" || Exportar.hayDwg) {
+                    val F = f.uppercase()
+                    ops.add(Triple("Guardar $F", "dxf", { cerrarPopover(); actualizar(); acciones.exportar(pl, n, f, false) }))
+                    ops.add(Triple("Compartir $F", "share", { cerrarPopover(); actualizar(); acciones.exportar(pl, n, f, true) }))
+                }
+                Menu(context, "Exportar · 1 unidad = 1 m", ops)
+            }
+            else -> PanelMuro(context, grosores, refs)
+        }
+        popover = v; popoverTipo = tipo; pl.popVisible = true
+        addView(v, childCount - 1)
+        actualizar()
+    }
+
+    private fun cerrarPopover() {
+        val v = popover ?: return
+        if (v is PanelMuro) { removeView(v); armarHerramientas(celular) } else removeView(v)
+        popover = null; popoverTipo = ""; panelAjustes = null; pl.popVisible = false
+    }
+
+    // ---------- maquetación (posiciones del CSS) ----------
+    override fun onMeasure(w: Int, hh: Int) {
+        val W = MeasureSpec.getSize(w); val H = MeasureSpec.getSize(hh)
+        setMeasuredDimension(W, H)
+        val cel = W / Estilo.densidad < 600
+        if (cel != celular && popoverTipo != "muro") armarHerramientas(cel)
+        plano.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(H, MeasureSpec.EXACTLY))
+        for (v in listOf(pHist, pTop, pDoc, pZoom, pSel)) v.measure(0, 0)
+        teclado.measure(0, 0)
+        popover?.let { p ->
+            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar" -> 300; else -> 380 }
+            p.measure(MeasureSpec.makeMeasureSpec(Math.min(dp(ancho), W - dp(24)), if (popoverTipo == "muro") MeasureSpec.AT_MOST else MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(H - dp(140), MeasureSpec.AT_MOST))
+        }
+        aviso.maxWidth = (W * .9f).toInt(); aviso.measure(MeasureSpec.makeMeasureSpec((W * .9f).toInt(), MeasureSpec.AT_MOST), 0)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val W = r - l; val H = b - t; val angosta = W / Estilo.densidad <= 820
+        plano.layout(0, 0, W, H)
+        fun pon(v: View, x: Int, y: Int) = v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight)
+        val arriba = dp(if (angosta) 68 else 12)
+        pon(pTop, (W - pTop.measuredWidth) / 2, dp(12))
+        pon(pHist, dp(12), arriba)
+        pon(pDoc, W - dp(12) - pDoc.measuredWidth, arriba)
+        pon(pZoom, W - dp(12) - pZoom.measuredWidth, H - dp(12) - pZoom.measuredHeight)
+        pon(pSel, (W - pSel.measuredWidth) / 2, H - dp(12) - pSel.measuredHeight)
+        pl.padPos?.let { (x, y) -> pon(teclado, (x * Estilo.densidad).toInt(), (y * Estilo.densidad).toInt()) } ?: pon(teclado, -10000, 0)
+        popover?.let { p ->
+            when (popoverTipo) {
+                "muro" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), pTop.bottom + dp(8))
+                else -> pon(p, W - dp(12) - p.measuredWidth, if (angosta) dp(124) else dp(68))
+            }
+        }
+        pon(aviso, (W - aviso.measuredWidth) / 2, H - dp(76) - aviso.measuredHeight)
+    }
+
+    /** Rectángulos de los controles visibles (px locales del lienzo), para la entrada directa del lápiz. */
+    private fun zonas(): List<Rect> = listOfNotNull(pHist, pTop, pDoc, pZoom, pSel, teclado, popover).filter { it.visibility == VISIBLE && it.width > 0 }
+        .map { Rect(it.left, it.top, it.right, it.bottom) }
+
+    // ---------- guardar ----------
+    private val tareaGuardar = Runnable { guardarAhora() }
+    private fun guardarPronto() { h.removeCallbacks(tareaGuardar); h.postDelayed(tareaGuardar, 500) }
+
+    fun guardarAhora(despues: (() -> Unit)? = null) {
+        h.removeCallbacks(tareaGuardar)
+        if (!plano.listo) { despues?.invoke(); return }
+        val copia = Formato.Hoja(hoja.id, hoja.nombre, deepCopy(pl.shapes), pl.nextId, Vista(pl.view.x, pl.view.y, pl.view.z),
+            ArrayList(pl.undoS.takeLast(Formato.HISTORIAL)), ArrayList(pl.redoS.takeLast(Formato.HISTORIAL)), hoja.creada)
+        guardador.execute {
+            try { libretas.guardarHoja(libreta.id, copia) } catch (e: Exception) { Registro.log("Guardar falló: $e") }
+            if (despues != null) h.post(despues)
+        }
+    }
+
+    fun salir() { if (pl.ed != null) pl.closePad(true); acciones.volver() }
+
+    /** Atrás del sistema: cierra lo que esté abierto, y si no hay nada, vuelve a la libreta. */
+    fun atras(): Boolean {
+        when {
+            pl.padVisible -> { pl.closePad(false); actualizar() }
+            popover != null -> { cerrarPopover(); actualizar() }
+            else -> salir()
+        }
+        return true
+    }
+
+    fun tecla(code: Int, e: KeyEvent): Boolean {
+        val k = when (code) {
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> ('0' + (code - KeyEvent.KEYCODE_0)).toString()
+            in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> ('0' + (code - KeyEvent.KEYCODE_NUMPAD_0)).toString()
+            KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_NUMPAD_DOT -> "."
+            KeyEvent.KEYCODE_COMMA, KeyEvent.KEYCODE_NUMPAD_COMMA -> ","
+            KeyEvent.KEYCODE_DEL -> "Backspace"
+            KeyEvent.KEYCODE_FORWARD_DEL -> "Delete"
+            KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> "-"
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "Enter"
+            KeyEvent.KEYCODE_ESCAPE -> "Escape"
+            KeyEvent.KEYCODE_Z -> "z"
+            else -> return false
+        }
+        val usada = pl.teclaFisica(k, e.isCtrlPressed, e.isShiftPressed)
+        if (usada) actualizar()
+        return usada
+    }
+
+    fun pausar() { guardarAhora(); plano.detenerTinta() }
+    fun reanudar() { if (plano.listo) plano.iniciarTinta() }
+
+    /** Botón de muro del celular: muestra el grosor y la referencia actuales y abre su tarjeta. */
+    private class BotonMuro(ctx: Context) : Control(ctx, "Grosor y referencia del muro") {
+        private var th = 0.0; private var ref: String? = "i"
+        private val txt = Estilo.texto(10.5f, Estilo.INK, Estilo.sistemaSemi).apply { textAlign = Paint.Align.CENTER }
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun fijar(t: Double, r: String?) { if (t != th || r != ref) { th = t; ref = r; invalidate() } }
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(dp(64), dp(44))
+        override fun onDraw(c: Canvas) {
+            val r = android.graphics.RectF(0f, 0f, width.toFloat(), height.toFloat())
+            if (activo || apretado) { p.color = if (activo) Estilo.INK else Estilo.G3; c.drawRoundRect(r, dp(10f), dp(10f), p) }
+            val col = if (activo) Estilo.BLANCO else Estilo.INK
+            Iconos.referencia(c, ref ?: "c", width / 2f, dp(13f), dp(18f), col)
+            val et = when { th < 0 -> "Mixto"; th == 0.0 -> "Línea"; else -> "${Js.numToString(Js.round(th * 100))} cm" }
+            txt.color = col; c.drawText(et, width / 2f, height - dp(5f) - txt.descent(), txt)
+        }
+    }
+}
