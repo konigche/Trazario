@@ -1,0 +1,129 @@
+package trazario.core
+
+import trazario.core.Js.abs
+import trazario.core.Js.atan2
+import trazario.core.Js.cos
+import trazario.core.Js.sin
+
+// Port 1:1 de la sección "geometría" de web/src/app.js.
+
+fun lerp(a: Double, b: Double, t: Double) = a + (b - a) * t
+fun D(a: Pt, b: Pt) = Js.hypot(b.x - a.x, b.y - a.y)
+fun tr(p: Pt, dx: Double, dy: Double) = Pt(p.x + dx, p.y + dy)
+fun rot(x: Double, y: Double, a: Double) = Pt(x * cos(a) - y * sin(a), x * sin(a) + y * cos(a))
+fun segN(s: Poli) = if (s.closed) s.pts.size else s.pts.size - 1
+
+data class SegAB(val a: Pt, val b: Pt, val bu: Double)
+fun segAB(s: Poli, i: Int) = SegAB(s.pts[i], s.pts[(i + 1) % s.pts.size], Js.o0(s.bulge.getOrNull(i)))
+fun thAt(s: Forma, i: Int) = Js.o0(s.ths.getOrNull(i))
+fun hasWall(s: Forma) = s.ths.any { it > 0 }
+
+data class ArcInfo(val C: Pt, val R: Double, val a0: Double, val sw: Double, val M: Pt)
+
+fun arcInfo(a: Pt, b: Pt, bu: Double): ArcInfo {
+    val dx = b.x - a.x; val dy = b.y - a.y
+    val c = Js.hypot(dx, dy).let { if (it == 0.0 || it.isNaN()) 1e-9 else it }
+    val nx = -dy / c; val ny = dx / c; val h = bu * c / 2
+    val M = Pt((a.x + b.x) / 2 + nx * h, (a.y + b.y) / 2 + ny * h)
+    val th = abs(4 * Js.atan(bu)); val R = c / (2 * sin(th / 2)); val sg = Js.sign(bu)
+    val C = Pt(M.x - nx * sg * R, M.y - ny * sg * R); val a0 = atan2(a.y - C.y, a.x - C.x)
+    val t = { s: Double -> Pt(C.x + R * cos(a0 + s / 2), C.y + R * sin(a0 + s / 2)) }
+    return ArcInfo(C, R, a0, if (D(t(-th), M) < D(t(th), M)) -th else th, M)
+}
+
+fun segPts(a: Pt, b: Pt, bu: Double, step: Double): List<Pt> {
+    if (abs(bu) < 1e-6) return listOf(a, b)
+    val k = arcInfo(a, b, bu)
+    val nd = Js.min(400.0, Js.max(6.0, Js.ceil(abs(k.sw) * k.R / step)))
+    if (nd.isNaN()) return emptyList()
+    val n = nd.toInt()
+    val o = ArrayList<Pt>(n + 1)
+    for (j in 0..n) { val g = k.a0 + k.sw * j / n; o.add(Pt(k.C.x + k.R * cos(g), k.C.y + k.R * sin(g))) }
+    return o
+}
+
+fun dense(p: Poli, step: Double): MutableList<Pt> {
+    val o = ArrayList<Pt>(); val n = segN(p)
+    for (i in 0 until n) { val (a, b, bu) = segAB(p, i); val s = segPts(a, b, bu, step); if (i == 0) o.addAll(s) else o.addAll(s.subList(1, s.size)) }
+    return o
+}
+
+fun inPoly(pt: Pt, P: List<Pt>): Boolean {
+    var c = false; var j = P.size - 1
+    for (i in P.indices) { val a = P[i]; val b = P[j]
+        if (((a.y > pt.y) != (b.y > pt.y)) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) c = !c
+        j = i }
+    return c
+}
+
+fun areaOf(P: List<Pt>): Double { var s = 0.0; for (i in P.indices) { val a = P[i]; val b = P[(i + 1) % P.size]; s += a.x * b.y - b.x * a.y }; return s / 2 }
+
+fun interLines(p: Pt, r: Pt, q: Pt, s: Pt): Pt? {
+    val cr = r.x * s.y - r.y * s.x; if (abs(cr) < 1e-6) return null
+    val t = ((q.x - p.x) * s.y - (q.y - p.y) * s.x) / cr; return Pt(p.x + r.x * t, p.y + r.y * t)
+}
+
+fun pointAt(s: Poli, i: Int, t: Double): Pt {
+    val (a, b, bu) = segAB(s, i)
+    if (bu == 0.0) return Pt(lerp(a.x, b.x, t), lerp(a.y, b.y, t))
+    val k = arcInfo(a, b, bu); val g = k.a0 + k.sw * t; return Pt(k.C.x + k.R * cos(g), k.C.y + k.R * sin(g))
+}
+
+data class Cercano(val t: Double, val d: Double, val p: Pt)
+
+fun nearOnSeg(s: Poli, i: Int, w: Pt): Cercano {
+    val (a, b, bu) = segAB(s, i)
+    if (bu == 0.0) {
+        val L2 = ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).let { if (it == 0.0 || it.isNaN()) 1e-12 else it }
+        var t = ((w.x - a.x) * (b.x - a.x) + (w.y - a.y) * (b.y - a.y)) / L2; t = Js.max(0.0, Js.min(1.0, t))
+        val p = Pt(lerp(a.x, b.x, t), lerp(a.y, b.y, t)); return Cercano(t, D(p, w), p)
+    }
+    val k = arcInfo(a, b, bu); var g = atan2(w.y - k.C.y, w.x - k.C.x) - k.a0
+    while (g * Js.sign(k.sw) < 0) g += 2 * Math.PI * Js.sign(k.sw)
+    while (abs(g) > 2 * Math.PI) g -= 2 * Math.PI * Js.sign(g)
+    var t = g / k.sw
+    if (t > 1) { val e1 = pointAt(s, i, 1.0); val e0 = pointAt(s, i, 0.0); t = if (D(e1, w) < D(e0, w)) 1.0 else 0.0 }
+    val p = pointAt(s, i, t); return Cercano(t, D(p, w), p)
+}
+
+private class OffSeg(val a: Pt, val b: Pt, val ts: Pt, val te: Pt, val bu: Double, val d: Double)
+
+/** Cara del muro a un lado del eje (side = ±1), con medio grosor por lado. */
+fun offsetPoly(sh: Forma, side: Int): Poli = offsetPolyD(sh, DoubleArray(segN(sh)) { side * thAt(sh, it) / 2 })
+
+/** offsetPoly con la distancia de cada lado ya calculada (positiva = a la izquierda del sentido del trazo en pantalla). */
+fun offsetPolyD(sh: Poli, dist: DoubleArray): Poli {
+    val P = sh.pts; val n = P.size; val m = segN(sh); val S = ArrayList<OffSeg>(m)
+    for (i in 0 until m) {
+        val (a, b, bu) = segAB(sh, i); val d = dist[i]
+        val c = D(a, b).let { if (it == 0.0 || it.isNaN()) 1e-9 else it }
+        val ux = (b.x - a.x) / c; val uy = (b.y - a.y) / c; val h = 2 * Js.atan(bu)
+        val ts = rot(ux, uy, h); val te = rot(ux, uy, -h)
+        S.add(OffSeg(Pt(a.x - ts.y * d, a.y + ts.x * d), Pt(b.x - te.y * d, b.y + te.x * d), ts, te, bu, d))
+    }
+    val V = ArrayList<Pt>(n)
+    for (k in 0 until n) {
+        if (!sh.closed && k == 0) { V.add(S[0].a); continue }
+        if (!sh.closed && k == n - 1) { V.add(S[m - 1].b); continue }
+        val pr = S[(k - 1 + m) % m]; val nx = S[k]
+        var q = interLines(pr.b, pr.te, nx.a, nx.ts)
+        if (q == null || D(q, P[k]) > 4 * Js.max(abs(pr.d), abs(nx.d)) + 1e-3) q = Pt((pr.b.x + nx.a.x) / 2, (pr.b.y + nx.a.y) / 2)
+        V.add(q)
+    }
+    return Poli(V, S.map { it.bu }.toMutableList(), sh.closed)
+}
+
+fun segLen(s: Poli, i: Int): Double { val (a, b) = segAB(s, i); return D(a, b) }
+
+fun reversed(s: Forma) = Forma(s.id, s.closed, s.pts.reversed().toMutableList(), s.bulge.reversed().map { -it }.toMutableList(),
+    s.ths.reversed().toMutableList(), s.fixed.reversed().toMutableList(), s.seed, mutableListOf())
+
+/** Dirección desde el extremo hacia el cuerpo del trazo. */
+fun endDir(s: Poli, end: Int): Pt {
+    val n = s.pts.size; val i = if (end != 0) n - 2 else 0; val (a, b, bu) = segAB(s, i); val P = segPts(a, b, bu, .02)
+    val q = if (end != 0) P[P.size - 1] else P[0]; val r = if (end != 0) P[P.size - 2] else P[1]
+    val c = D(q, r).let { if (it == 0.0 || it.isNaN()) 1e-9 else it }
+    return Pt((r.x - q.x) / c, (r.y - q.y) / c)
+}
+
+fun angOf(sh: Poli, i: Int): Double { val (a, b) = segAB(sh, i); val g = atan2(-(b.y - a.y), b.x - a.x) * 180 / Math.PI; return if (g < 0) g + 360 else g }
