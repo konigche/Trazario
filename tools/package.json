@@ -1,0 +1,10 @@
+{
+  "name": "trazario-tools",
+  "private": true,
+  "type": "module",
+  "description": "Herramientas de prueba: oráculo de la web y generador de vectores",
+  "dependencies": {
+    "jsdom": "^26.0.0",
+    "perfect-freehand": "1.2.2"
+  }
+}
