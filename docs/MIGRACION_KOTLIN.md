@@ -347,7 +347,7 @@ Como en ArchiCAD, la línea que dibujas y cuyas medidas escribes puede ser la ca
 - El DXF resultante se compara con nuestro DXF: mismas entidades, capas y coordenadas.
 - Antes de 1.0, se abre en AutoCAD real (y en BricsCAD si está a la mano).
 
-Si en F5 resulta demasiado frágil, el respaldo es comprar el ODA SDK; la decisión es de Rafael (§10).
+**Rafael eligió el escritor propio** (8 de diciembre). Si en F5 resultara demasiado frágil, el respaldo es el ODA SDK, previa consulta.
 
 ### 6.5 Cambios al formato de datos
 
@@ -507,10 +507,9 @@ Salida: la prueba de humo pasa 21/21, como hoy (verificado el 8 de diciembre en 
 - Conservar la interfaz, el teclado tipo Shapr3D y el trazo de lápiz recto.
 - El área se mide sobre la línea de referencia; con referencia interior es el área interior.
 - Icono de la app en el mismo estilo.
+- **DWG:** escritor propio R2000 en Kotlin, gratuito (§6.4). El ODA SDK queda solo como respaldo si en F5 el escritor propio resultara frágil.
 
-**Abierta:**
-
-- **DWG:** escritor propio gratuito (recomendado) o ODA SDK (US$3 000 el primer año). §6.4.
+No quedan decisiones abiertas para empezar F0 y F1.
 
 ## 11. Riesgos
 
