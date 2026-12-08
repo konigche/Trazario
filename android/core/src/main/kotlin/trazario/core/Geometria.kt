@@ -116,7 +116,7 @@ fun offsetPolyD(sh: Poli, dist: DoubleArray): Poli {
 fun segLen(s: Poli, i: Int): Double { val (a, b) = segAB(s, i); return D(a, b) }
 
 fun reversed(s: Forma) = Forma(s.id, s.closed, s.pts.reversed().toMutableList(), s.bulge.reversed().map { -it }.toMutableList(),
-    s.ths.reversed().toMutableList(), s.fixed.reversed().toMutableList(), s.seed, mutableListOf())
+    s.ths.reversed().toMutableList(), s.fixed.reversed().toMutableList(), s.seed, mutableListOf(), s.refs.reversed().toMutableList(), -s.cara)
 
 /** Dirección desde el extremo hacia el cuerpo del trazo. */
 fun endDir(s: Poli, end: Int): Pt {
@@ -127,3 +127,45 @@ fun endDir(s: Poli, end: Int): Pt {
 }
 
 fun angOf(sh: Poli, i: Int): Double { val (a, b) = segAB(sh, i); val g = atan2(-(b.y - a.y), b.x - a.x) * 180 / Math.PI; return if (g < 0) g + 360 else g }
+
+/** Distancia con signo de un punto al contorno de un polígono (positiva adentro). */
+fun distContorno(p: Pt, P: List<Pt>): Double {
+    var dmin = Double.MAX_VALUE
+    for (i in P.indices) { val a = P[i]; val b = P[(i + 1) % P.size]
+        val dx = b.x - a.x; val dy = b.y - a.y; val L2 = dx * dx + dy * dy
+        var t = if (L2 > 0) ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2 else 0.0; t = Js.max(0.0, Js.min(1.0, t))
+        val d = Js.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t)); if (d < dmin) dmin = d }
+    return if (inPoly(p, P)) dmin else -dmin
+}
+
+/** Polo de inaccesibilidad (algoritmo polylabel de Mapbox): el punto interior más alejado del contorno. */
+fun polylabel(P: List<Pt>, precision: Double = .01, obstaculos: List<Pair<Pt, Pt>> = emptyList()): Pt {
+    fun dObst(p: Pt): Double { var dm = Double.MAX_VALUE
+        for ((a, b) in obstaculos) { val dx = b.x - a.x; val dy = b.y - a.y; val L2 = dx * dx + dy * dy
+            var t = if (L2 > 0) ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2 else 0.0; t = Js.max(0.0, Js.min(1.0, t))
+            val d = Js.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t)); if (d < dm) dm = d }
+        return dm }
+    fun dist(p: Pt): Double { val d = distContorno(p, P); return if (d > 0 && obstaculos.isNotEmpty()) Js.min(d, dObst(p)) else d }
+    var x0 = Double.MAX_VALUE; var y0 = Double.MAX_VALUE; var x1 = -Double.MAX_VALUE; var y1 = -Double.MAX_VALUE
+    for (p in P) { x0 = Js.min(x0, p.x); y0 = Js.min(y0, p.y); x1 = Js.max(x1, p.x); y1 = Js.max(y1, p.y) }
+    val w = x1 - x0; val h = y1 - y0; val cell = Js.min(w, h)
+    if (cell <= 0) return Pt(x0, y0)
+    class Celda(val x: Double, val y: Double, val h: Double) { val d = dist(Pt(x, y)); val max = d + h * Math.sqrt(2.0) }
+    val cola = java.util.PriorityQueue<Celda>(compareByDescending { it.max })
+    var hc = cell / 2
+    var x = x0; while (x < x1) { var y = y0; while (y < y1) { cola.add(Celda(x + hc, y + hc, hc)); y += cell }; x += cell }
+    // centroide del área como primera apuesta
+    var a = 0.0; var cx = 0.0; var cy = 0.0
+    for (i in P.indices) { val p = P[i]; val q = P[(i + 1) % P.size]; val f = p.x * q.y - q.x * p.y; cx += (p.x + q.x) * f; cy += (p.y + q.y) * f; a += f * 3 }
+    var best = if (a != 0.0) Celda(cx / a, cy / a, 0.0) else Celda(x0 + w / 2, y0 + h / 2, 0.0)
+    val bb = Celda(x0 + w / 2, y0 + h / 2, 0.0); if (bb.d > best.d) best = bb
+    var n = 0
+    while (cola.isNotEmpty() && n < 4000) {
+        val c = cola.poll(); n++
+        if (c.d > best.d) best = c
+        if (c.max - best.d <= precision) continue
+        hc = c.h / 2
+        cola.add(Celda(c.x - hc, c.y - hc, hc)); cola.add(Celda(c.x + hc, c.y - hc, hc)); cola.add(Celda(c.x - hc, c.y + hc, hc)); cola.add(Celda(c.x + hc, c.y + hc, hc))
+    }
+    return Pt(best.x, best.y)
+}

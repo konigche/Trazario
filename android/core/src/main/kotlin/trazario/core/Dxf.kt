@@ -3,6 +3,7 @@ package trazario.core
 // Port 1:1 de "DXF (R12, con cotas DIMENSION)" de la web: mismo texto, byte a byte.
 
 fun buildDXF(pl: Plano): String {
+    if (!pl.compat) return buildDXFNuevo(pl)
     val shapes = pl.shapes
     val E = ArrayList<String>(); val BL = ArrayList<String>()
     fun f(v: Double) = Js.toFixed(v, 4)

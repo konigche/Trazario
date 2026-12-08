@@ -70,7 +70,7 @@ class ParidadTest {
     @Test fun uniones() {
         val casos = Vectores.casos("uniones"); val fallas = ArrayList<String>()
         for ((n, c) in casos.withIndex()) {
-            val A = Plano(); A.view = vista(c["vista"]!!); A.prefs = Prefs(k = c["k"]!!.d, orto = c["orto"]!!.b)
+            val A = Plano(compat = true); A.view = vista(c["vista"]!!); A.prefs = Prefs(k = c["k"]!!.d, orto = c["orto"]!!.b)
             var falla: String? = null
             for ((k, paso) in c["pasos"]!!.jsonArray.withIndex()) {
                 val p = paso.jsonObject; A.curTh = p["curTh"]!!.d
@@ -90,7 +90,7 @@ class ParidadTest {
     @Test fun dxf() {
         val casos = Vectores.casos("dxf"); val fallas = ArrayList<String>()
         for ((n, c) in casos.withIndex()) {
-            val A = Plano(); A.shapes = c["shapes"]!!.jsonArray.map(::forma).toMutableList(); A.computeAtt()
+            val A = Plano(compat = true); A.shapes = c["shapes"]!!.jsonArray.map(::forma).toMutableList(); A.computeAtt()
             val real = buildDXF(A); val esp = c["dxf"]!!.s
             if (real != esp) {
                 val a = esp.split("\r\n"); val b = real.split("\r\n"); val k = (0 until minOf(a.size, b.size)).firstOrNull { a[it] != b[it] } ?: minOf(a.size, b.size)

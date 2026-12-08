@@ -18,6 +18,8 @@ tasks.test {
     useJUnitPlatform()
     systemProperty("trazario.testdata", rootProject.projectDir.resolve("../testdata").absolutePath)
     systemProperty("trazario.tools", rootProject.projectDir.resolve("../tools").absolutePath)
+    // Prueba diferencial: ./gradlew :core:test -Ptrazario.fuzz=/ruta/fuzz.json (de node tools/gen_vectores.mjs --fuzz N)
+    providers.gradleProperty("trazario.fuzz").orNull?.let { systemProperty("trazario.fuzz", it); outputs.upToDateWhen { false } }
     maxHeapSize = "8g"
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

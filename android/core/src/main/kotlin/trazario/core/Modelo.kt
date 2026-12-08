@@ -30,14 +30,21 @@ class Forma(
     var fixed: MutableList<Boolean>,
     var seed: Double,
     var att: MutableList<Union> = mutableListOf(),
+    /** Línea de referencia por lado: "i" interior, "c" eje, "e" exterior. Datos viejos: todo "c". */
+    var refs: MutableList<String> = MutableList(bulge.size) { "c" },
+    /** Trazos abiertos: hacia qué lado (+1/−1 respecto a la normal izquierda) está "adentro"; 0 = deducirlo. */
+    var cara: Int = 0,
 ) : Poli(pts, bulge, closed) {
     /** Copia profunda, como JSON.parse(JSON.stringify(s)): -0 pasa a 0. */
     fun copia(): Forma = Forma(id, closed, pts.map { Pt(z(it.x), z(it.y)) }.toMutableList(),
         bulge.map { z(it) }.toMutableList(), ths.map { z(it) }.toMutableList(), fixed.toMutableList(), z(seed),
-        att.map { it.copy(t = it.t?.let(::z)) }.toMutableList())
+        att.map { it.copy(t = it.t?.let(::z)) }.toMutableList(), refs.toMutableList(), cara)
+
+    fun ref(i: Int) = refs.getOrNull(i) ?: "c"
 
     override fun equals(other: Any?): Boolean = other is Forma && id == other.id && closed == other.closed &&
-        pts == other.pts && bulge == other.bulge && ths == other.ths && fixed == other.fixed && seed == other.seed && att == other.att
+        pts == other.pts && bulge == other.bulge && ths == other.ths && fixed == other.fixed && seed == other.seed && att == other.att &&
+        refs == other.refs && cara == other.cara
     override fun hashCode(): Int = id
     override fun toString() = "Forma(id=$id, closed=$closed, pts=$pts, bulge=$bulge, ths=$ths, fixed=$fixed, att=$att)"
 
@@ -48,6 +55,14 @@ class Forma(
 data class Vista(var x: Double = 0.0, var y: Double = 0.0, var z: Double = 60.0)
 
 /** Preferencias guardadas: corrección k (0–100), orto, dibujar con el dedo y ancla por defecto. */
-data class Prefs(var k: Double = 50.0, var orto: Boolean = true, var finger: Boolean = false, var anc: String = "a")
+data class Prefs(
+    var k: Double = 50.0, var orto: Boolean = true, var finger: Boolean = false, var anc: String = "a",
+    /** Línea de referencia para muros nuevos (por defecto interior, como se levanta en obra). */
+    var ref: String = "i",
+    /** Ajuste al cambiar una medida: "v" Vértice (solo se mueve lo afectado) o "e" Escuadra (conserva ángulos). */
+    var ajuste: String = "v",
+    /** Tinta: "auto", "viwoods", "rapida" (búfer frontal) o "basica". */
+    var tinta: String = "auto",
+)
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

@@ -21,7 +21,7 @@ class InterfazTest {
 
     /** Como crearApp() del oráculo: 1100×820, plano de ejemplo, Math.random con semilla. */
     private fun app(semilla: Int): Plano {
-        val A = Plano(rnd = mulberry32(semilla)); A.arrancar(1100.0, 820.0); return A
+        val A = Plano(rnd = mulberry32(semilla), compat = true); A.arrancar(1100.0, 820.0); return A
     }
 
     private fun jOp(op: List<Any>): JsonArray = buildJsonArray {

@@ -8,7 +8,10 @@ object Vectores {
     val dir: File = File(System.getProperty("trazario.testdata") ?: "../../testdata")
 
     fun leer(nombre: String): JsonObject = Json.parseToJsonElement(File(dir, "$nombre/$nombre.json").readText()).jsonObject
-    fun casos(nombre: String): List<JsonObject> = leer(nombre)["casos"]!!.jsonArray.map { it.jsonObject }
+    private val fuzz: JsonObject? by lazy { System.getProperty("trazario.fuzz")?.let { Json.parseToJsonElement(File(it).readText()).jsonObject } }
+    /** Casos de testdata/; con -Ptrazario.fuzz, además los casos aleatorios de ese archivo. */
+    fun casos(nombre: String): List<JsonObject> = leer(nombre)["casos"]!!.jsonArray.map { it.jsonObject } +
+        (fuzz?.get(nombre)?.jsonArray?.map { it.jsonObject } ?: emptyList())
 
     val JsonElement.d: Double get() = jsonPrimitive.double
     val JsonElement.i: Int get() = jsonPrimitive.int

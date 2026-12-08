@@ -13,27 +13,44 @@ class Edicion(
     val start: List<Forma>, var base: List<Forma>,
     var f: String, val vals: LinkedHashMap<String, Double>,
     var str: String, var fresh: Boolean, var anc: String,
-)
+) {
+    /** Bug #21: el paso de deshacer se guarda con el primer cambio real. */
+    var guardado = true
+    /** Ancla impuesta por una unión ("a" o "b"), o null si se puede elegir. */
+    var anclaForzada: String? = null
+    /** Muro de muro a muro: su medida la dan los muros que une. */
+    var bloqueado = false
+    var aviso: String? = null
+}
 
 /** Lo que muestra la barra (equivale a ui() de la web). */
 data class EstadoUi(
     val tool: String, val grosorActivo: Double, val puedeDeshacer: Boolean, val puedeRehacer: Boolean,
     val selVisible: Boolean, val selTexto: String?,
+    val refActiva: String? = null, val puedeCambiarCara: Boolean = false,
 )
 
 /** Lo que muestra el teclado flotante (setupPad/showVal). */
 data class EstadoTeclado(
     val titulo: String, val campos: List<Pair<String, String>>, val campo: String, val esArco: Boolean,
     val ancla: String, val texto: String, val fresco: Boolean, val unidad: String,
+    val ajuste: String = "v", val anclaForzada: String? = null, val bloqueado: Boolean = false, val aviso: String? = null,
 )
 
 /**
  * El plano y toda la lógica de la app (port 1:1 de web/src/app.js, sin DOM).
  * La interfaz (Android o pruebas) llama a estos métodos y escucha los avisos.
  */
-class Plano(var rnd: () -> Double = { Math.random() }) {
+/** Medida máxima que acepta el teclado (m): más que eso es un error de dedo y congelaría el dibujo. */
+const val MAX_MEDIDA = 1000.0
+
+class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = false) {
+    /** Reloj en ms (para el doble toque del borrador). */
+    var ahora: () -> Long = { System.currentTimeMillis() }
     // ---------- estado ----------
     var shapes: MutableList<Forma> = mutableListOf(); var nextId = 1; var selId: Int? = null; var tool = "pen"; var curTh = 0.0
+    /** Línea de referencia para lo que se dibuja ("i", "c" o "e"). */
+    var curRef = "i"
     var prefs = Prefs()
     var view = Vista(0.0, 0.0, 60.0); var W = 0.0; var H = 0.0
     val undoS = ArrayList<List<Forma>>(); var redoS = ArrayList<List<Forma>>(); var labels = ArrayList<Etiqueta>()
@@ -65,6 +82,7 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
 
     // ---------- uniones: soldar y muros en T ----------
     fun computeAtt() {
+        if (!compat) { computeAttNuevo(); return }
         for (s in shapes) {
             s.att = mutableListOf(); if (s.closed) continue
             for (end in 0..1) {
@@ -80,7 +98,31 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
         }
     }
 
+    /** Bug #22: si un extremo toca varios trazos, gana un vértice, luego el muro más grueso y luego el id menor. */
+    private fun computeAttNuevo() {
+        for (s in shapes) {
+            s.att = mutableListOf(); if (s.closed) continue
+            for (end in 0..1) {
+                val E = if (end != 0) s.pts[s.pts.size - 1] else s.pts[0]
+                var best: Union? = null; var bk = Triple(9, 0.0, Int.MAX_VALUE)
+                fun mejor(u: Union, tipo: Int, th: Double, id: Int) {
+                    val k = Triple(tipo, -th, id)
+                    if (compareValuesBy(k, bk, { it.first }, { it.second }, { it.third }) < 0) { bk = k; best = u }
+                }
+                for (h in shapes) {
+                    if (h === s) continue
+                    val v = h.pts.indexOfFirst { D(it, E) < 1e-4 }
+                    if (v >= 0) { val u = Union(end, h.id, v = v); mejor(u, 0, hostTh(u, h), h.id); continue }
+                    for (j in 0 until segN(h)) { val r = nearOnSeg(h, j, E); if (r.d < 1e-4 && r.t > 1e-4 && r.t < 1 - 1e-4) { mejor(Union(end, h.id, seg = j, t = r.t), 1, thAt(h, j), h.id); break } }
+                }
+                best?.let { s.att.add(it) }
+            }
+        }
+    }
+    private fun hostTh(a: Union, h: Forma): Double { if (a.seg != null) return thAt(h, a.seg); val m = segN(h); val v = a.v ?: return 0.0; return Js.max(thAt(h, v), thAt(h, (v - 1 + m) % m)) }
+
     fun follow(ids: Set<Int>, depth: Int = 0) {
+        if (!compat) { followNuevo(ids, depth); return }
         if (depth > 6) return; val moved = LinkedHashSet<Int>()
         for (s in shapes) {
             if (s.id in ids) continue
@@ -97,6 +139,33 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
         if (moved.isNotEmpty()) follow(LinkedHashSet(ids).apply { addAll(moved) }, depth + 1)
     }
 
+    /** Bug #5: si el otro extremo también está pegado, solo se mueve el extremo que sigue a su anfitrión. */
+    private fun followNuevo(ids: Set<Int>, depth: Int) {
+        if (depth > 6) return; val moved = LinkedHashSet<Int>()
+        for (s in shapes) {
+            if (s.id in ids || s.closed) continue
+            fun destino(end: Int): Pt? {
+                val a = s.att.firstOrNull { it.end == end && it.host in ids } ?: return null; val h = byId(a.host) ?: return null
+                val E = if (end != 0) s.pts[s.pts.size - 1] else s.pts[0]
+                return if (a.v != null) h.pts.getOrNull(a.v) else if (a.seg != null && a.seg < segN(h)) nearOnSeg(h, a.seg, E).p else null
+            }
+            val T0 = destino(0); val T1 = destino(1)
+            val pegado0 = s.att.any { it.end == 0 }; val pegado1 = s.att.any { it.end == 1 }
+            val E0 = s.pts[0]; val E1 = s.pts[s.pts.size - 1]
+            var cambio = false
+            if (T0 != null && T1 != null) {
+                if (D(T0, E0) > 1e-9) { s.pts[0] = T0; cambio = true }
+                if (D(T1, E1) > 1e-9) { s.pts[s.pts.size - 1] = T1; cambio = true }
+            } else if (T0 != null && D(T0, E0) > 1e-9) {
+                if (pegado1) s.pts[0] = T0 else s.pts = s.pts.map { tr(it, T0.x - E0.x, T0.y - E0.y) }.toMutableList(); cambio = true
+            } else if (T1 != null && D(T1, E1) > 1e-9) {
+                if (pegado0) s.pts[s.pts.size - 1] = T1 else s.pts = s.pts.map { tr(it, T1.x - E1.x, T1.y - E1.y) }.toMutableList(); cambio = true
+            }
+            if (cambio) moved.add(s.id)
+        }
+        if (moved.isNotEmpty()) followNuevo(LinkedHashSet(ids).apply { addAll(moved) }, depth + 1)
+    }
+
     fun weld(sh: Forma): Forma {
         var cur = sh; val tol = 1e-6
         var pass = 0
@@ -109,15 +178,40 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
                 if (D(ce, os) < tol) { A = cur; B = o } else if (D(ce, oe) < tol) { A = cur; B = reversed(o) }
                 else if (D(cs, oe) < tol) { A = o; B = cur } else if (D(cs, os) < tol) { A = reversed(o); B = cur }
                 if (A == null || B == null) continue
+                val junta = A.pts.size - 1
                 cur = Forma(o.id, false, (A.pts + B.pts.drop(1)).toMutableList(), (A.bulge + B.bulge).toMutableList(),
-                    (A.ths + B.ths).toMutableList(), (A.fixed + B.fixed).toMutableList(), o.seed, mutableListOf())
+                    (A.ths + B.ths).toMutableList(), (A.fixed + B.fixed).toMutableList(), o.seed, mutableListOf(),
+                    (A.refs + B.refs).toMutableList(), if (A.cara != 0) A.cara else B.cara)
+                if (!compat) unirColineal(cur, junta)
                 val oo = o; shapes = shapes.filter { it !== oo }.toMutableList(); hit = true; break
             }
             if (!hit) break
             pass++
         }
-        if (!cur.closed && cur.pts.size > 3 && D(cur.pts[0], cur.pts[cur.pts.size - 1]) < tol) { cur.pts.removeAt(cur.pts.size - 1); cur.closed = true }
+        if (!cur.closed && cur.pts.size > 3 && D(cur.pts[0], cur.pts[cur.pts.size - 1]) < tol) {
+            cur.pts.removeAt(cur.pts.size - 1); cur.closed = true
+            if (!compat) { cur.cara = 0; unirColineal(cur, 0) }
+        }
         return cur
+    }
+
+    /** Bug #8: al soldar, quita el vértice de la junta si los dos lados son rectos, colineales y del mismo muro. */
+    private fun unirColineal(s: Forma, k: Int) {
+        val n = s.pts.size; val m = segN(s)
+        if (n < (if (s.closed) 4 else 3)) return
+        if (!s.closed && (k <= 0 || k >= n - 1)) return
+        val ip = (k - 1 + m) % m; val ik = k % m
+        if (Js.o0(s.bulge.getOrNull(ip)) != 0.0 || Js.o0(s.bulge.getOrNull(ik)) != 0.0) return
+        if (thAt(s, ip) != thAt(s, ik) || s.ref(ip) != s.ref(ik)) return
+        val a = s.pts[(k - 1 + n) % n]; val b = s.pts[k]; val c = s.pts[(k + 1) % n]
+        val g1 = Js.atan2(b.y - a.y, b.x - a.x); val g2 = Js.atan2(c.y - b.y, c.x - b.x); var dg = abs(g2 - g1); if (dg > Math.PI) dg = 2 * Math.PI - dg
+        if (dg > .01) return
+        val fx = s.fixed.getOrElse(ip) { false } && s.fixed.getOrElse(ik) { false }
+        s.pts.removeAt(k)
+        // el lado ip se alarga hasta c; se quita el lado ik
+        s.fixed[ip] = fx
+        s.bulge.removeAt(ik); s.ths.removeAt(ik); s.fixed.removeAt(ik); if (ik < s.refs.size) s.refs.removeAt(ik)
+        if (ik < ip) { /* k = 0 en un cerrado: el lado ip pasa a ser el último */ }
     }
 
     /** A vértices; si no, sobre un lado (unión en T). */
@@ -198,9 +292,12 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
 
     private fun ringPath(c: Lienzo, ring: List<Pt>) { ring.forEachIndexed { i, q -> if (i != 0) c.lineTo(q.x, q.y) else c.moveTo(q.x, q.y) } }
 
+    /** Caras del muro (en compat: offsetPoly de la web). */
+    fun caraDe(s: Forma, side: Int): Poli = if (compat) offsetPoly(s, side) else cara(s, side, true)
+
     fun fillShape(c: Lienzo, s: Forma) {
         if (!hasWall(s)) return
-        val L = offsetPoly(s, 1); val R = offsetPoly(s, -1)
+        val L = caraDe(s, 1); val R = caraDe(s, -1)
         val dl = dense(L, 3 / view.z).map { toS(it) }; val dr = dense(R, 3 / view.z).map { toS(it) }
         c.fillStyle(Lienzo.PATRON); c.beginPath()
         if (s.closed) { for (ring in listOf(dl, dr)) { ringPath(c, ring); c.closePath() }; c.fill(evenOdd = true) }
@@ -210,7 +307,7 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
     fun inkShape(c: Lienzo, s: Forma) {
         c.fillStyle("#111"); c.strokeStyle("#111")
         if (!hasWall(s)) { inkPoly(c, s, 3.0, s.seed); return }
-        val L = offsetPoly(s, 1); val R = offsetPoly(s, -1); inkPoly(c, L, 2.6, s.seed); inkPoly(c, R, 2.6, s.seed + 11)
+        val L = caraDe(s, 1); val R = caraDe(s, -1); inkPoly(c, L, 2.6, s.seed); inkPoly(c, R, 2.6, s.seed + 11)
         if (!s.closed) {
             val n = s.pts.size - 1
             if (thAt(s, 0) != 0.0 && tAtt(s, 0) == null) inkPath(c, listOf(toS(L.pts[0]), toS(R.pts[0])), 2.4, s.seed + 5, true)
@@ -223,14 +320,48 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
         for (end in 0..1) {
             val a = tAtt(s, end) ?: continue; val hth = hostTh(a); val sth = if (end != 0) thAt(s, segN(s) - 1) else thAt(s, 0); if (sth == 0.0) continue
             val E = if (end != 0) s.pts[s.pts.size - 1] else s.pts[0]; val u = endDir(s, end); val nx = -u.y; val ny = u.x
-            val hw = sth / 2 - .6 / view.z; val dd = hth / 2 + 1.6 / view.z
-            val Q = listOf(Pt(E.x + nx * hw, E.y + ny * hw), Pt(E.x + nx * hw + u.x * dd, E.y + ny * hw + u.y * dd),
-                Pt(E.x - nx * hw + u.x * dd, E.y - ny * hw + u.y * dd), Pt(E.x - nx * hw, E.y - ny * hw)).map { toS(it) }
+            val Q = if (compat) {
+                val hw = sth / 2 - .6 / view.z; val dd = hth / 2 + 1.6 / view.z
+                listOf(Pt(E.x + nx * hw, E.y + ny * hw), Pt(E.x + nx * hw + u.x * dd, E.y + ny * hw + u.y * dd),
+                    Pt(E.x - nx * hw + u.x * dd, E.y - ny * hw + u.y * dd), Pt(E.x - nx * hw, E.y - ny * hw))
+            } else {
+                // banda del muro que llega (en su normal) y cara del anfitrión del lado por donde llega
+                val (l0, l1) = bandaExtremo(s, end); val q0 = l0 + .6 / view.z; val q1 = l1 - .6 / view.z
+                val (p0, p1) = tramoAnfitrion(a, E, u); val d0 = p0; val d1 = p1 + 1.6 / view.z
+                listOf(Pt(E.x + nx * q1 + u.x * d0, E.y + ny * q1 + u.y * d0), Pt(E.x + nx * q1 + u.x * d1, E.y + ny * q1 + u.y * d1),
+                    Pt(E.x + nx * q0 + u.x * d1, E.y + ny * q0 + u.y * d1), Pt(E.x + nx * q0 + u.x * d0, E.y + ny * q0 + u.y * d0))
+            }.map { toS(it) }
             c.fillStyle(Lienzo.PATRON); c.beginPath(); ringPath(c, Q); c.closePath(); c.fill()
         }
     }
 
+    /** Banda lateral [l0, l1] del muro que llega por el extremo end, medida sobre (−u.y, u.x) con u = endDir. */
+    fun bandaExtremo(s: Forma, end: Int): Pair<Double, Double> {
+        val j = if (end != 0) segN(s) - 1 else 0; val t = thAt(s, j); val c = ejes(s)[j]
+        // en el extremo 0, (−u.y, u.x) es la normal izquierda del lado; en el 1 es la contraria
+        return if (end == 0) (c - t / 2) to (c + t / 2) else (-c - t / 2) to (-c + t / 2)
+    }
+
+    /** Desde E y hacia u (hacia el cuerpo del muro que llega): dónde termina el muro anfitrión [0 .. cara cercana]. */
+    fun tramoAnfitrion(a: Union, E: Pt, u: Pt): Pair<Double, Double> {
+        val h = byId(a.host) ?: return 0.0 to 0.0
+        val j = a.seg ?: run { val v = a.v ?: 0; val m = segN(h); if (thAt(h, v) >= thAt(h, (v - 1 + m) % m)) v else (v - 1 + m) % m }
+        if (j >= segN(h)) return 0.0 to 0.0
+        val (ha, hb, hbu) = segAB(h, j)
+        // normal izquierda del anfitrión en el punto de unión
+        val tt = nearOnSeg(h, j, E).t
+        val dir = if (hbu == 0.0) { val c = D(ha, hb).let { if (it == 0.0) 1e-9 else it }; Pt((hb.x - ha.x) / c, (hb.y - ha.y) / c) }
+            else { val k = arcInfo(ha, hb, hbu); val g = k.a0 + k.sw * tt; val sg = Js.sign(k.sw); Pt(-Js.sin(g) * sg, Js.cos(g) * sg) }
+        val n = Pt(-dir.y, dir.x); val k = u.x * n.x + u.y * n.y
+        if (abs(k) < 1e-6) return 0.0 to 0.0
+        val (mas, menos) = alcance(h, j)
+        val f1 = mas / k; val f2 = -menos / k
+        // de la mitad del cuerpo del anfitrión a su cara cercana: así la cara lejana sigue visible
+        return (Js.min(f1, f2) + Js.max(f1, f2)) / 2 to Js.max(f1, f2)
+    }
+
     fun drawDims(c: Lienzo, s: Forma) {
+        if (!compat) { drawDimsNuevo(c, s); return }
         val m = segN(s); val P = if (s.closed) dense(s, .05) else null; val font = "\"Architects Daughter\",cursive"
         for (i in 0 until m) {
             val (a, b, bu) = segAB(s, i); val A = toS(a); val B = toS(b); val L = D(A, B); if (L < 30) continue
@@ -270,6 +401,90 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
         }
     }
 
+    /**
+     * Cotas con las correcciones #25 (las verticales se leen de abajo hacia arriba), #26 y #4 (el área va en el
+     * punto interior más alejado de los muros) y #30 (una cota que choca con otra o con otro trazo se aleja).
+     */
+    private fun drawDimsNuevo(c: Lienzo, s: Forma) {
+        val m = segN(s); val P = if (s.closed) dense(s, .05) else null; val font = "\"Architects Daughter\",cursive"
+        val ejesS = ejes(s)
+        for (i in 0 until m) {
+            val (a, b, bu) = segAB(s, i); val A = toS(a); val B = toS(b); val L = D(A, B); if (L < 30) continue
+            val ux = (B.x - A.x) / L; val uy = (B.y - A.y) / L; var nx = -uy; var ny = ux; val mid: Pt
+            if (bu != 0.0) {
+                val k = arcInfo(a, b, bu); mid = toS(k.M)
+                val r = Js.hypot(mid.x - (A.x + B.x) / 2, mid.y - (A.y + B.y) / 2).let { if (it == 0.0 || it.isNaN()) 1.0 else it }
+                nx = (mid.x - (A.x + B.x) / 2) / r; ny = (mid.y - (A.y + B.y) / 2) / r
+            } else {
+                mid = Pt((A.x + B.x) / 2, (A.y + B.y) / 2)
+                if (P != null && inPoly(toW(Pt(mid.x + nx * 4, mid.y + ny * 4)), P)) { nx = -nx; ny = -ny }
+            }
+            // cuánto ocupa el muro del lado donde va la cota
+            val (mas, menos) = alcance(s, i, ejesS); val haciaMas = nx * -uy + ny * ux >= 0
+            val tw0 = (if (haciaMas) mas else menos) * view.z
+            val e = ed; val act = e != null && e.id == s.id && e.i == i
+            val v = D(a, b); val fx = s.fixed.getOrElse(i) { false }
+            val txt = if (bu != 0.0) "⌒ ${Js.toFixed(v, 2)}  R ${Js.toFixed(arcInfo(a, b, bu).R, 2)}" else (if (fx) "" else "~") + Js.toFixed(v, 2)
+            var ang = Js.atan2(uy, ux); if (ang > Math.PI / 2 - 1e-3) ang -= Math.PI else if (ang <= -Math.PI / 2 - 1e-3) ang += Math.PI
+            c.font("${if (fx) 700 else 400} 16px $font"); val tw = c.measureText(txt)
+            val off0 = tw0 + (if (bu != 0.0) 14 else 20)
+            // #30: si la etiqueta choca con otra o con otro trazo, se aleja o se corre a lo largo del lado
+            var off = off0; var cx = mid.x + nx * (off + 11); var cy = mid.y + ny * (off + 11)
+            val corr = (tw + 8) / 2 + 18; val maxCorr = Js.max(0.0, L / 2 - corr)
+            run busca@{
+                for (extra in listOf(0.0, 14.0, 28.0)) for (t in listOf(0.0, 1.0, -1.0, 2.0, -2.0)) {
+                    val sh = Js.max(-maxCorr, Js.min(maxCorr, t * corr)); if (t != 0.0 && sh == 0.0) continue
+                    val x = mid.x + nx * (off0 + extra + 11) + ux * sh; val y = mid.y + ny * (off0 + extra + 11) + uy * sh
+                    if (!chocaEtiqueta(x, y, ang, tw + 8, 22.0, s)) { off = off0 + extra; cx = x; cy = y; return@busca }
+                }
+            }
+            c.strokeStyle(if (act) "#000" else "#555"); c.lineWidth(if (act) 1.6 else 1.0); c.beginPath()
+            if (bu == 0.0) {
+                val g = tw0 + 4; val ee = off + 5
+                c.moveTo(A.x + nx * g, A.y + ny * g); c.lineTo(A.x + nx * ee, A.y + ny * ee); c.moveTo(B.x + nx * g, B.y + ny * g); c.lineTo(B.x + nx * ee, B.y + ny * ee)
+                val p1 = Pt(A.x + nx * off, A.y + ny * off); val p2 = Pt(B.x + nx * off, B.y + ny * off)
+                c.moveTo(p1.x - ux * 6, p1.y - uy * 6); c.lineTo(p2.x + ux * 6, p2.y + uy * 6)
+                for (q in listOf(p1, p2)) { c.moveTo(q.x - 4 * (ux + nx), q.y - 4 * (uy + ny)); c.lineTo(q.x + 4 * (ux + nx), q.y + 4 * (uy + ny)) }
+            }
+            c.stroke()
+            c.save(); c.translate(cx, cy); c.rotate(ang); c.font("${if (fx) 700 else 400} 16px $font")
+            if (act) { c.fillStyle("#000"); c.beginPath(); c.roundRect(-tw / 2 - 7, -13.0, tw + 14, 26.0, 7.0); c.fill(); c.fillStyle("#fff") }
+            else { c.fillStyle("rgba(255,255,255,.88)"); c.fillRect(-tw / 2 - 4, -11.0, tw + 8, 22.0); c.fillStyle(if (fx) "#000" else "#666") }
+            c.textAlign("center"); c.textBaseline("middle"); c.fillText(txt, 0.0, 1.0); c.restore()
+            labels.add(Etiqueta(cx, cy, ang, Js.max(tw + 16, 48.0), 36.0, s.id, i, nx, ny))
+        }
+        if (s.closed && P != null) {
+            val ar = abs(areaOf(P))
+            if (ar * view.z * view.z > 6000) {
+                // obstáculos: los otros trazos que pasan por adentro del cuarto
+                val obst = ArrayList<Pair<Pt, Pt>>()
+                for (o in shapes) { if (o === s) continue; val dd = dense(o, 4 / view.z); for (q in 0 until dd.size - 1) obst.add(dd[q] to dd[q + 1]) }
+                val g = toS(polylabel(P, Js.max(.005, 2 / view.z), obst))
+                c.font("15px $font"); c.fillStyle("#444"); c.textAlign("center"); c.textBaseline("middle"); c.fillText("${Js.toFixed(ar, 2)} m²", g.x, g.y)
+            }
+        }
+    }
+
+    /** ¿La caja de una etiqueta (centro, ángulo, ancho, alto en px) tapa otra etiqueta u otro trazo? */
+    private fun chocaEtiqueta(cx: Double, cy: Double, ang: Double, w: Double, h: Double, propio: Forma): Boolean {
+        val co = cos(-ang); val si = sin(-ang)
+        fun dentro(x: Double, y: Double, mw: Double, mh: Double): Boolean { val dx = x - cx; val dy = y - cy
+            val lx = dx * co - dy * si; val ly = dx * si + dy * co; return abs(lx) < w / 2 + mw && abs(ly) < h / 2 + mh }
+        for (L in labels) {
+            // aproximación: las esquinas de la otra etiqueta o su centro dentro de esta
+            val c2 = cos(L.ang); val s2 = sin(L.ang); val hw = (L.w - 16) / 2 + 4; val hh = 11.0
+            for ((qx, qy) in listOf(0.0 to 0.0, hw to hh, -hw to hh, hw to -hh, -hw to -hh))
+                if (dentro(L.cx + qx * c2 - qy * s2, L.cy + qx * s2 + qy * c2, 0.0, 0.0)) return true
+        }
+        for (o in shapes) {
+            if (o === propio) continue
+            for (j in 0 until segN(o)) { val (a, b, bu) = segAB(o, j)
+                val S = if (bu != 0.0) segPts(a, b, bu, 6 / view.z) else { val n = Js.max(1.0, Js.ceil(D(a, b) * view.z / 6)).toInt(); (0..n).map { Pt(lerp(a.x, b.x, it.toDouble() / n), lerp(a.y, b.y, it.toDouble() / n)) } }
+                for (q in S) { val p = toS(q); if (dentro(p.x, p.y, 2.0, 2.0)) return true } }
+        }
+        return false
+    }
+
     /** Dibuja el plano completo en el lienzo dado (en la web: en el búfer). */
     fun pintar(c: Lienzo, dpr: Double = 1.0) {
         c.setTransform(dpr, 0.0, 0.0, dpr, 0.0, 0.0); c.fillStyle("#fff"); c.fillRect(0.0, 0.0, W, H)
@@ -281,7 +496,8 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
         for (s in shapes) inkShape(c, s)
         for (s in shapes) if (!s.closed) patchT(c, s)
         ed?.let { e -> byId(e.id)?.let { s ->
-            val (a, b, bu) = segAB(s, e.i); val P = segPts(a, b, bu, 3 / view.z).map { toS(it) }
+            val (a, b, bu) = segAB(s, e.i)
+            val P = (if (compat) segPts(a, b, bu, 3 / view.z) else ejeReal(s, true).let { ej -> val (ea, eb, ebu) = segAB(ej, e.i); segPts(ea, eb, ebu, 3 / view.z) }).map { toS(it) }
             c.strokeStyle("rgba(0,0,0,.16)"); c.lineWidth(12 + thAt(s, e.i) * view.z); c.lineCap("round"); c.beginPath(); ringPath(c, P); c.stroke()
         } }
         for (s in shapes) drawDims(c, s)
@@ -314,6 +530,7 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
     var mode: String? = null; private set
     var stroke: MutableList<Muestra>? = null; private set
     private var penP = false; private var last: Pt? = null; private var pinchD = 0.0; private var pinchM = Pt(0.0, 0.0); private var pinchV = Vista()
+    private var dragAntes: List<Double> = emptyList()
     private var dragI = -1; private var downAt: Pt? = null; private var erased = false
     val punteros: Int get() = ptrs.size
 
@@ -328,16 +545,68 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
 
     fun hitShape(x: Double, y: Double): Forma? {
         val w = toW(Pt(x, y)); val tol = 16 / view.z; var best: Forma? = null; var bd = tol
-        for (s in shapes) for (j in 0 until segN(s)) { val d = nearOnSeg(s, j, w).d - thAt(s, j) / 2; if (d < bd) { bd = d; best = s } }
+        for (s in shapes) for (j in 0 until segN(s)) { val d = distBanda(s, j, w); if (d < bd) { bd = d; best = s } }
+        return best
+    }
+
+    /** Distancia de w a la banda del muro del lado j (en compat: a la línea menos medio grosor, como la web). */
+    fun distBanda(s: Forma, j: Int, w: Pt): Double {
+        val r = nearOnSeg(s, j, w)
+        if (compat) return r.d - thAt(s, j) / 2
+        val (mas, menos) = alcance(s, j)
+        if (mas == 0.0 && menos == 0.0) return r.d
+        // distancia con signo a la línea (positiva hacia la normal izquierda)
+        val (a, b, bu) = segAB(s, j)
+        val dir = if (bu == 0.0) Pt(b.x - a.x, b.y - a.y) else { val k = arcInfo(a, b, bu); val g = k.a0 + k.sw * r.t; val sg = Js.sign(k.sw); Pt(-sin(g) * sg, cos(g) * sg) }
+        val sd = (w.x - r.p.x) * -dir.y + (w.y - r.p.y) * dir.x
+        val sdn = sd / Js.hypot(dir.x, dir.y).let { if (it == 0.0) 1.0 else it }
+        val perp = abs(sdn); val along = Math.sqrt(Js.max(0.0, r.d * r.d - perp * perp))
+        val fuera = if (sdn >= 0) Js.max(0.0, sdn - mas) else Js.max(0.0, -sdn - menos)
+        // adentro de la banda: negativo (como la web), para que gane el muro en el que se está más metido
+        if (fuera == 0.0 && along < 1e-12) return -Js.min(mas - sdn, menos + sdn)
+        return Js.hypot(along, fuera)
+    }
+
+    /** El trazo y el lado más cercanos a un punto de pantalla. */
+    fun hitLado(x: Double, y: Double): Pair<Forma, Int>? {
+        val w = toW(Pt(x, y)); val tol = 16 / view.z; var best: Pair<Forma, Int>? = null; var bd = tol
+        for (s in shapes) for (j in 0 until segN(s)) { val d = distBanda(s, j, w); if (d < bd) { bd = d; best = s to j } }
         return best
     }
 
     private fun inkTo(q: Muestra) { val st = stroke ?: return; val a = st[st.size - 1]; st.add(q); alTinta(a, q) }
 
+    private var toqueBorrador: Triple<Long, Pt, Int>? = null
+    private var borradorLejos = false
+
     fun erase(p: Pt) {
+        if (!compat) { borrarParte(p); return }
         val s = hitShape(p.x, p.y) ?: return
         if (!erased) { commit(); erased = true }
         shapes = shapes.filter { it !== s }.toMutableList(); if (selId == s.id) selId = null; changed()
+    }
+
+    /** Borrar por partes (§6.2): quita el pedazo del lado tocado entre los cruces más cercanos. */
+    private fun borrarParte(p: Pt) {
+        val (s, j) = hitLado(p.x, p.y) ?: return
+        if (!erased) { commit(); erased = true }
+        val piezas = recortar(s, j, toW(p), shapes) { nextId++ }
+        val k = shapes.indexOf(s); shapes.removeAt(k); shapes.addAll(k, piezas)
+        if (selId == s.id) selId = null
+        changed()
+    }
+
+    /** Doble toque con el borrador: borra el trazo completo (deshace el pedazo del primer toque). */
+    private fun dobleToqueBorrador(p: Pt): Boolean {
+        val t = ahora(); val prev = toqueBorrador
+        if (prev != null && t - prev.first < 400 && D(prev.second, p) < 24 && undoS.isNotEmpty()) {
+            toqueBorrador = null
+            shapes = deepCopy(undoS[undoS.size - 1])
+            val s = hitShape(p.x, p.y)
+            if (s != null) { shapes = shapes.filter { it !== s }.toMutableList(); if (selId == s.id) selId = null }
+            erased = true; changed(); return true
+        }
+        toqueBorrador = Triple(t, p, 0); return false
     }
 
     /** pointerdown. tipo: "pen", "touch" o "mouse"; boton: 0 principal, 1 central, 2 secundario. */
@@ -352,11 +621,15 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
             pinchD = D(a, b); pinchM = Pt((a.x + b.x) / 2, (a.y + b.y) / 2); pinchV = view.copy(); return
         }
         if (tool == "pan" || boton == 1 || boton == 2 || (touch && !prefs.finger)) { mode = "pan"; last = p; return }
-        if (tool == "erase") { mode = "erase"; erased = false; erase(p); return }
+        if (tool == "erase") {
+            mode = "erase"; erased = false; downAt = p; borradorLejos = false
+            if (!compat && dobleToqueBorrador(p)) return
+            erase(p); return
+        }
         val L = hitLabel(p.x, p.y); if (L != null) { mode = null; openPad(L.id, L.i); return }
         if (ed != null) closePad(true)
         val s = sel()
-        if (s != null) { val w = toW(p); val vi = s.pts.indexOfFirst { D(it, w) < 16 / view.z }; if (vi >= 0) { commit(); mode = "drag"; dragI = vi; return } }
+        if (s != null) { val w = toW(p); val vi = s.pts.indexOfFirst { D(it, w) < 16 / view.z }; if (vi >= 0) { commit(); mode = "drag"; dragI = vi; dragAntes = (0 until segN(s)).map { segLen(s, it) }; return } }
         mode = "draw"; penP = tipo == "pen"; downAt = p
         stroke = mutableListOf(Muestra(p.x, p.y, if (penP) Js.o0(presion).let { if (it == 0.0) .5 else it } else .5))
     }
@@ -374,7 +647,11 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
                 view.z = pinchV.z * k; view.x = m.x - (pinchM.x - pinchV.x) * k; view.y = m.y - (pinchM.y - pinchV.y) * k; alGesto()
             }
             "drag" -> { val s = sel(); if (s != null) { s.pts[dragI] = toW(p); follow(setOf(s.id)); render() } }
-            "erase" -> erase(p)
+            "erase" -> if (compat) erase(p) else {
+                // un toque con temblor no borra de más: hay que arrastrar al menos 8 px
+                if (!borradorLejos && D(p, downAt ?: p) >= 8) borradorLejos = true
+                if (borradorLejos) erase(p)
+            }
         }
     }
 
@@ -386,16 +663,40 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
             val d0 = downAt!!
             val moved = st.fold(0.0) { m, q -> Js.max(m, D(Pt(q.x, q.y), d0)) }
             if (moved < 7) { val s = hitShape(d0.x, d0.y); selId = if (s != null && s.id != selId) s.id else null; stroke = null; ui(); render(); mode = null; return }
-            val sh = recognize(st, view, prefs); stroke = null
+            val sh = recognize(st, view, prefs, mejorado = !compat); stroke = null
             if (sh != null) { commit(); soltar(sh); selId = null; changed() } else render()
-        } else if (mode == "drag") changed()
+        } else if (mode == "drag") { if (!compat) soltarVertice(); changed() }
         else if (mode == "pan" || mode == "pinch") { if (ptrs.isEmpty()) render() }
         if (ptrs.isEmpty()) mode = null else if (mode == "pinch" && ptrs.size == 1) { mode = "pan"; last = ptrs.values.first() }
     }
 
+    /** Bugs #2 y #3: al soltar un vértice, los lados que cambiaron pasan a "~" y un extremo se pega y se suelda. */
+    private fun soltarVertice() {
+        val s = sel() ?: return; val m = segN(s); val n = s.pts.size
+        for (j in listOf((dragI - 1 + m) % m, dragI % m)) {
+            if (j < 0 || j >= m || (!s.closed && (j == m && dragI == n - 1))) continue
+            if (abs(segLen(s, j) - dragAntes.getOrElse(j) { segLen(s, j) }) > 1e-3) s.fixed[j] = false
+        }
+        if (s.closed || (dragI != 0 && dragI != n - 1)) { follow(setOf(s.id)); return }
+        val end = if (dragI == 0) 0 else 1; val E = s.pts[dragI]; val tol = 22 / view.z
+        var best: Pt? = null; var bd = tol
+        for (o in shapes) { if (o === s) continue; for (v in o.pts) { val d = D(v, E); if (d < bd) { bd = d; best = v } } }
+        if (best == null) { bd = tol * .8; for (o in shapes) { if (o === s) continue; for (j in 0 until segN(o)) { val r = nearOnSeg(o, j, E); if (r.d < bd) { bd = r.d; best = r.p } } } }
+        // también cierra el propio trazo si el extremo llega a su otro extremo
+        val otro = s.pts[if (end == 0) n - 1 else 0]
+        if (n > 3 && D(otro, E) < bd) { best = otro }
+        best?.let { s.pts[dragI] = it }
+        val k = shapes.indexOf(s)
+        if (n > 3 && D(s.pts[0], s.pts[n - 1]) < 1e-6) { s.pts.removeAt(n - 1); s.closed = true; s.cara = 0; follow(setOf(s.id)); return }
+        val w = weld(s)
+        if (w !== s) { shapes.remove(s); shapes.add(Js.min(k.toDouble(), shapes.size.toDouble()).toInt(), w); selId = w.id }
+        follow(setOf(w.id))
+    }
+
     /** Lo que pasa con un trazo reconocido al soltar el lápiz (grosor, uniones, soldar). */
     fun soltar(r: Reconocido, seed: Double = rnd() * 100): Forma {
-        val sh = Forma(0, r.closed, r.pts, r.bulge, r.bulge.map { curTh }.toMutableList(), r.bulge.map { false }.toMutableList(), seed, mutableListOf())
+        val sh = Forma(0, r.closed, r.pts, r.bulge, r.bulge.map { curTh }.toMutableList(), r.bulge.map { false }.toMutableList(), seed, mutableListOf(),
+            r.bulge.map { if (compat) "c" else curRef }.toMutableList())
         snapEnds(sh); sh.id = nextId++; val w = weld(sh); shapes.add(w); return w
     }
 
@@ -403,11 +704,32 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
 
     // ---------- teclado flotante ----------
     fun openPad(id: Int, i: Int) {
-        if (ed != null) closePad(true); if (byId(id) == null) return
-        commit(); selId = null
+        if (ed != null) closePad(true); val s = byId(id) ?: return
+        if (compat) commit()
+        selId = null
         ed = Edicion(id, i, snap(), snap(), "len", LinkedHashMap(), "", true, prefs.anc)
+        if (!compat) ed!!.apply {
+            guardado = false; anc = "a"
+            if (!s.closed) {
+                val p0 = s.att.any { it.end == 0 }; val p1 = s.att.any { it.end == 1 }
+                when {
+                    p0 && p1 && segN(s) == 1 -> { bloqueado = true; aviso = "Va de muro a muro: cambia la medida del cuarto" }
+                    p0 && !p1 -> { anclaForzada = "a"; anc = "a" }
+                    p1 && !p0 -> { anclaForzada = "b"; anc = "b" }
+                }
+            }
+        }
         setupPad(); padVisible = true; render(); placePad(); ui()
     }
+
+    /** Bug #21: el paso de deshacer se guarda con el primer cambio real, no al abrir el teclado. */
+    private fun marcarCambio() {
+        val e = ed ?: return
+        if (e.guardado) return
+        undoS.add(deepCopy(e.start)); if (undoS.size > 100) undoS.removeAt(0); redoS = ArrayList(); e.guardado = true
+    }
+
+    private fun extremoPegado(s: Forma): (Int) -> Boolean = { end -> s.att.any { it.end == end } }
     private fun edS() = byId(ed!!.id)!!
     fun curVal(f: String): Double { val e = ed!!; val s = edS(); val c = segLen(s, e.i); val bu = Js.o0(s.bulge.getOrNull(e.i)); return if (f == "len") c else if (f == "ang") angOf(s, e.i) else bu * c / 2 }
 
@@ -422,14 +744,27 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
     fun teclado(): EstadoTeclado? {
         val e = ed ?: return null; val s = byId(e.id) ?: return null; val i = e.i
         val titulo = "Lado ${i + 1} de ${segN(s)}" + (if (thAt(s, i) != 0.0) " · muro ${Js.numToString(Js.round(thAt(s, i) * 100))} cm" else "")
-        return EstadoTeclado(titulo, camposDe(s, i), e.f, Js.o0(s.bulge.getOrNull(i)) != 0.0, e.anc, e.str.ifEmpty { "0" }, e.fresh, if (e.f == "ang") "°" else "m")
+        return EstadoTeclado(titulo, camposDe(s, i), e.f, Js.o0(s.bulge.getOrNull(i)) != 0.0, e.anc, e.str.ifEmpty { "0" }, e.fresh, if (e.f == "ang") "°" else "m",
+            prefs.ajuste, e.anclaForzada, e.bloqueado, e.aviso)
     }
 
     fun applyPad() {
         val e = ed!!
         shapes = deepCopy(e.base); val s = edS(); val i = e.i; val V = e.vals
-        V["len"]?.let { if (it > 0) { setLen(s, i, it, e.anc); s.fixed[i] = true } }
-        V["ang"]?.let { if (it.isFinite()) setAng(s, i, it, e.anc) }
+        if (compat) {
+            V["len"]?.let { if (it > 0) { setLen(s, i, it, e.anc); s.fixed[i] = true } }
+            V["ang"]?.let { if (it.isFinite()) setAng(s, i, it, e.anc) }
+        } else {
+            e.aviso = if (e.bloqueado) e.aviso else null
+            val esc = prefs.ajuste == "e"
+            V["len"]?.let { L -> if (L > 0 && L <= MAX_MEDIDA) {
+                val r = Solver.medida(s, i, Cambio(L = L), e.anc == "b", esc, extremoPegado(s))
+                if (r.ok) s.fixed[i] = true else e.aviso = r.aviso ?: Solver.NO_CIERRA
+            } else if (L > MAX_MEDIDA) e.aviso = "Máximo ${Js.numToString(MAX_MEDIDA)} m" }
+            V["ang"]?.let { if (it.isFinite()) { val g = it * Math.PI / 180
+                val r = Solver.medida(s, i, Cambio(u = Pt(Js.cos(g), -Js.sin(g))), e.anc == "b", esc, extremoPegado(s))
+                if (!r.ok) e.aviso = r.aviso ?: Solver.NO_CIERRA } }
+        }
         V["sag"]?.let { if (it.isFinite()) { val c = segLen(s, i); if (c > 0) s.bulge[i] = 2 * it / c } }
         follow(setOf(s.id)); render()
     }
@@ -438,7 +773,8 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
     fun key(k: String) {
         val e = ed ?: return
         if (k == "ok") return closePad(true)
-        if (k == "curve") { bake(); val s = edS(); s.bulge[e.i] = if (Js.o0(s.bulge.getOrNull(e.i)) != 0.0) 0.0 else .3; e.base = snap(); setupPad(); render(); return }
+        if (k == "curve") { if (!compat) marcarCambio(); bake(); val s = edS(); s.bulge[e.i] = if (Js.o0(s.bulge.getOrNull(e.i)) != 0.0) 0.0 else .3; e.base = snap(); setupPad(); render(); return }
+        if (!compat && e.bloqueado) return
         if (e.fresh && k != "back" && k != "neg") { e.str = ""; e.fresh = false }
         when (k) {
             "back" -> { e.str = if (e.fresh) "" else e.str.dropLast(1); e.fresh = false }
@@ -446,13 +782,13 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
             "." -> { if (!e.str.contains('.')) e.str = (if (e.str == "" || e.str == "-") e.str + "0" else e.str) + "." }
             else -> if (e.str.replace(Regex("[-.]"), "").length < 7) e.str += k
         }
-        val v = Js.parseFloat(e.str); if (v.isFinite()) { e.vals[e.f] = v; applyPad() }
+        val v = Js.parseFloat(e.str); if (v.isFinite()) { if (!compat) marcarCambio(); e.vals[e.f] = v; applyPad() }
     }
 
     fun closePad(ok: Boolean) {
         val e = ed ?: return
-        if (!ok) { shapes = deepCopy(e.start); if (undoS.isNotEmpty()) undoS.removeAt(undoS.size - 1) }
-        else if (undoS.isNotEmpty() && snap() == undoS[undoS.size - 1]) undoS.removeAt(undoS.size - 1)
+        if (!ok) { shapes = deepCopy(e.start); if (e.guardado && undoS.isNotEmpty()) undoS.removeAt(undoS.size - 1) }
+        else if (e.guardado && undoS.isNotEmpty() && snap() == undoS[undoS.size - 1]) undoS.removeAt(undoS.size - 1)
         ed = null; padVisible = false; changed()
     }
 
@@ -464,7 +800,18 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
     }
 
     /** Qué extremo queda fijo (Inicio = "a", Final = "b"). */
-    fun elegirAncla(a: String) { val e = ed ?: return; e.anc = a; prefs.anc = a; alPrefs(prefs); applyPad(); alUi() }
+    fun elegirAncla(a: String) {
+        val e = ed ?: return
+        if (compat) { e.anc = a; prefs.anc = a; alPrefs(prefs); applyPad(); alUi(); return }
+        if (e.anclaForzada != null || e.bloqueado) return // #28: el extremo pegado manda
+        e.anc = a; if (e.vals.isNotEmpty()) { marcarCambio(); applyPad() } else render(); alUi()
+    }
+
+    /** "Vértice" (solo se mueve lo afectado) o "Escuadra" (conserva los ángulos). */
+    fun elegirAjuste(a: String) {
+        prefs.ajuste = a; alPrefs(prefs); val e = ed
+        if (e != null && e.vals.isNotEmpty()) applyPad(); alUi()
+    }
 
     /** Junto a la cota, sin tapar el lado que editas. */
     fun placePad() {
@@ -518,7 +865,8 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
             txt = (if (u) (if (s.ths[0] != 0.0) "Muro ${Js.numToString(Js.round(s.ths[0] * 100))} cm" else "Línea") else "Muros mixtos") +
                 (if (s.closed) " · cerrado" else "") + " · ${segN(s)} lados"
         }
-        return EstadoUi(tool, th, undoS.isNotEmpty(), redoS.isNotEmpty(), s != null && e == null, txt)
+        val ref = if (es != null) es.ref(e.i) else if (s != null) (if (s.refs.all { it == s.ref(0) }) s.ref(0) else null) else curRef
+        return EstadoUi(tool, th, undoS.isNotEmpty(), redoS.isNotEmpty(), s != null && e == null, txt, ref, s != null && !s.closed && hasWall(s))
     }
 
     fun elegirHerramienta(t: String) { tool = t; if (t != "pen") { selId = null; render() }; ui() }
@@ -526,13 +874,28 @@ class Plano(var rnd: () -> Double = { Math.random() }) {
     fun elegirGrosor(v: Double) {
         curTh = v
         val e = ed
-        if (e != null) { bake(); edS().ths[e.i] = v; e.base = snap(); setupPad(); render(); ui(); return } // grosor del lado que editas
+        if (e != null) { if (!compat) marcarCambio(); bake(); edS().ths[e.i] = v; e.base = snap(); setupPad(); render(); ui(); return } // grosor del lado que editas
         val s = sel()
         if (s != null && s.ths.any { it != v }) { commit(); s.ths = s.ths.map { v }.toMutableList(); changed() } else ui()
     }
 
+    /** Línea de referencia: al trazo nuevo, al lado en edición o a todo el trazo seleccionado. */
+    fun elegirRef(r: String) {
+        curRef = r
+        val e = ed
+        if (e != null) { marcarCambio(); bake(); val s = edS(); while (s.refs.size < segN(s)) s.refs.add("c"); s.refs[e.i] = r; e.base = snap(); setupPad(); render(); ui(); return }
+        val s = sel()
+        if (s != null && s.refs.any { it != r }) { commit(); s.refs = MutableList(segN(s)) { r }; changed() } else ui()
+    }
+
+    /** "⇄ Cambiar cara" de un trazo abierto: el muro crece hacia el otro lado. */
+    fun cambiarCara() {
+        val s = sel() ?: return; if (s.closed) return
+        commit(); val eff = ladoInterior(s); s.cara = if (eff == 0) 1 else -eff; changed()
+    }
+
     fun deshacer() { if (ed != null) closePad(false); if (undoS.isEmpty()) return; redoS.add(snap()); shapes = deepCopy(undoS.removeAt(undoS.size - 1)); selId = null; changed() }
-    fun rehacer() { if (redoS.isEmpty()) return; undoS.add(snap()); shapes = deepCopy(redoS.removeAt(redoS.size - 1)); selId = null; changed() }
+    fun rehacer() { if (!compat && ed != null) closePad(true); if (redoS.isEmpty()) return; undoS.add(snap()); shapes = deepCopy(redoS.removeAt(redoS.size - 1)); selId = null; changed() }
     fun borrarSeleccion() { val s = sel() ?: return; commit(); shapes = shapes.filter { it !== s }.toMutableList(); selId = null; changed() }
     fun quitarSeleccion() { selId = null; ui(); render() }
     fun acercar() { zoomAt(W / 2, H / 2, 1.4); render() }

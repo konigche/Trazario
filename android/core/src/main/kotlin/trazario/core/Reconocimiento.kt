@@ -80,7 +80,12 @@ fun splitRuns(p: List<Pt>, i0: Int, i1: Int, tau: Double, minRun: Int): List<Int
 /** Resultado del reconocimiento: pts en metros, bulge por lado, cerrado. */
 class Reconocido(val pts: MutableList<Pt>, val bulge: MutableList<Double>, var closed: Boolean)
 
-fun recognize(rawS: List<Muestra>, view: Vista, prefs: Prefs): Reconocido? {
+/**
+ * @param mejorado correcciones #1 (tramos vecinos que juntos son una recta o un arco se unen),
+ *   #9 (un gancho exige un regreso brusco) y #27 (un arco exige más flecha y curvatura pareja).
+ *   Con false es idéntico a la web.
+ */
+fun recognize(rawS: List<Muestra>, view: Vista, prefs: Prefs, mejorado: Boolean = false): Reconocido? {
     val k = prefs.k / 100
     val pS = mutableListOf(Pt(rawS[0].x, rawS[0].y))
     for (q in rawS) { val qq = Pt(q.x, q.y); if (D(qq, pS[pS.size - 1]) > 1.2) pS.add(qq) }
@@ -102,6 +107,8 @@ fun recognize(rawS: List<Muestra>, view: Vista, prefs: Prefs): Reconocido? {
     cs.add(n - 1)
     val tau = lerp(.1, .17, k); val minRun = Js.round(lerp(3.0, 6.0, k)).toInt(); val idx = mutableListOf(0)
     for (j in 0 until cs.size - 1) { idx.addAll(splitRuns(p, cs[j], cs[j + 1], tau, minRun)); idx.add(cs[j + 1]) }
+    val lineTol0 = lerp(.025, .07, k); val linePx0 = lerp(3.0, 7.0, k) * px
+    if (mejorado) fusionarTramos(p, idx, lineTol0, linePx0)
     val closeD = Js.max(lerp(18.0, 34.0, k) * px, tl * lerp(.04, .08, k))
     if (D(p[0], p[n - 1]) < closeD && tl > 60 * px && idx.size < 4) {
         val h = n shr 1
@@ -116,15 +123,16 @@ fun recognize(rawS: List<Muestra>, view: Vista, prefs: Prefs): Reconocido? {
         V.add(p[idx[j]])
         if (sub.isEmpty()) { B.add(Double.NaN); continue } // no ocurre con índices crecientes
         val r = bulgeOf(sub)
-        B.add(if (abs(r.h) < Js.max(lineTol * r.c, linePx)) 0.0 else r.bu)
+        B.add(if (!mejorado) (if (abs(r.h) < Js.max(lineTol * r.c, linePx)) 0.0 else r.bu) else if (esArco(sub, r, lineTol, linePx)) r.bu else 0.0)
     }
     V.add(p[n - 1])
     val hook = Js.max(14 * px, tl * lerp(.02, .045, k))
-    if (V.size > 3 && D(V[0], V[1]) < hook) { V.removeAt(0); B.removeAt(0) }
-    if (V.size > 3 && D(V[V.size - 1], V[V.size - 2]) < hook) { V.removeAt(V.size - 1); B.removeAt(B.size - 1) }
+    if (V.size > 3 && D(V[0], V[1]) < hook && (!mejorado || regresoBrusco(V[0], V[1], V[2]))) { V.removeAt(0); B.removeAt(0) }
+    if (V.size > 3 && D(V[V.size - 1], V[V.size - 2]) < hook && (!mejorado || regresoBrusco(V[V.size - 1], V[V.size - 2], V[V.size - 3]))) { V.removeAt(V.size - 1); B.removeAt(B.size - 1) }
     val closed = D(V[0], V[V.size - 1]) < closeD && tl > 60 * px && V.size > 3
     if (closed) V.removeAt(V.size - 1)
     val sh = Reconocido(V, B, closed)
+    if (mejorado) { esquinasRedondeadas(sh, tl); verticesSobrantes(sh, lineTol, linePx) }
     mergeCollinear(sh, lerp(.05, .2, k))
     if (prefs.orto) orthoSnap(sh, lerp(.07, .2, k))
     return sh
@@ -157,5 +165,100 @@ fun orthoSnap(sh: Reconocido, tol: Double) {
         val g = atan2(b.y - a.y, b.x - a.x); val q = Js.round(g / (Math.PI / 2)) * (Math.PI / 2)
         if (abs(g - q) < tol) { val c = D(a, b); val dx = a.x + Js.cos(q) * c - b.x; val dy = a.y + Js.sin(q) * c - b.y
             for (k in i + 1 until sh.pts.size) sh.pts[k] = tr(sh.pts[k], dx, dy) }
+    }
+}
+
+
+/** #9: un gancho es un regreso brusco (> 120°) en la punta, no un remate legítimo. */
+private fun regresoBrusco(punta: Pt, b: Pt, c: Pt): Boolean {
+    val d1 = D(punta, b); val d2 = D(b, c); if (d1 == 0.0 || d2 == 0.0) return true
+    val ux = (b.x - punta.x) / d1; val uy = (b.y - punta.y) / d1; val vx = (c.x - b.x) / d2; val vy = (c.y - b.y) / d2
+    return ux * vx + uy * vy < -.5
+}
+
+/** Desviación máxima de los puntos respecto a la cuerda. */
+private fun desvRecta(sub: List<Pt>): Double {
+    val a = sub[0]; val b = sub[sub.size - 1]; val c = D(a, b).let { if (it == 0.0) 1e-9 else it }
+    return sub.maxOf { abs((it.x - a.x) * -(b.y - a.y) + (it.y - a.y) * (b.x - a.x)) / c }
+}
+
+/** Círculo por los extremos y el punto medio (por longitud); desviación radial máxima, o null si es casi recto. */
+private fun desvArco(sub: List<Pt>): Double? {
+    val a = sub[0]; val b = sub[sub.size - 1]; val m = atLen(sub, pathLen(sub) / 2)
+    val d = 2 * (a.x * (m.y - b.y) + m.x * (b.y - a.y) + b.x * (a.y - m.y)); if (abs(d) < 1e-12) return null
+    val a2 = a.x * a.x + a.y * a.y; val m2 = m.x * m.x + m.y * m.y; val b2 = b.x * b.x + b.y * b.y
+    val C = Pt((a2 * (m.y - b.y) + m2 * (b.y - a.y) + b2 * (a.y - m.y)) / d, (a2 * (b.x - m.x) + m2 * (a.x - b.x) + b2 * (m.x - a.x)) / d)
+    val R = D(C, a); if (!R.isFinite()) return null
+    return sub.maxOf { abs(D(it, C) - R) }
+}
+
+/** #27: un arco necesita flecha clara y curvatura pareja; si no, es una recta dibujada un poco combada. */
+private fun esArco(sub: List<Pt>, r: Flecha, lineTol: Double, linePx: Double): Boolean {
+    if (abs(r.h) < Js.max(1.6 * lineTol * r.c, 2 * linePx)) return false
+    val dv = desvArco(sub) ?: return false
+    return dv <= .35 * abs(r.h)
+}
+
+/** #1: une tramos vecinos (de dos o tres en dos o tres) si juntos se ajustan a una sola recta o a un solo arco. */
+private fun fusionarTramos(p: List<Pt>, idx: MutableList<Int>, lineTol: Double, linePx: Double) {
+    var cambio = true
+    while (cambio && idx.size > 2) {
+        cambio = false
+        loop@ for (w in 2..3) for (j in 0..idx.size - 1 - w) {
+            val a = idx[j]; val c = idx[j + w]
+            if (c - a < 2) continue
+            val todo = p.subList(a, c + 1); val ch = D(todo[0], todo[todo.size - 1])
+            val recta = w == 2 && desvRecta(todo) <= Js.max(lineTol * ch, linePx)
+            var arco = false
+            if (!recta) {
+                val rt = bulgeOf(todo)
+                if (abs(rt.h) >= Js.max(lineTol * rt.c, linePx) && abs(rt.bu) < 1.2) { // a lo más ~200°
+                    val dv = desvArco(todo); arco = dv != null && dv <= Js.max(.5 * lineTol * ch, linePx)
+                }
+            }
+            if (recta || arco) { for (k in 1 until w) idx.removeAt(j + 1); cambio = true; break@loop }
+        }
+    }
+}
+
+/** Quita vértices que no hacen esquina: el punto queda sobre la recta de sus vecinos (también en el cierre). */
+private fun verticesSobrantes(sh: Reconocido, lineTol: Double, linePx: Double) {
+    var cambio = true
+    while (cambio && sh.pts.size > (if (sh.closed) 3 else 2)) {
+        cambio = false; val n = sh.pts.size
+        for (k in (if (sh.closed) 0 else 1) until (if (sh.closed) n else n - 1)) {
+            val ip = (k - 1 + n) % n
+            if (Js.o0(sh.bulge.getOrNull(ip)) != 0.0 || Js.o0(sh.bulge.getOrNull(k)) != 0.0) continue
+            val a = sh.pts[ip]; val b = sh.pts[k]; val c = sh.pts[(k + 1) % n]; val ch = D(a, c); if (ch == 0.0) continue
+            val dv = abs((b.x - a.x) * -(c.y - a.y) + (b.y - a.y) * (c.x - a.x)) / ch
+            val dentro = ((b.x - a.x) * (c.x - a.x) + (b.y - a.y) * (c.y - a.y)) / (ch * ch)
+            if (dv <= Js.max(lineTol * ch, linePx) && dentro > 0 && dentro < 1) {
+                sh.pts.removeAt(k); if (k < sh.bulge.size) sh.bulge.removeAt(k); cambio = true; break
+            }
+        }
+    }
+}
+
+/** Un arco corto entre dos rectas es una esquina dibujada despacio: se vuelve esquina. */
+private fun esquinasRedondeadas(sh: Reconocido, tl: Double) {
+    var cambio = true
+    while (cambio) {
+        cambio = false; val n = sh.pts.size; val m = if (sh.closed) n else n - 1
+        if (n < 3) return
+        for (i in 0 until m) {
+            if (Js.o0(sh.bulge.getOrNull(i)) == 0.0) continue
+            if (!sh.closed && (i == 0 || i == m - 1)) continue
+            val ip = (i - 1 + m) % m; val inx = (i + 1) % m
+            if (Js.o0(sh.bulge.getOrNull(ip)) != 0.0 || Js.o0(sh.bulge.getOrNull(inx)) != 0.0) continue
+            val a = sh.pts[i]; val b = sh.pts[(i + 1) % n]; val c = D(a, b)
+            val l1 = D(sh.pts[ip], a); val l2 = D(b, sh.pts[(i + 2) % n])
+            if (c > .12 * tl || c > .35 * Js.min(l1, l2)) continue
+            val p0 = sh.pts[ip]; val r = Pt(a.x - p0.x, a.y - p0.y); val q0 = sh.pts[(i + 2) % n]; val s2 = Pt(b.x - q0.x, b.y - q0.y)
+            val X = interLines(p0, r, q0, s2) ?: continue
+            if (D(X, a) > 1.5 * c || D(X, b) > 1.5 * c) continue
+            sh.pts[i] = X; sh.pts.removeAt((i + 1) % n); sh.bulge.removeAt(i)
+            if ((i + 1) % n == 0) { /* se quitó el primer punto de un cerrado */ }
+            cambio = true; break
+        }
     }
 }
