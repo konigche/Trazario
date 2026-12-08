@@ -18,11 +18,7 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
     }
-    // Versiones de los plugins de Android: se resuelven solo si se usa :app (que necesita el SDK).
-    plugins {
-        id("com.android.application") version "8.7.3"
-        id("org.jetbrains.kotlin.android") version "2.2.21"
-    }
+    // El plugin de Android (AGP) se declara en el buildscript raíz, solo si hay SDK.
 }
 dependencyResolutionManagement {
     val espejo = providers.gradleProperty("trazario.espejo").orNull == "true"
