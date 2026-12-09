@@ -8,18 +8,21 @@ package trazario.core
  * - "simbolo": [clave] del catálogo [Simbolos], centrado en (x, y), girado [rot] grados.
  * - "eje": línea de (x, y) a (x2, y2) con su globo en (x, y) y su [texto] ("A", "1"…).
  * - "nivel": marca de nivel en (x, y) con [valor] en metros ("N.P.T. +0.15").
+ * - "mueble": [clave] del catálogo [Muebles], centrado en (x, y), girado [rot] grados, de [ancho] × [fondo] m.
  */
 data class Elemento(
     val id: Int, val tipo: String, val x: Double, val y: Double,
     val x2: Double = 0.0, val y2: Double = 0.0, val rot: Double = 0.0,
     val clave: String = "", val texto: String = "", val foto: String = "", val valor: Double = 0.0,
+    /** Mueble: medidas (m) a lo ancho (x local) y de fondo (y local). */
+    val ancho: Double = 0.0, val fondo: Double = 0.0,
 ) {
     val p get() = Pt(x, y)
     val p2 get() = Pt(x2, y2)
     fun movido(dx: Double, dy: Double) = if (tipo == "eje") copy(x = x + dx, y = y + dy, x2 = x2 + dx, y2 = y2 + dy) else copy(x = x + dx, y = y + dy)
 
     companion object {
-        val TIPOS = setOf("nota", "simbolo", "eje", "nivel")
+        val TIPOS = setOf("nota", "simbolo", "eje", "nivel", "mueble")
         /** Texto de un nivel: "N.P.T. +0.15". */
         fun textoNivel(v: Double): String = "N.P.T. " + (if (v >= 0) "+" else "−") + Js.toFixed(Js.abs(v), 2)
     }

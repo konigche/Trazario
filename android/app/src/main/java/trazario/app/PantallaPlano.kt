@@ -105,6 +105,7 @@ class PantallaPlano(
     private val bFoto = BotonIcono(ctx, "foto", "Ver la foto")
     private val bGirar = BotonIcono(ctx, "girar", "Girar 90°")
     private val bOtro = BotonIcono(ctx, "plus", "Poner otro igual")
+    private val bAmueblar = BotonIcono(ctx, "mueble", "Amueblar este local")
     // teclado, popovers, aviso
     private val teclado = Teclado(ctx) { k -> tecla(k) }
     private var popover: View? = null
@@ -143,17 +144,18 @@ class PantallaPlano(
         pZoom.addView(zOut); pZoom.addView(fit); pZoom.addView(zIn)
         zOut.alTocar = { pl.alejar() }; zIn.alTocar = { pl.acercar() }; fit.alTocar = { pl.fit() }
         pSel.addView(selTxt); pSel.addView(alcance); pSel.addView(bCara)
-        pSel.addView(bVano); pSel.addView(bLocal); pSel.addView(bMedidas); pSel.addView(bAbatir); pSel.addView(bMano)
+        pSel.addView(bVano); pSel.addView(bLocal); pSel.addView(bAmueblar); pSel.addView(bMedidas); pSel.addView(bAbatir); pSel.addView(bMano)
         pSel.addView(bEditar); pSel.addView(bFoto); pSel.addView(bGirar); pSel.addView(bOtro)
         pSel.addView(bBorrar); pSel.addView(bQuitar)
         bInsertar.alTocar = { alternarPopover("insertar") }
-        bEditar.alTocar = { val el = pl.selElemento(); when (el?.tipo) { "nota" -> pl.editarNota(); "eje" -> pedirTexto("Nombre del eje", el.texto) { pl.nombrarEje(it); actualizar() }; "nivel" -> { pl.medirNivel(); actualizar() } } }
+        bEditar.alTocar = { val el = pl.selElemento(); when (el?.tipo) { "nota" -> pl.editarNota(); "eje" -> pedirTexto("Nombre del eje", el.texto) { pl.nombrarEje(it); actualizar() }; "nivel" -> { pl.medirNivel(); actualizar() }; "mueble" -> { pl.medirMueble(); actualizar() } } }
         bFoto.alTocar = { pl.selElemento()?.foto?.takeIf { it.isNotEmpty() }?.let { verFoto(it) } }
         bGirar.alTocar = { pl.girarElem(); actualizar() }
         bOtro.alTocar = { pl.otroIgual(); actualizar() }
         pl.alNota = { e -> h.post { abrirNota(e.id) } }
         bVano.alTocar = { alternarPopover("vanos") }
         bLocal.alTocar = { alternarPopover("local") }
+        bAmueblar.alTocar = { alternarPopover("amueblar") }
         bMedidas.alTocar = { cerrarPopover(); pl.medirVano(); actualizar() }
         bAbatir.alTocar = { pl.abatirVano(); actualizar() }
         bMano.alTocar = { pl.manoVano(); actualizar() }
@@ -228,10 +230,12 @@ class PantallaPlano(
         val esElem = e.modoSel == "elem"; val poniendo = e.modoSel == "colocar"; val nada = esElem || poniendo
         bInsertar.activo = popoverTipo == "insertar" || e.colocando != null
         bEditar.visibility = if (esElem && e.elem != "simbolo") VISIBLE else GONE
-        bEditar.contentDescription = when (e.elem) { "nota" -> "Editar la nota"; "eje" -> "Nombre del eje"; else -> "Valor del nivel" }
+        bEditar.contentDescription = when (e.elem) { "nota" -> "Editar la nota"; "eje" -> "Nombre del eje"; "mueble" -> "Medidas del mueble"; else -> "Valor del nivel" }
+        if (bEditar.icono != (if (e.elem == "mueble") "regla" else "lapiz")) { bEditar.icono = if (e.elem == "mueble") "regla" else "lapiz"; bEditar.invalidate() }
+        bAmueblar.visibility = if (e.esLocal) VISIBLE else GONE; bAmueblar.activo = popoverTipo == "amueblar"
         bFoto.visibility = if (esElem && e.elemFoto) VISIBLE else GONE
-        bGirar.visibility = if (esElem && e.elem == "simbolo") VISIBLE else GONE
-        bOtro.visibility = if (esElem && e.elem == "simbolo") VISIBLE else GONE
+        bGirar.visibility = if (esElem && (e.elem == "simbolo" || e.elem == "mueble")) VISIBLE else GONE
+        bOtro.visibility = if (esElem && (e.elem == "simbolo" || e.elem == "mueble")) VISIBLE else GONE
         bCara.visibility = if (e.puedeCambiarCara && e.modoSel != "punto" && !esVano && !nada) VISIBLE else GONE
         alcance.visibility = if (e.modoSel == "punto" || esVano || nada) GONE else VISIBLE
         bVano.visibility = if (e.puedeVano) VISIBLE else GONE
@@ -316,6 +320,7 @@ class PantallaPlano(
                 else try { acciones.entregar(Pdf.bytes(pl, hj, esc, libreta.nombre, hoja.nombre), Exportar.nombreArchivo("${libreta.nombre} - ${hoja.nombre}", "pdf"), "pdf", compartir) }
                 catch (e: Throwable) { Registro.log("PDF falló: $e"); aviso.mostrar("No se pudo hacer el PDF") }
             }
+            "amueblar" -> PanelMuebles(context, pl.espacioDelLocal()) { clave -> cerrarPopover(); pl.prepararColocar("mueble:$clave"); actualizar() }
             "insertar" -> PanelInsertar(context) { que -> cerrarPopover(); pl.prepararColocar(que); actualizar() }
             "calco" -> {
                 val otras = libretas.info(libreta.id)?.hojas?.filter { it.id != hoja.id } ?: emptyList()
@@ -414,7 +419,7 @@ class PantallaPlano(
         for (v in listOf(pHist, pTop, pDoc, pZoom, pSel)) v.measure(0, 0)
         teclado.measure(0, 0)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos", "calco" -> 300; "pdf" -> 360; "local", "insertar" -> 340; else -> 380 }
+            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos", "calco" -> 300; "pdf" -> 360; "local", "insertar", "amueblar" -> 340; else -> 380 }
             val alMinimo = popoverTipo == "muro" || popoverTipo == "grosor"
             p.measure(MeasureSpec.makeMeasureSpec(Math.min(dp(ancho), W - dp(24)), if (alMinimo) MeasureSpec.AT_MOST else MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(H - dp(140), MeasureSpec.AT_MOST))
@@ -440,7 +445,7 @@ class PantallaPlano(
                 "muro" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), pTop.bottom + dp(8))
                 // la lista de grosores cuelga de su botón
                 // los menús de la selección salen arriba de su pastilla
-                "vanos", "local" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), (pSel.top - dp(8) - p.measuredHeight).coerceAtLeast(dp(12)))
+                "vanos", "local", "amueblar" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), (pSel.top - dp(8) - p.measuredHeight).coerceAtLeast(dp(12)))
                 "grosor" -> pon(p, (pTop.left + bGrosor.left + bGrosor.width / 2 - p.measuredWidth / 2).coerceIn(dp(12), W - dp(12) - p.measuredWidth), pTop.bottom + dp(8))
                 "insertar" -> pon(p, (pTop.left + bInsertar.left + bInsertar.width / 2 - p.measuredWidth / 2).coerceIn(dp(12), W - dp(12) - p.measuredWidth), pTop.bottom + dp(8))
                 else -> pon(p, W - dp(12) - p.measuredWidth, if (angosta) dp(124) else dp(68))

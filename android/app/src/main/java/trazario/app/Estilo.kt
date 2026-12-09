@@ -130,6 +130,7 @@ object Iconos {
         "eje" to listOf(El.Circ(12f, 6f, 3.5f), El.P("M12 9.5v3M12 14.5v2M12 18.5v2")),
         "nivel" to listOf(El.Circ(8.5f, 12f, 4f), El.P("M4.5 12h16M8.5 8v8")),
         "simbolos" to listOf(El.Rect(4f, 4f, 7f, 7f, 1f), El.Circ(16.5f, 7.5f, 3.5f), El.P("M4 20l3.5-6 3.5 6z"), El.Rect(13f, 13f, 7f, 7f, 1f)),
+        "mueble" to p("M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11", "M3.5 12.5a1.5 1.5 0 0 1 3 0V14h11v-1.5a1.5 1.5 0 0 1 3 0V18h-17z", "M5.5 18v1.5M18.5 18v1.5"),
         "calco" to listOf(El.Rect(3.5f, 3.5f, 12f, 12f, 1.5f), El.P("M8.5 18.5v1.5a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5V9a.5.5 0 0 0-.5-.5h-1.5")),
     )
 

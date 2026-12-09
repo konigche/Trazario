@@ -48,6 +48,7 @@ object Formato {
         if (e.texto.isNotEmpty()) m["texto"] = e.texto
         if (e.foto.isNotEmpty()) m["foto"] = e.foto
         if (e.tipo == "nivel") m["valor"] = e.valor
+        if (e.tipo == "mueble") { m["ancho"] = e.ancho; m["fondo"] = e.fondo }
     }
 
     /** Un paso de deshacer: la lista de formas de siempre o, si tiene elementos, {"f": formas, "e": elementos}. */
@@ -111,11 +112,13 @@ object Formato {
         val x = c("x") ?: return null; val y = c("y") ?: return null
         val clave = (m["clave"] as? String) ?: ""
         if (tipo == "simbolo" && Simbolos.de(clave) == null) return null
+        val mu = if (tipo == "mueble") Muebles.de(clave) ?: return null else null
         val x2 = if (tipo == "eje") c("x2") ?: x else 0.0; val y2 = if (tipo == "eje") c("y2") ?: y else 0.0
         if (tipo == "eje" && D(Pt(x, y), Pt(x2, y2)) < 1e-6) return null
         val foto = ((m["foto"] as? String) ?: "").takeIf { Regex("[A-Za-z0-9._-]{1,80}").matches(it) && !it.startsWith(".") } ?: ""
         return Elemento(num(m["id"])?.toInt() ?: 0, tipo, x, y, x2, y2, ((num(m["rot"]) ?: 0.0) % 360 + 360) % 360, clave,
-            ((m["texto"] as? String) ?: "").take(2000), foto, (c("valor") ?: 0.0).coerceIn(-10000.0, 10000.0))
+            ((m["texto"] as? String) ?: "").take(2000), foto, (c("valor") ?: 0.0).coerceIn(-10000.0, 10000.0),
+            if (mu != null) c("ancho")?.takeIf { it > 0 && it <= 50 } ?: mu.ancho else 0.0, if (mu != null) c("fondo")?.takeIf { it > 0 && it <= 50 } ?: mu.fondo else 0.0)
     }
 
     /** Lista de elementos con ids únicos y positivos. */

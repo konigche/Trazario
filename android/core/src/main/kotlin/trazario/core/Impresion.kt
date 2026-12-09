@@ -29,7 +29,8 @@ object Impresion {
         var x0 = 1e18; var y0 = 1e18; var x1 = -1e18; var y1 = -1e18
         fun q(p: Pt) { x0 = Js.min(x0, p.x); y0 = Js.min(y0, p.y); x1 = Js.max(x1, p.x); y1 = Js.max(y1, p.y) }
         for (s in pl.shapes) dense(s, .1).forEach(::q)
-        for (e in pl.elems) { q(e.p); if (e.tipo == "eje") { q(e.p2); val L = D(e.p, e.p2).let { if (it < 1e-9) 1.0 else it }; q(Pt(e.x - (e.x2 - e.x) / L * .8, e.y - (e.y2 - e.y) / L * .8)) } }
+        for (e in pl.elems) { q(e.p); if (e.tipo == "mueble") { val r = Muebles.radio(e); q(Pt(e.x - r, e.y - r)); q(Pt(e.x + r, e.y + r)) }
+             if (e.tipo == "eje") { q(e.p2); val L = D(e.p, e.p2).let { if (it < 1e-9) 1.0 else it }; q(Pt(e.x - (e.x2 - e.x) / L * .8, e.y - (e.y2 - e.y) / L * .8)) } }
         return if (x0 > x1) null else doubleArrayOf(x0, y0, x1, y1)
     }
 

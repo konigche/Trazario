@@ -49,6 +49,59 @@ class PanelInsertar(ctx: Context, val alElegir: (String) -> Unit) : Tarjeta(ctx)
     }
 }
 
+/**
+ * Popover "Amueblar": los muebles del espacio del local (por su nombre) en una cuadrícula y, abajo, los demás espacios.
+ */
+class PanelMuebles(ctx: Context, inicial: String?, val alElegir: (String) -> Unit) : Tarjeta(ctx) {
+    private val col = LinearLayout(ctx).apply { orientation = VERTICAL }
+    init {
+        val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER }
+        scroll.addView(col); addView(scroll, LayoutParams(-1, -2))
+        armar(inicial ?: trazario.core.Muebles.ESPACIOS[0].nombre)
+    }
+    private fun armar(espacio: String) {
+        col.removeAllViews()
+        val e = trazario.core.Muebles.ESPACIOS.first { it.nombre == espacio }
+        col.addView(Ui.titulo(context, "Amueblar · ${e.nombre}", seccion = false))
+        col.addView(RejillaMuebles(context, e.muebles) { alElegir(it) }, LayoutParams(-1, -2))
+        col.addView(Ui.texto(context, "Se pega al muro más cercano · luego ajusta ancho y fondo", 12.5f, Estilo.G1).apply {
+            layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(2), dp(18), dp(6)) } })
+        col.addView(Ui.titulo(context, "Otros espacios"))
+        for ((i, o) in trazario.core.Muebles.ESPACIOS.filter { it.nombre != espacio }.withIndex())
+            col.addView(Ui.boton(context, o.nombre, "mueble", Estilo.INK, { armar(o.nombre) }, lineaArriba = i > 0))
+    }
+}
+
+/** Cuadrícula de muebles: dibujo a sus proporciones y nombre, tres por fila. */
+class RejillaMuebles(ctx: Context, val muebles: List<trazario.core.Muebles.Mueble>, val alElegir: (String) -> Unit) : ViewGroup(ctx) {
+    private val cols = 3
+    init { for (m in muebles) addView(CeldaMueble(ctx, m).apply { alTocar = { alElegir(m.clave) } }) }
+    override fun onMeasure(w: Int, h: Int) {
+        val W = MeasureSpec.getSize(w); val cw = (W - dp(24)) / cols
+        for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(86), MeasureSpec.EXACTLY))
+        setMeasuredDimension(W, ((childCount + cols - 1) / cols) * dp(86) + dp(6))
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val cw = (width - dp(24)) / cols
+        for (i in 0 until childCount) { val x = dp(12) + (i % cols) * cw; val y = (i / cols) * dp(86); getChildAt(i).layout(x, y, x + cw, y + dp(86)) }
+    }
+}
+
+class CeldaMueble(ctx: Context, val m: trazario.core.Muebles.Mueble) : Control(ctx, m.nombre) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val txt = Estilo.texto(11f, Estilo.INK, Estilo.sistemaMedio).apply { textAlign = Paint.Align.CENTER }
+    private val med = Estilo.texto(10f, Estilo.G1, Estilo.sistema).apply { textAlign = Paint.Align.CENTER }
+    private val trazos = m.dibujo(m.ancho, m.fondo)
+    override fun onDraw(c: Canvas) {
+        val r = RectF(dp(3f), dp(3f), width - dp(3f), height - dp(3f))
+        if (apretado) { val q = Paint(Paint.ANTI_ALIAS_FLAG); q.color = Estilo.G3; c.drawRoundRect(r, dp(10f), dp(10f), q) }
+        dibujarTrazos(c, trazos, Math.max(m.ancho, m.fondo) / 2 * 1.15, width / 2f, dp(28f), dp(40f), Estilo.INK, p)
+        val n = if (txt.measureText(m.nombre) > width - dp(6f)) m.nombre.substringBefore(' ') else m.nombre
+        c.drawText(n, width / 2f, height - dp(20f), txt)
+        c.drawText("${trazario.core.Js.toFixed(m.ancho, 2)} × ${trazario.core.Js.toFixed(m.fondo, 2)}", width / 2f, height - dp(7f), med)
+    }
+}
+
 /** Cuadrícula de símbolos: dibujo y nombre, cuatro por fila, celdas de 72 dp (objetivo táctil holgado). */
 class RejillaSimbolos(ctx: Context, val simbolos: List<Simbolos.Simbolo>, val alElegir: (String) -> Unit) : ViewGroup(ctx) {
     private val cols = 4
@@ -78,10 +131,14 @@ class CeldaSimbolo(ctx: Context, val sb: Simbolos.Simbolo) : Control(ctx, sb.nom
 }
 
 /** Dibuja un símbolo del catálogo centrado en (cx, cy) dentro de un cuadrado de lado [lado] px. */
-fun dibujarSimbolo(c: Canvas, sb: Simbolos.Simbolo, cx: Float, cy: Float, lado: Float, color: Int, p: Paint) {
-    val k = (lado / 2 / sb.radio).toFloat()
+fun dibujarSimbolo(c: Canvas, sb: Simbolos.Simbolo, cx: Float, cy: Float, lado: Float, color: Int, p: Paint) =
+    dibujarTrazos(c, sb.trazos, sb.radio, cx, cy, lado, color, p)
+
+/** Trazos de catálogo (en m, alrededor del centro, de radio [radio]) dentro de un cuadrado de lado [lado] px. */
+fun dibujarTrazos(c: Canvas, trazos: List<Simbolos.Trazo>, radio: Double, cx: Float, cy: Float, lado: Float, color: Int, p: Paint) {
+    val k = (lado / 2 / radio).toFloat()
     p.color = color; p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.3f)
-    for (t in sb.trazos) when (t) {
+    for (t in trazos) when (t) {
         is Simbolos.L -> { val q = Path(); t.p.forEachIndexed { i, v -> val x = cx + v.x.toFloat() * k; val y = cy + v.y.toFloat() * k; if (i == 0) q.moveTo(x, y) else q.lineTo(x, y) }
             if (t.cerrada) q.close(); c.drawPath(q, p) }
         is Simbolos.C -> c.drawCircle(cx + t.c.x.toFloat() * k, cy + t.c.y.toFloat() * k, Math.max(dp(1.5f), t.r.toFloat() * k), p)

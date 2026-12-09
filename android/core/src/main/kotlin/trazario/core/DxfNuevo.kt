@@ -208,12 +208,15 @@ fun buildDXFNuevo(pl: Plano): String {
             val q = polylabel(dense(s, .25), .02)
             txt(q.x, q.y - .2, .15, nombre, "LOCALES"); txt(q.x, q.y + .05, .12, "${Js.toFixed(ar, 2)} m²", "LOCALES")
             if (s.altura > 0) txt(q.x, q.y + .28, .1, "h = ${Js.toFixed(s.altura, 2)} m", "LOCALES")
+            pl.areaClosets(s).takeIf { it > 0 }?.let { txt(q.x, q.y + (if (s.altura > 0) .48 else .28), .1, "closet ${Js.toFixed(it, 2)} m²", "CLOSET") }
             filas.add(nombre to ar)
         }
         txt(tx, ty, .18, "CUADRO DE ÁREAS", "LOCALES", 0); ty += .45
         for ((n, a) in filas) { txt(tx, ty, .13, n, "LOCALES", 0); txt(tx + 4.0, ty, .13, "${Js.toFixed(a, 2)} m²", "LOCALES", 2); ty += .3 }
         lineTo(E, Pt(tx, ty - .15), Pt(tx + 4.0, ty - .15), "LOCALES", 256); ty += .15
         txt(tx, ty, .14, "TOTAL", "LOCALES", 0); txt(tx + 4.0, ty, .14, "${Js.toFixed(filas.sumOf { it.second }, 2)} m²", "LOCALES", 2)
+        val cl = locales.sumOf { pl.areaClosets(it) }
+        if (cl > 0) { ty += .3; txt(tx, ty, .12, "Closets (incluidos)", "CLOSET", 0); txt(tx + 4.0, ty, .12, "${Js.toFixed(cl, 2)} m²", "CLOSET", 2) }
         ty += .8
     }
 
@@ -223,11 +226,13 @@ fun buildDXFNuevo(pl: Plano): String {
     val notas = pl.elems.filter { it.tipo == "nota" }.sortedBy { it.id }
     for (e in pl.elems) when (e.tipo) {
         "nota" -> { val n = notas.indexOf(e) + 1; circulo(e.p, .14, "NOTAS"); txt(e.x, e.y + .05, .13, "$n", "NOTAS") }
-        "simbolo" -> { val sb = Simbolos.de(e.clave) ?: continue
-            for (t in sb.trazos) when (t) {
-                is Simbolos.L -> polyTo(E, Poli(t.p.map { Simbolos.mundo(it, e.p, e.rot) }.toMutableList(), MutableList(t.p.size) { 0.0 }, t.cerrada), "SIMBOLOS", 256)
-                is Simbolos.C -> circulo(Simbolos.mundo(t.c, e.p, e.rot), t.r, "SIMBOLOS")
-                is Simbolos.T -> { val q = Simbolos.mundo(t.p, e.p, e.rot); txt(q.x, q.y + t.h / 2, t.h, t.t, "SIMBOLOS") }
+        "simbolo", "mueble" -> {
+            val capa = if (e.tipo == "simbolo") "SIMBOLOS" else if (Muebles.esCloset(e.clave)) "CLOSET" else "MOBILIARIO"
+            val trazos = if (e.tipo == "simbolo") Simbolos.de(e.clave)?.trazos ?: continue else Muebles.trazos(e)
+            for (t in trazos) when (t) {
+                is Simbolos.L -> polyTo(E, Poli(t.p.map { Simbolos.mundo(it, e.p, e.rot) }.toMutableList(), MutableList(t.p.size) { 0.0 }, t.cerrada), capa, 256)
+                is Simbolos.C -> circulo(Simbolos.mundo(t.c, e.p, e.rot), t.r, capa)
+                is Simbolos.T -> { val q = Simbolos.mundo(t.p, e.p, e.rot); txt(q.x, q.y + t.h / 2, t.h, t.t, capa) }
             } }
         "eje" -> { val L = D(e.p, e.p2); val u = Pt((e.x2 - e.x) / L, (e.y2 - e.y) / L); val r = .3
             lineTo(E, e.p, e.p2, "EJES", 1); val g = Pt(e.x - u.x * r, e.y - u.y * r)
@@ -249,7 +254,7 @@ fun buildDXFNuevo(pl: Plano): String {
     val H = ArrayList<String>()
     g(H, 0, "SECTION", 2, "HEADER", 9, "\$ACADVER", 1, "AC1009", 9, "\$DIMSCALE", 40, 1, 9, "\$DIMTXT", 40, .1, 9, "\$DIMTSZ", 40, .04, 9, "\$DIMRND", 40, .01, 9, "\$DIMZIN", 70, 8, 9, "\$DIMTAD", 70, 1, 0, "ENDSEC")
     val T = ArrayList<String>(); val layers = listOf("0" to 7, "MUROS" to 7, "EJES" to 8, "LINEAS" to 7, "COTAS" to 3, "PUERTAS" to 30, "VENTANAS" to 4, "LOCALES" to 2,
-        "NOTAS" to 6, "SIMBOLOS" to 7, "NIVELES" to 5)
+        "NOTAS" to 6, "SIMBOLOS" to 7, "NIVELES" to 5, "MOBILIARIO" to 8, "CLOSET" to 32)
     g(T, 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 70, 1, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, 0, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "LAYER", 70, layers.size); for ((n, c) in layers) g(T, 0, "LAYER", 2, n, 70, 0, 62, c, 6, "CONTINUOUS"); g(T, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "STYLE", 70, 1, 0, "STYLE", 2, "STANDARD", 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, .1, 3, "txt", 4, "", 0, "ENDTAB")
