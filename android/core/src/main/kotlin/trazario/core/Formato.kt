@@ -27,7 +27,13 @@ object Formato {
         "pts" to s.pts.map { linkedMapOf("x" to it.x, "y" to it.y) },
         "bulge" to s.bulge, "ths" to s.ths, "fixed" to s.fixed, "seed" to s.seed,
         "refs" to s.refs, "cara" to s.cara,
-    )
+    ).also { m ->
+        // campos nuevos solo si traen algo: los archivos sin locales ni vanos quedan igual que antes
+        if (s.nombre.isNotEmpty()) m["nombre"] = s.nombre
+        if (s.altura > 0) m["altura"] = s.altura
+        if (s.vanos.isNotEmpty()) m["vanos"] = s.vanos.map { v -> linkedMapOf<String, Any?>("lado" to v.lado, "d" to v.d, "ancho" to v.ancho, "tipo" to v.tipo,
+            "abre" to v.abre, "mano" to v.mano, "alfeizar" to v.alfeizar, "dintel" to v.dintel) }
+    }
 
     fun formas(l: List<Forma>) = l.map { forma(it) }
 
@@ -40,7 +46,7 @@ object Formato {
 
     fun prefsJson(p: Prefs): String = JsonMin.write(linkedMapOf(
         "k" to p.k, "orto" to p.orto, "finger" to p.finger, "anc" to p.anc, "ref" to p.ref, "ajuste" to p.ajuste, "tinta" to p.tinta,
-        "cotas" to p.cotas, "barra" to p.barra,
+        "cotas" to p.cotas, "barra" to p.barra, "totales" to p.totales,
     ))
 
     // ---------- leer (valida y repara) ----------
@@ -67,7 +73,18 @@ object Formato {
         val cara = num(m["cara"])?.let { Js.sign(it).toInt() } ?: 0
         val seed = num(m["seed"]) ?: (rnd() * 100)
         val id = num(m["id"])?.toInt() ?: 0
-        return Forma(id, closed, pts, bulge, ths, fixed, seed, mutableListOf(), refs, if (closed) 0 else cara)
+        val nombre = (m["nombre"] as? String)?.take(60) ?: ""
+        val altura = num(m["altura"])?.takeIf { it in 0.0..100.0 } ?: 0.0
+        val tipos = Vano.TIPOS.map { it.first }
+        val vanos = (m["vanos"] as? List<*>)?.mapNotNull { q -> val v = q as? Map<*, *> ?: return@mapNotNull null
+            val lado = num(v["lado"])?.toInt() ?: return@mapNotNull null; val d = num(v["d"]) ?: return@mapNotNull null
+            val ancho = num(v["ancho"])?.takeIf { it > 0 && it < 100 } ?: return@mapNotNull null
+            if (lado !in 0 until n) return@mapNotNull null
+            Vano(lado, d, ancho, (v["tipo"] as? String)?.takeIf { it in tipos } ?: "vano",
+                if ((num(v["abre"]) ?: 1.0) < 0) -1 else 1, if ((num(v["mano"]) ?: 1.0) < 0) -1 else 1,
+                num(v["alfeizar"])?.coerceIn(0.0, 100.0) ?: 0.0, num(v["dintel"])?.coerceIn(0.0, 100.0) ?: 0.0)
+        }?.toMutableList() ?: mutableListOf()
+        return Forma(id, closed, pts, bulge, ths, fixed, seed, mutableListOf(), refs, if (closed) 0 else cara, nombre, altura, vanos)
     }
 
     /** Lista de formas con ids únicos y positivos; devuelve también el siguiente id. */
@@ -103,6 +120,7 @@ object Formato {
         (o["tinta"] as? String)?.let { if (it in listOf("auto", "viwoods", "rapida", "basica")) p.tinta = it }
         (o["cotas"] as? Boolean)?.let { p.cotas = it }
         (o["barra"] as? Boolean)?.let { p.barra = it }
+        (o["totales"] as? Boolean)?.let { p.totales = it }
         return p
     }
 }

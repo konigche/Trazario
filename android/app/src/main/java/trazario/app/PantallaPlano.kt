@@ -16,6 +16,7 @@ import trazario.core.Js
 import trazario.core.Libretas
 import trazario.core.Plano
 import trazario.core.Prefs
+import trazario.core.Vano
 import trazario.core.Vista
 import trazario.core.deepCopy
 import java.util.concurrent.Executors
@@ -79,6 +80,14 @@ class PantallaPlano(
     /** A qué se aplican el grosor y la referencia del trazo elegido: a todo el trazo o solo al muro tocado. */
     private val alcance = Segmentado(ctx, listOf("todo" to "Todo el trazo", "uno" to "Solo este muro"), chico = true).apply { anchoFijo = 236 }
     private val bBorrar = BotonIcono(ctx, "trash", "Borrar trazo")
+    // puertas, ventanas y locales
+    private val bVano = BotonIcono(ctx, "puerta", "Poner puerta o ventana")
+    private val bLocal = BotonIcono(ctx, "local", "Nombre y altura del local")
+    private val bMedidas = BotonIcono(ctx, "regla", "Medidas de la puerta o ventana")
+    private val bAbatir = BotonIcono(ctx, "abatir", "Abrir hacia el otro lado")
+    private val bMano = BotonIcono(ctx, "mano", "Bisagra del otro lado")
+    /** Capa a pantalla completa (diálogo de nombre); el lápiz no dibuja debajo. */
+    private var capa: View? = null
     private val bQuitar = BotonIcono(ctx, "x", "Quitar selección")
     // teclado, popovers, aviso
     private val teclado = Teclado(ctx) { k -> tecla(k) }
@@ -118,9 +127,15 @@ class PantallaPlano(
         pZoom.addView(zOut); pZoom.addView(fit); pZoom.addView(zIn)
         zOut.alTocar = { pl.alejar() }; zIn.alTocar = { pl.acercar() }; fit.alTocar = { pl.fit() }
         pSel.addView(selTxt); pSel.addView(alcance); pSel.addView(bCara)
+        pSel.addView(bVano); pSel.addView(bLocal); pSel.addView(bMedidas); pSel.addView(bAbatir); pSel.addView(bMano)
         pSel.addView(bBorrar); pSel.addView(bQuitar)
+        bVano.alTocar = { alternarPopover("vanos") }
+        bLocal.alTocar = { alternarPopover("local") }
+        bMedidas.alTocar = { cerrarPopover(); pl.medirVano(); actualizar() }
+        bAbatir.alTocar = { pl.abatirVano(); actualizar() }
+        bMano.alTocar = { pl.manoVano(); actualizar() }
         alcance.alElegir = { pl.elegirAlcance(it); actualizar() }
-        bBorrar.alTocar = { if (pl.estadoUi().modoSel == "punto") pl.borrarPunto() else pl.borrarSeleccion(); actualizar() }
+        bBorrar.alTocar = { when (pl.estadoUi().modoSel) { "punto" -> pl.borrarPunto(); "vano" -> pl.borrarVano(); else -> pl.borrarSeleccion() }; actualizar() }
         bQuitar.alTocar = { pl.quitarSeleccion() }; bCara.alTocar = { pl.cambiarCara() }
         bLibreta.alTocar = { salir() }
         bDeshacer.alTocar = { pl.deshacer() }; bRehacer.alTocar = { pl.rehacer() }
@@ -184,14 +199,21 @@ class PantallaPlano(
         bDeshacer.habilitado = e.puedeDeshacer; bRehacer.habilitado = e.puedeRehacer
         pSel.visibility = if (e.selVisible) VISIBLE else GONE
         selTxt.texto = e.selTexto ?: ""
-        bCara.visibility = if (e.puedeCambiarCara && e.modoSel != "punto") VISIBLE else GONE
-        alcance.visibility = if (e.modoSel == "punto") GONE else VISIBLE
+        val esVano = e.modoSel == "vano"
+        bCara.visibility = if (e.puedeCambiarCara && e.modoSel != "punto" && !esVano) VISIBLE else GONE
+        alcance.visibility = if (e.modoSel == "punto" || esVano) GONE else VISIBLE
+        bVano.visibility = if (e.puedeVano) VISIBLE else GONE
+        bLocal.visibility = if (e.esLocal) VISIBLE else GONE
+        bMedidas.visibility = if (esVano) VISIBLE else GONE
+        bAbatir.visibility = if (esVano && e.vanoAbatible) VISIBLE else GONE
+        bMano.visibility = if (esVano && e.vanoAbatible) VISIBLE else GONE
+        bVano.activo = popoverTipo == "vanos"; bLocal.activo = popoverTipo == "local"
         alcance.elegido = if (e.modoSel == "uno") "uno" else "todo"
         alcance.fijarOpciones(if (celular) listOf("todo" to "Todo", "uno" to "Este muro") else listOf("todo" to "Todo el trazo", "uno" to "Solo este muro"))
         alcance.anchoFijo = if (celular) 168 else 236
-        selTxt.visibility = if (celular && e.modoSel != "punto") GONE else VISIBLE
+        selTxt.visibility = if (celular && e.modoSel != "punto" && !esVano) GONE else VISIBLE
         bBorrar.visibility = if (e.modoSel == "punto" && !e.puedeBorrarPunto) GONE else VISIBLE
-        bBorrar.contentDescription = when (e.modoSel) { "punto" -> "Borrar punto"; else -> "Borrar trazo" }
+        bBorrar.contentDescription = when (e.modoSel) { "punto" -> "Borrar punto"; "vano" -> "Borrar puerta o ventana"; else -> "Borrar trazo" }
         val ic = if (pl.prefs.cotas) "cotas" else "cotasNo"
         if (bCotas.icono != ic) { bCotas.icono = ic; bCotas.contentDescription = if (pl.prefs.cotas) "Ocultar cotas" else "Mostrar cotas"; bCotas.invalidate() }
         bAjustes.activo = popoverTipo == "ajustes"; bExportar.activo = popoverTipo == "exportar"
@@ -234,6 +256,7 @@ class PantallaPlano(
                 },
                 alHojaNueva = { cerrarPopover(); pl.hojaNueva(); actualizar() },
                 alCotas = { pl.alternarCotas() },
+                alCotas2 = { pl.render() },
                 alRegistro = { cerrarPopover(); actualizar(); acciones.compartirRegistro() }).also { panelAjustes = it }
             "exportar" -> {
                 val n = "${libreta.nombre} - ${hoja.nombre}"
@@ -246,12 +269,37 @@ class PantallaPlano(
                 Menu(context, "Exportar · 1 unidad = 1 m", ops)
             }
             "grosor" -> PanelMuro(context, grosores, null)
+            "vanos" -> Menu(context, "Poner en este muro", Vano.TIPOS.map { (t, n, _) ->
+                Triple(n, if (Vano.esVentana(t)) "ventana" else "puerta", { cerrarPopover(); pl.agregarVano(t); actualizar() }) })
+            "local" -> menuLocal()
             else -> PanelMuro(context, grosores, refs)
         }
         popover = v; popoverTipo = tipo; pl.popVisible = true
         addView(v, childCount - 1)
         actualizar()
     }
+
+    /** Nombres de local frecuentes, otro nombre con el teclado del sistema (es texto, no medida) y la altura. */
+    private fun menuLocal(): View {
+        val s = pl.sel()
+        val nombres = listOf("Sala", "Comedor", "Cocina", "Recámara", "Baño", "Vestíbulo", "Terraza", "Cochera", "Closet", "Estudio", "Pasillo", "Patio")
+        val ops = ArrayList<Triple<String, String?, () -> Unit>>()
+        ops.add(Triple("Altura de piso a plafón", "regla", { cerrarPopover(); pl.medirAltura(); actualizar() }))
+        ops.add(Triple("Otro nombre…", "lapiz", { cerrarPopover(); actualizar(); pedirNombre(s?.nombre ?: "") }))
+        if (!s?.nombre.isNullOrEmpty()) ops.add(Triple("Quitar nombre", "x", { cerrarPopover(); pl.nombrarLocal(""); actualizar() }))
+        val m = Menu(context, "Local", ops)
+        // los nombres van en una cuadrícula de botones de texto, arriba de las opciones
+        val rejilla = RejillaNombres(context, nombres) { n -> cerrarPopover(); pl.nombrarLocal(n); actualizar() }
+        m.addView(rejilla, 1, android.widget.LinearLayout.LayoutParams(-1, -2))
+        return m
+    }
+
+    private fun pedirNombre(inicial: String) {
+        cerrarCapa()
+        val d = DialogoNombre(context, "Nombre del local", inicial, { pl.nombrarLocal(it); actualizar() }) { cerrarCapa() }
+        capa = d; addView(d, childCount - 1); requestLayout()
+    }
+    private fun cerrarCapa() { capa?.let { removeView(it) }; capa = null }
 
     private fun cerrarPopover() {
         val v = popover ?: return
@@ -269,11 +317,12 @@ class PantallaPlano(
         for (v in listOf(pHist, pTop, pDoc, pZoom, pSel)) v.measure(0, 0)
         teclado.measure(0, 0)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar" -> 300; else -> 380 }
+            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos" -> 300; "local" -> 340; else -> 380 }
             val alMinimo = popoverTipo == "muro" || popoverTipo == "grosor"
             p.measure(MeasureSpec.makeMeasureSpec(Math.min(dp(ancho), W - dp(24)), if (alMinimo) MeasureSpec.AT_MOST else MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(H - dp(140), MeasureSpec.AT_MOST))
         }
+        capa?.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(H, MeasureSpec.EXACTLY))
         aviso.maxWidth = (W * .9f).toInt(); aviso.measure(MeasureSpec.makeMeasureSpec((W * .9f).toInt(), MeasureSpec.AT_MOST), 0)
     }
 
@@ -292,15 +341,18 @@ class PantallaPlano(
             when (popoverTipo) {
                 "muro" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), pTop.bottom + dp(8))
                 // la lista de grosores cuelga de su botón
+                // los menús de la selección salen arriba de su pastilla
+                "vanos", "local" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), (pSel.top - dp(8) - p.measuredHeight).coerceAtLeast(dp(12)))
                 "grosor" -> pon(p, (pTop.left + bGrosor.left + bGrosor.width / 2 - p.measuredWidth / 2).coerceIn(dp(12), W - dp(12) - p.measuredWidth), pTop.bottom + dp(8))
                 else -> pon(p, W - dp(12) - p.measuredWidth, if (angosta) dp(124) else dp(68))
             }
         }
         pon(aviso, (W - aviso.measuredWidth) / 2, H - dp(76) - aviso.measuredHeight)
+        capa?.layout(0, 0, W, H)
     }
 
     /** Rectángulos de los controles visibles (px locales del lienzo), para la entrada directa del lápiz. */
-    private fun zonas(): List<Rect> = listOfNotNull(pHist, pTop, pDoc, pZoom, pSel, teclado, popover).filter { it.visibility == VISIBLE && it.width > 0 }
+    private fun zonas(): List<Rect> = listOfNotNull(pHist, pTop, pDoc, pZoom, pSel, teclado, popover, capa).filter { it.visibility == VISIBLE && it.width > 0 }
         .map { Rect(it.left, it.top, it.right, it.bottom) }
 
     // ---------- guardar ----------
@@ -323,6 +375,7 @@ class PantallaPlano(
     /** Atrás del sistema: cierra lo que esté abierto, y si no hay nada, vuelve a la libreta. */
     fun atras(): Boolean {
         when {
+            capa != null -> cerrarCapa()
             pl.padVisible -> { pl.closePad(false); actualizar() }
             popover != null -> { cerrarPopover(); actualizar() }
             else -> salir()
@@ -351,6 +404,29 @@ class PantallaPlano(
 
     fun pausar() { guardarAhora(); plano.detenerTinta() }
     fun reanudar() { if (plano.listo) plano.iniciarTinta() }
+
+    /** Cuadrícula de nombres de local: botones de texto de 44 dp, tres por fila. */
+    private class RejillaNombres(ctx: Context, val nombres: List<String>, val alElegir: (String) -> Unit) : ViewGroup(ctx) {
+        private val cols = 3
+        init { for (n in nombres) addView(object : Control(ctx, n) {
+            val t = Estilo.texto(14f, Estilo.INK, Estilo.sistemaMedio).apply { textAlign = Paint.Align.CENTER }
+            override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), dp(44))
+            override fun onDraw(c: Canvas) {
+                val r = android.graphics.RectF(dp(2f), dp(2f), width - dp(2f), height - dp(2f))
+                val q = Paint(Paint.ANTI_ALIAS_FLAG); q.color = if (apretado) Estilo.G2 else Estilo.G3; c.drawRoundRect(r, dp(10f), dp(10f), q)
+                val fm = t.fontMetrics; c.drawText(n, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2, t)
+            }
+        }.apply { alTocar = { alElegir(n) } }) }
+        override fun onMeasure(w: Int, h: Int) {
+            val W = MeasureSpec.getSize(w); val cw = (W - dp(28)) / cols
+            for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), 0)
+            setMeasuredDimension(W, ((childCount + cols - 1) / cols) * dp(44) + dp(8))
+        }
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val cw = (width - dp(28)) / cols
+            for (i in 0 until childCount) { val v = getChildAt(i); val x = dp(14) + (i % cols) * cw; val y = dp(4) + (i / cols) * dp(44); v.layout(x, y, x + cw, y + dp(44)) }
+        }
+    }
 
     /** Botón con el grosor actual (muestra achurada y medida) y una flecha: abre la lista de grosores. */
     private class BotonGrosorGrupo(ctx: Context) : Control(ctx, "Grosor del muro") {

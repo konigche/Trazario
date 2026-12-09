@@ -83,8 +83,13 @@ class Teclado(ctx: Context, private val alTecla: (String) -> Unit) : ViewGroup(c
         ancla.elegido = e.ancla; ancla.habilitado = e.anclaForzada == null && !e.bloqueado
         ancla.contentDescription = "Queda fijo: " + if (e.ancla == "b") "Final" else "Inicio"
         ajuste.elegido = e.ajuste
+        // al medir puertas, ventanas o alturas: sin fila de ajuste ni curva; la de ancla dice desde dónde se mide
+        ancla.visibility = if (e.filaAncla != null) VISIBLE else INVISIBLE
+        ajuste.visibility = if (e.filaAjuste) VISIBLE else INVISIBLE
+        curva.habilitado = e.curva
         curva.icono = if (e.esArco) "line" else "arc"; curva.contentDescription = if (e.esArco) "Convertir en recta" else "Convertir en curva"; curva.invalidate()
-        for (t in teclas) { val num = t.clave.length == 1 || t.clave == "neg" || t.clave == "back"; t.habilitado = !(e.bloqueado && num) }
+        for (t in teclas) { val num = t.clave.length == 1 || t.clave == "neg" || t.clave == "back"; t.habilitado = !(e.bloqueado && num) && !(t.clave == "neg" && !e.curva) }
+        curva.habilitado = e.curva
         contentDescription = "${e.titulo}. ${e.texto} ${if (e.unidad == "°") "grados" else "metros"}"
         invalidate()
     }
@@ -101,7 +106,7 @@ class Teclado(ctx: Context, private val alTecla: (String) -> Unit) : ViewGroup(c
         for (t in teclas) t.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(if (t.tipo == Tecla.OK) dp(106) else dp(50), MeasureSpec.EXACTLY))
     }
 
-    private fun anchoEtiquetas() = Math.ceil(Math.max(pEtiqueta.measureText("Queda fijo"), pEtiqueta.measureText("Ajuste")).toDouble()).toInt()
+    private fun anchoEtiquetas() = Math.ceil(maxOf(pEtiqueta.measureText("Queda fijo"), pEtiqueta.measureText("Medir desde"), pEtiqueta.measureText("Ajuste")).toDouble()).toInt()
 
     // posiciones (dp) según el CSS
     private val x0 get() = dp(11)
@@ -159,8 +164,8 @@ class Teclado(ctx: Context, private val alTecla: (String) -> Unit) : ViewGroup(c
         c.drawText(e.unidad, ux, base, pUnidad)
         // etiquetas de las filas
         val fe = pEtiqueta.fontMetrics
-        c.drawText("Queda fijo", x0.toFloat(), yAncla + dp(16f) - (fe.ascent + fe.descent) / 2, pEtiqueta)
-        c.drawText("Ajuste", x0.toFloat(), yAjuste + dp(16f) - (fe.ascent + fe.descent) / 2, pEtiqueta)
+        e.filaAncla?.let { c.drawText(it, x0.toFloat(), yAncla + dp(16f) - (fe.ascent + fe.descent) / 2, pEtiqueta) }
+        if (e.filaAjuste) c.drawText("Ajuste", x0.toFloat(), yAjuste + dp(16f) - (fe.ascent + fe.descent) / 2, pEtiqueta)
     }
 
     // arrastre por el asa

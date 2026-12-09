@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **1.7** (versionCode 8) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **1.8** (versionCode 9) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela junto con `HANDOFF.md` (modelo de datos y decisiones de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
 
@@ -49,7 +49,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - `PantallaPlano.kt`: pastillas flotantes (historial, herramientas, documento, zoom, selección), popovers, teclado, aviso, maquetación.
 - `Controles.kt`, `Estilo.kt` (colores, iconos SVG propios), `Ajustes.kt` (tarjetas, filas, Ajustes), `Teclado.kt`, `PantallaLibretas.kt` (inicio tipo libreta), `Tinta.kt` (puente por reflexión a `ENoteSetting` y `Registro`), `Medidor.kt` (tiempos por trazo al registro), `Exportar.kt`.
 
-### 1.3 Lo que ya funciona (1.7)
+### 1.3 Lo que ya funciona (1.8)
 
 - Trazo a mano alzada → rectas y curvas, orto, corrección ajustable.
 - Muros 10–30 cm, línea de referencia interior/eje/exterior (por defecto interior), por trazo o **solo un muro**.
@@ -59,8 +59,11 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **Ocultar cotas** (botón en la pastilla de documento y en Ajustes): ocultas, al tocar un trazo se ven solo las suyas.
 - **Tocar una cota con el dedo** abre el teclado (el dedo no dibuja salvo que se active en Ajustes).
 - **Barra que se recoge** en tableta (queda como la del celular, con el botón de muro). Desplegada, los 7 grosores van agrupados en un botón con lista.
+- **Puertas y ventanas** (1.8): tocar un muro → botón de puerta en la pastilla → tipo (puerta, doble, corrediza, ventana, ventana corrediza, vano) → ancho y distancia a la esquina en el teclado flotante. Se arrastran a lo largo del muro, se voltean (abatir hacia dentro/fuera y mano izquierda/derecha) y se borran. Ventanas con alféizar y dintel.
+- **Locales** (1.8): tocar un trazo cerrado → botón de local → nombre de la lista rápida u otro, y altura de piso a plafón. El nombre, el área y la altura se ven aunque las cotas estén ocultas.
+- **Cotas encadenadas y totales** (1.8): los lados con puertas o ventanas llevan una cadena de cotas más afuera; las cotas totales salen solas cuando ningún lado da el ancho o el alto completos (se apagan en Ajustes).
 - Libretas con hojas, papelera, miniaturas.
-- Exportar DXF y DWG (guardar o compartir).
+- Exportar DXF y DWG (guardar o compartir), con capas PUERTAS, VENTANAS y LOCALES y cuadro de áreas a la derecha del plano.
 - Tinta rápida de Viwoods, sin parpadeos, con defensa contra toques fantasma.
 
 ### 1.4 Lo que falta confirmar en el dispositivo
@@ -265,6 +268,14 @@ Cada bloque deja la app entregable. Dentro de cada bloque, el orden es el sugeri
 ### Bloque 1 · Levantar completo en obra (prioridad alta)
 
 Lo mínimo para que un levantamiento salga de la obra listo para CAD.
+
+> **Hecho en 1.8.** Cómo quedó (difiere un poco del plan de abajo):
+> - Los vanos viven dentro de la forma: `Forma.vanos: List<Vano(lado, d, ancho, tipo, abre, mano, alfeizar, dintel)>`, y el local es la propia forma cerrada (`Forma.nombre`, `Forma.altura`). Así el deshacer, el guardado y las copias los llevan solos. Formato: solo se escriben si no están vacíos; los archivos viejos cargan igual.
+> - `d` es la distancia del **inicio del lado** al centro del vano: al cambiar una medida, el vano conserva su distancia a esa esquina. `vanoGeo()` (en `Vanos.kt`) lo recorre para que quepa; en lados curvos no se pinta.
+> - Al partir, soldar o borrar lados, `reubicarVanos()` vuelve a colgar cada vano del lado recto paralelo que pasa por su centro (a 2 cm). Si el muro desaparece, el vano se va con él.
+> - En el teclado: "Ancho", "Desde la esquina" (con "Medir desde" en la fila de ancla), "Alféizar" y "Dintel"; en un local, "Altura". Si no cabe avisa "No cabe: el muro mide X m".
+> - Exportar: el escritor DWG aún no hace `INSERT`, así que el símbolo va como líneas y polilíneas sueltas (no bloque). Pasar a bloques cuando se agregue `INSERT` (§5.6).
+> - Pruebas: `VanosTest` (9 pruebas; escribe `build/salidas/dwg/vanos.dxf/.dwg`, validados con `check_dxf.py`, `leer_dwg.py` y `comparar_dwg_dxf.py`).
 
 #### 1. Puertas y ventanas
 - **Uso:** tocar un muro → elegir tipo (puerta sencilla, doble, corrediza; ventana fija, corrediza, abatible) → escribir el ancho en el teclado flotante. Se coloca donde tocaste; se arrastra a lo largo del muro; una cota a la esquina más cercana.

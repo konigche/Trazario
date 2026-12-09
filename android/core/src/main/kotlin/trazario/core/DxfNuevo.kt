@@ -59,7 +59,29 @@ fun buildDXFNuevo(pl: Plano): String {
     fun textTo(o: MutableList<String>, x: Double, y: Double, h: Double, s: String, ang: Double, layer: String) =
         g(o, 0, "TEXT", 8, layer, 62, 3, 10, f(x), 20, Y(y), 30, 0, 40, f(h), 1, s, 50, f(ang), 72, 1, 11, f(x), 21, Y(y), 31, 0)
 
-    val gaps = huecosDeUniones(pl)
+    fun txt(x: Double, y: Double, h: Double, t: String, layer: String, al: Int = 1) =
+        g(E, 0, "TEXT", 8, layer, 62, 256, 10, f(x), 20, Y(y), 30, 0, 40, f(h), 1, t, 50, 0, 72, al, 11, f(x), 21, Y(y), 31, 0)
+
+    // huecos de las uniones y de las puertas y ventanas (en las dos caras del muro, o en la línea si no tiene grosor)
+    val huecos = HashMap<String, MutableList<Hueco>>()
+    for ((k, v) in huecosDeUniones(pl)) huecos[k] = ArrayList(v)
+    for (s in shapes) {
+        if (s.vanos.isEmpty()) continue; val ej = ejes(s)
+        for (v in s.vanos) {
+            val gv = vanoGeo(s, v, ej) ?: continue
+            if (!hasWall(s) || gv.mas + gv.menos < 1e-9) { huecos.getOrPut("${s.id}:0") { ArrayList() }.add(Hueco(v.lado, gv.d0 / gv.largo, gv.d1 / gv.largo)); continue }
+            for (side in listOf(1, -1)) {
+                val F = pl.caraDe(s, side); if (v.lado >= segN(F)) continue
+                val (fa, fb, fbu) = segAB(F, v.lado); if (fbu != 0.0) continue
+                val fl = D(fa, fb); if (fl < 1e-9) continue
+                fun t(X: Pt) = ((X.x - fa.x) * (fb.x - fa.x) + (X.y - fa.y) * (fb.y - fa.y)) / (fl * fl)
+                val k = if (side > 0) gv.mas else -gv.menos
+                val ta = t(gv.p(gv.d0, k)); val tb = t(gv.p(gv.d1, k))
+                huecos.getOrPut("${s.id}:$side") { ArrayList() }.add(Hueco(v.lado, Js.max(0.0, Js.min(ta, tb)), Js.min(1.0, Js.max(ta, tb))))
+            }
+        }
+    }
+    val gaps: Map<String, List<Hueco>> = huecos
     class Tramo(val a: Pt, val b: Pt, val bu: Double, var brk: Boolean)
     fun polyGaps(p: Poli, G: List<Hueco>?, layer: String, col: Int) {
         if (G.isNullOrEmpty()) { polyTo(E, p, layer, col); return }
@@ -110,7 +132,7 @@ fun buildDXFNuevo(pl: Plano): String {
                 if (thAt(s, 0) != 0.0 && pl.tAtt(s, 0) == null) lineTo(E, L.pts[0], R.pts[0], "MUROS", 7)
                 if (thAt(s, n - 1) != 0.0 && pl.tAtt(s, 1) == null) lineTo(E, L.pts[n], R.pts[n], "MUROS", 7)
             }
-        } else polyTo(E, s, "LINEAS", 7)
+        } else polyGaps(s, gaps["${s.id}:0"], "LINEAS", 7)
         val P = if (s.closed) dense(s, .05) else null
         for (i in 0 until segN(s)) {
             val (a, b, bu) = segAB(s, i); val c = D(a, b); if (c < .01) continue; val ux = (b.x - a.x) / c; val uy = (b.y - a.y) / c
@@ -123,12 +145,77 @@ fun buildDXFNuevo(pl: Plano): String {
                 textTo(E, mid.x + nx * o, mid.y + ny * o, .1, "R${Js.toFixed(arcInfo(a, b, bu).R, 2)} C${Js.toFixed(c, 2)}", ang, "COTAS"); continue
             }
             if (P != null && inPoly(Pt(mid.x + nx * .01, mid.y + ny * .01), P)) { nx = -nx; ny = -ny }
-            dim(a, b, nx, ny, (if (nx * -uy + ny * ux >= 0) mas else menos) + .3)
+            val off = (if (nx * -uy + ny * ux >= 0) mas else menos) + .3
+            dim(a, b, nx, ny, off)
+            // cadena de cotas de los vanos del lado, más afuera
+            val ds = sortedSetOf(0.0, c)
+            for (v in s.vanos) if (v.lado == i) vanoGeo(s, v, ej)?.let { gv -> ds.add(Js.round(gv.d0 * 1e4) / 1e4); ds.add(Js.round(gv.d1 * 1e4) / 1e4) }
+            if (ds.size > 2) { val l = ds.toList(); for (q in 0 until l.size - 1) if (l[q + 1] - l[q] > .005)
+                dim(Pt(a.x + ux * l[q], a.y + uy * l[q]), Pt(a.x + ux * l[q + 1], a.y + uy * l[q + 1]), nx, ny, off + .35) }
         }
+        // puertas, ventanas y vanos: jambas en MUROS y su símbolo en su capa
+        for (v in s.vanos) {
+            val gv = vanoGeo(s, v, ej) ?: continue
+            val con = gv.mas + gv.menos > 1e-9; val m0 = if (con) -gv.menos else 0.0; val m1 = if (con) gv.mas else 0.0
+            if (con) for (d in listOf(gv.d0, gv.d1)) lineTo(E, gv.p(d, m0), gv.p(d, m1), "MUROS", 7)
+            val capa = if (Vano.esPuerta(v.tipo)) "PUERTAS" else if (Vano.esVentana(v.tipo)) "VENTANAS" else "MUROS"
+            fun linea(d0: Double, k0: Double, d1: Double, k1: Double) = lineTo(E, gv.p(d0, k0), gv.p(d1, k1), capa, 256)
+            fun hoja(dh: Double, dOtro: Double, w: Double) {
+                val fc = if (v.abre > 0) m1 else m0; val H = gv.p(dh, fc)
+                lineTo(E, H, gv.p(dh, fc + v.abre * w), capa, 256)
+                val dir = Js.sign(dOtro - dh)
+                val arco = (0..12).map { q -> val th = Math.PI / 2 * (1 - q / 12.0)
+                    Pt(H.x + (gv.u.x * dir * Js.cos(th) + gv.n.x * v.abre * Js.sin(th)) * w, H.y + (gv.u.y * dir * Js.cos(th) + gv.n.y * v.abre * Js.sin(th)) * w) }
+                polyTo(E, Poli(arco.toMutableList(), MutableList(arco.size - 1) { 0.0 }, false), capa, 256)
+            }
+            val mid = (m0 + m1) / 2
+            when (v.tipo) {
+                "puerta" -> if (v.mano > 0) hoja(gv.d0, gv.d1, v.ancho) else hoja(gv.d1, gv.d0, v.ancho)
+                "doble" -> { hoja(gv.d0, gv.d1, v.ancho / 2); hoja(gv.d1, gv.d0, v.ancho / 2) }
+                "corrediza" -> { val o = Js.max((m1 - m0) * .18, .02); linea(gv.d0, mid + o, gv.centro + .05, mid + o); linea(gv.centro - .05, mid - o, gv.d1, mid - o) }
+                "ventana" -> { linea(gv.d0, m0, gv.d1, m0); linea(gv.d0, m1, gv.d1, m1); val o = Js.max((m1 - m0) * .08, .01); linea(gv.d0, mid - o, gv.d1, mid - o); linea(gv.d0, mid + o, gv.d1, mid + o) }
+                "vcorrediza" -> { linea(gv.d0, m0, gv.d1, m0); linea(gv.d0, m1, gv.d1, m1); val o = Js.max((m1 - m0) * .14, .015)
+                    linea(gv.d0, mid + o, gv.centro + .05, mid + o); linea(gv.centro - .05, mid - o, gv.d1, mid - o) }
+                else -> { linea(gv.d0, m0, gv.d1, m0); linea(gv.d0, m1, gv.d1, m1) }
+            }
+            val alt = if (Vano.esVentana(v.tipo) && (v.alfeizar > 0 || v.dintel > 0)) "${Vano.nombre(v.tipo)} ${Js.toFixed(v.ancho, 2)} · alf ${Js.toFixed(v.alfeizar, 2)} · din ${Js.toFixed(v.dintel, 2)}"
+                else if (v.dintel > 0) "${Vano.nombre(v.tipo)} ${Js.toFixed(v.ancho, 2)} × ${Js.toFixed(v.dintel, 2)}" else null
+            if (alt != null) { val q = gv.p(gv.centro, (if (v.abre > 0) m0 else m1) - v.abre * .14)
+                var ang = Js.atan2(-gv.u.y, gv.u.x) * 180 / Math.PI; if (ang > 90.01) ang -= 180; if (ang < -89.99) ang += 180
+                g(E, 0, "TEXT", 8, capa, 62, 256, 10, f(q.x), 20, Y(q.y), 30, 0, 40, f(.08), 1, alt, 50, f(ang), 72, 1, 11, f(q.x), 21, Y(q.y), 31, 0) }
+        }
+        // cotas totales del local (si ningún lado ya da el ancho o el alto completos)
+        if (s.closed && pl.prefs.totales) {
+            val Pd = dense(s, .05); val x0 = Pd.minOf { it.x }; val x1 = Pd.maxOf { it.x }; val y0 = Pd.minOf { it.y }; val y1 = Pd.maxOf { it.y }
+            fun cubre(ancho: Boolean): Boolean = (0 until segN(s)).any { j -> val (a, b, bu) = segAB(s, j)
+                bu == 0.0 && (if (ancho) Js.abs(Js.abs(b.x - a.x) - (x1 - x0)) < .01 && Js.abs(b.y - a.y) < .01 else Js.abs(Js.abs(b.y - a.y) - (y1 - y0)) < .01 && Js.abs(b.x - a.x) < .01) }
+            val sep = 1.1 + (s.ths.maxOrNull() ?: 0.0) + (if (s.vanos.isNotEmpty()) .35 else 0.0)
+            if (!cubre(true) && x1 - x0 > .01) dim(Pt(x0, y0), Pt(x1, y0), 0.0, -1.0, sep)
+            if (!cubre(false) && y1 - y0 > .01) dim(Pt(x0, y0), Pt(x0, y1), -1.0, 0.0, sep)
+        }
+    }
+
+    // locales: nombre, área y altura dentro del cuarto, y el cuadro de áreas a la derecha del plano
+    val locales = shapes.filter { it.closed }
+    if (locales.isNotEmpty()) {
+        var k = 0; val filas = ArrayList<Pair<String, Double>>()
+        for (s in locales) {
+            val Pd = dense(s, .05); val ar = Js.abs(areaOf(Pd)); val nombre = s.nombre.ifEmpty { "Local ${++k}" }
+            val q = polylabel(dense(s, .25), .02)
+            txt(q.x, q.y - .2, .15, nombre, "LOCALES"); txt(q.x, q.y + .05, .12, "${Js.toFixed(ar, 2)} m²", "LOCALES")
+            if (s.altura > 0) txt(q.x, q.y + .28, .1, "h = ${Js.toFixed(s.altura, 2)} m", "LOCALES")
+            filas.add(nombre to ar)
+        }
+        val todos = shapes.flatMap { it.pts }
+        val tx = todos.maxOf { it.x } + 2.0; var ty = todos.minOf { it.y }
+        txt(tx, ty, .18, "CUADRO DE ÁREAS", "LOCALES", 0); ty += .45
+        for ((n, a) in filas) { txt(tx, ty, .13, n, "LOCALES", 0); txt(tx + 4.0, ty, .13, "${Js.toFixed(a, 2)} m²", "LOCALES", 2); ty += .3 }
+        lineTo(E, Pt(tx, ty - .15), Pt(tx + 4.0, ty - .15), "LOCALES", 256); ty += .15
+        txt(tx, ty, .14, "TOTAL", "LOCALES", 0); txt(tx + 4.0, ty, .14, "${Js.toFixed(filas.sumOf { it.second }, 2)} m²", "LOCALES", 2)
     }
     val H = ArrayList<String>()
     g(H, 0, "SECTION", 2, "HEADER", 9, "\$ACADVER", 1, "AC1009", 9, "\$DIMSCALE", 40, 1, 9, "\$DIMTXT", 40, .1, 9, "\$DIMTSZ", 40, .04, 9, "\$DIMRND", 40, .01, 9, "\$DIMZIN", 70, 8, 9, "\$DIMTAD", 70, 1, 0, "ENDSEC")
-    val T = ArrayList<String>(); val layers = listOf("0" to 7, "MUROS" to 7, "EJES" to 8, "LINEAS" to 7, "COTAS" to 3)
+    val T = ArrayList<String>(); val layers = listOf("0" to 7, "MUROS" to 7, "EJES" to 8, "LINEAS" to 7, "COTAS" to 3, "PUERTAS" to 30, "VENTANAS" to 4, "LOCALES" to 2)
     g(T, 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 70, 1, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, 0, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "LAYER", 70, layers.size); for ((n, c) in layers) g(T, 0, "LAYER", 2, n, 70, 0, 62, c, 6, "CONTINUOUS"); g(T, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "STYLE", 70, 1, 0, "STYLE", 2, "STANDARD", 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, .1, 3, "txt", 4, "", 0, "ENDTAB")

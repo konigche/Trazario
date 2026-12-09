@@ -1,5 +1,27 @@
 package trazario.core
 
+/**
+ * Puerta, ventana o vano en el lado [lado] (recto) de un trazo. [d]: distancia en m del inicio del lado (su primer
+ * vértice, sobre la línea dibujada) al centro del vano; así, si el lado cambia de medida, el vano queda a la misma
+ * distancia de esa esquina. [abre]: hacia qué cara abre la hoja (+1 la de la normal izquierda, −1 la otra).
+ * [mano]: +1 bisagra del lado del inicio, −1 del lado del final. Alturas en m (0 = sin dato).
+ */
+data class Vano(
+    val lado: Int, val d: Double, val ancho: Double, val tipo: String,
+    val abre: Int = 1, val mano: Int = 1, val alfeizar: Double = 0.0, val dintel: Double = 0.0,
+) {
+    companion object {
+        /** Tipos, en el orden del menú: clave, nombre y ancho por defecto. */
+        val TIPOS = listOf(
+            Triple("puerta", "Puerta", .90), Triple("doble", "Puerta doble", 1.40), Triple("corrediza", "Puerta corrediza", 1.60),
+            Triple("ventana", "Ventana", 1.20), Triple("vcorrediza", "Ventana corrediza", 1.50), Triple("vano", "Vano", .90),
+        )
+        fun nombre(tipo: String) = TIPOS.firstOrNull { it.first == tipo }?.second ?: "Vano"
+        fun esPuerta(tipo: String) = tipo == "puerta" || tipo == "doble" || tipo == "corrediza"
+        fun esVentana(tipo: String) = tipo == "ventana" || tipo == "vcorrediza"
+    }
+}
+
 /** Punto en metros (eje Y hacia abajo). Inmutable: la web nunca modifica un punto en su lugar. */
 data class Pt(val x: Double, val y: Double)
 
@@ -34,17 +56,22 @@ class Forma(
     var refs: MutableList<String> = MutableList(bulge.size) { "c" },
     /** Trazos abiertos: hacia qué lado (+1/−1 respecto a la normal izquierda) está "adentro"; 0 = deducirlo. */
     var cara: Int = 0,
+    /** Local (trazo cerrado): nombre ("Recámara 1") y altura de piso a plafón en m (0 = sin dato). */
+    var nombre: String = "",
+    var altura: Double = 0.0,
+    /** Puertas, ventanas y vanos en los lados rectos del trazo. */
+    var vanos: MutableList<Vano> = mutableListOf(),
 ) : Poli(pts, bulge, closed) {
     /** Copia profunda, como JSON.parse(JSON.stringify(s)): -0 pasa a 0. */
     fun copia(): Forma = Forma(id, closed, pts.map { Pt(z(it.x), z(it.y)) }.toMutableList(),
         bulge.map { z(it) }.toMutableList(), ths.map { z(it) }.toMutableList(), fixed.toMutableList(), z(seed),
-        att.map { it.copy(t = it.t?.let(::z)) }.toMutableList(), refs.toMutableList(), cara)
+        att.map { it.copy(t = it.t?.let(::z)) }.toMutableList(), refs.toMutableList(), cara, nombre, z(altura), vanos.toMutableList())
 
     fun ref(i: Int) = refs.getOrNull(i) ?: "c"
 
     override fun equals(other: Any?): Boolean = other is Forma && id == other.id && closed == other.closed &&
         pts == other.pts && bulge == other.bulge && ths == other.ths && fixed == other.fixed && seed == other.seed && att == other.att &&
-        refs == other.refs && cara == other.cara
+        refs == other.refs && cara == other.cara && nombre == other.nombre && altura == other.altura && vanos == other.vanos
     override fun hashCode(): Int = id
     override fun toString() = "Forma(id=$id, closed=$closed, pts=$pts, bulge=$bulge, ths=$ths, fixed=$fixed, att=$att)"
 
@@ -67,6 +94,8 @@ data class Prefs(
     var cotas: Boolean = true,
     /** Barra de herramientas desplegada (false = recogida en un botón). */
     var barra: Boolean = true,
+    /** Cotas totales de los locales (ancho y alto completos) cuando ningún lado las da. */
+    var totales: Boolean = true,
 )
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()
