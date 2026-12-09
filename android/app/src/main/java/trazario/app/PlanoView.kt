@@ -122,7 +122,19 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
      * bordes, bandas) se vean bien. Al pausar la app se deja en GL16 para no afectar a otras apps.
      */
     private var modoPanel = 0
-    private fun modoRapido() { if (viwoods && modoPanel != 4) { if (fijarModo(4)) modoPanel = 4 } }
+    /**
+     * M17 (2.8) «Como las apps nativas»: el lápiz nunca cambia el modo del panel. Como WiNote y el SDK no oficial, la
+     * tinta y el muro salen por la capa rápida (renderWriting, que ya es rápida por sí sola) y el resto de la pantalla
+     * se queda en GL16: los menús nítidos sin ninguna pasada extra. Solo los gestos del dedo (mover, zoom) y arrastrar
+     * un vértice siguen pidiendo FAST, y a los 900 ms quieto se vuelve a GL16.
+     */
+    private fun comoNativas() = viwoods && AjustesLapiz.comoNativas
+    private var avisosM17 = 0
+    private fun modoRapido(porLapiz: Boolean = false) {
+        if (!viwoods || modoPanel == 4) return
+        if (porLapiz && comoNativas()) { if (avisosM17 < 3) { avisosM17++; Registro.log("[M17] el lápiz no cambia el modo (panel en ${modoPanel}, real ${enote.leer("getCurrRealEpdMode")})") }; return }
+        if (fijarModo(4)) modoPanel = 4
+    }
     private fun calidad() {
         if (viwoods && modoPanel == 4 && pl.punteros == 0 && estadoNativo == null) {
             // M12: con el plano en 1 bit el modo rápido ya lo muestra exacto; pasar a GL16 solo repintaría lo mismo
@@ -132,7 +144,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         invalidate()
     }
     private var avisosM12 = 0
-    private fun quedarseRapido() = AjustesLapiz.blancoNegro && AjustesLapiz.soloRapido
+    private fun quedarseRapido() = AjustesLapiz.blancoNegro && AjustesLapiz.soloRapido && !AjustesLapiz.comoNativas
     private var avisosM11 = 0
     /** M11: trama el plano a blanco y negro (dentro del candado: el hilo del digitalizador lo copia a la capa rápida). */
     private fun tramar(zonas: List<Rect>?) {
@@ -359,6 +371,12 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         if (!huellaHecha) { huellaHecha = true; Registro.log("[M9] ${Huella.texto(enote)}") }
         modoAppListo = AjustesLapiz.modoPorApp && enote.habilitarModoApp(context.packageName)
         if (AjustesLapiz.modoPorApp) Registro.log("[M2] modo por app: ${if (modoAppListo) "sí" else "no (setAppModeAbility falló, se usa el global)"}")
+        // M17: el panel arranca en GL16 una sola vez (por si 2.7 lo dejó en FAST para esta app; la limpieza GC de M7
+        // también termina en GL16). Es al abrir la hoja, nunca con el lápiz.
+        if (comoNativas()) {
+            if (fijarModo(3)) modoPanel = 3
+            if (!metodosRegistrados) { metodosRegistrados = true; Registro.log("[M17] como las apps nativas: el panel queda en GL16. ENote: ${enote.metodos()}") }
+        }
         // M7: la hoja se abre (o se vuelve a ella) con una limpieza profunda cuando el plano ya está pintado
         h.removeCallbacks(gcAlIniciar); h.postDelayed(gcAlIniciar, 450)
         estadoTinta = if (entradaNativa) "Rápida de Viwoods" else "Rápida de Viwoods (solo pantalla)"
@@ -366,6 +384,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     }
 
     private val gcAlIniciar = Runnable { limpiezaProfunda("abrir la hoja") }
+    private var metodosRegistrados = false
 
     fun detenerTinta() {
         h.removeCallbacks(invalidarTarde); h.removeCallbacks(gcAlIniciar); h.removeCallbacks(finGC)
@@ -753,7 +772,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         pl.rv?.let { rv -> if (rv.x != pl.view.x || rv.y != pl.view.y || rv.z != pl.view.z) { h.removeCallbacks(renderTardio); pl.render() } }
         synchronized(candado) { enPanel.clear() }
         pantallaBmp?.let { enote.configurarEscritura(it, resources.configuration.orientation, origenX, origenY) }
-        modoRapido()
+        modoRapido(porLapiz = true)
         enote.inicioEscritura()
     }
 

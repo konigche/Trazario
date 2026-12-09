@@ -129,6 +129,10 @@ class EnoteViwoods {
     /** renderWriting que fallaron seguidos (0 = el último funcionó). */
     @Volatile var fallasPintar = 0; private set
     fun modo(m: Int) = llamar("setPictureMode", m)
+    /** M17: los métodos de ENoteSetting que hablan de modo, refresco o región, para el registro (investigación). */
+    fun metodos(): String = try {
+        (clase?.methods ?: emptyArray()).map { it.name }.distinct().filter { n -> listOf("Mode", "Refresh", "Region", "Rect", "AutoDraw", "Epd", "Waveform", "Update").any { n.contains(it, true) } }.sorted().joinToString(",")
+    } catch (t: Throwable) { "—" }
 
     /**
      * Mejora 2: modo de refresco solo para esta app (setAppModeAbility + setAppMode, sin permisos; probado por tkreek

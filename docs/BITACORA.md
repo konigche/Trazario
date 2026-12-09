@@ -6,9 +6,9 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.7** (versionCode 19, rama `claude/project-thread-iiub2f`, 2026-12-09).
+**Última versión: 2.8** (versionCode 20, rama `claude/project-thread-iiub2f`, 2026-12-09): 2.7 + solo M17 «Como las apps nativas».
 Última probada por Rafael en la Viwoods: **2.6** (M16 «Menús nítidos» parpadeaba al acercar y alejar el lápiz: se quitó en 2.7).
-`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 y 2.7 están en su rama con el PR #4 abierto.
+`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6, 2.7 y 2.8 están en su rama con el PR #4 abierto.
 
 ## Ramas
 
@@ -19,7 +19,7 @@
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 y 2.7 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6, 2.7 y 2.8 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -41,6 +41,42 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.8 · 2026-12-09 · versionCode 20 · rama claude/project-thread-iiub2f
+- **Qué cambió (solo esto, encima de 2.7):** **M17 «Como las apps nativas»** (Ajustes → Lápiz y pantalla, encendida de
+  fábrica, solo Viwoods). El lápiz ya no cambia el modo de la pantalla: el panel se queda en GL16 (el de fábrica, el
+  de los botones nítidos) y la tinta y el muro salen por la capa rápida de Viwoods (`renderWriting`), que es rápida
+  por sí sola. Así trabajan WiNote y el SDK no oficial. Los gestos del dedo (mover, zoom) y arrastrar un vértice
+  siguen pidiendo FAST mientras duran, y a los 900 ms quieto se vuelve a GL16 (M12 no aplica con M17). Apagada = 2.7
+  exacto.
+- **Por qué (investigación, no suposición):**
+  1. El SDK no oficial (`vw_ink_sdk_unofficial` 0.2.0) y su app de ejemplo logran latencia de app nativa **sin llamar
+     nunca** `setPictureMode`: su `setDisplayMode` es opcional y el ejemplo no lo usa.
+  2. ForestNote documenta que la capa de escritura de Viwoods se compone **encima** de las vistas de Android: la tinta
+     no depende del modo global.
+  3. En Trazario, `setPictureMode` entró en 1.7 junto con el arreglo del orden al soltar (muro antes de
+     `onWritingEnd`), así que nunca se probó por separado si FAST hacía falta para el lápiz. En 1.2 (la tinta que
+     Rafael aprobó «sin lag ni parpadeos») no se cambiaba el modo.
+  4. Lo gris de los botones viene de FAST: con M12 el panel se quedaba en FAST siempre, y cada repintado de un menú
+  salía en 1 bit. M16 lo arreglaba cambiando de modo y por eso parpadeaba.
+- **Dónde:** `PlanoView.comoNativas`, `modoRapido(porLapiz)`, `quedarseRapido`, `empezarEscritura`, `iniciarTinta`;
+  `AjustesLapiz.comoNativas` (`m17`); `EnoteViwoods.metodos()` (lista al registro los métodos de `ENoteSetting` con
+  Mode/Refresh/Region/Rect/AutoDraw/Epd/Waveform/Update, para seguir investigando).
+- **Decisiones de Rafael:** preguntó «¿Por qué en las apps nativas no sucede? Ahí sí puedo escribir muy bien sin
+  parpadeos y con los botones nítidos, ¿no podemos igualarlo o mejorarlo?». Sigue en pie su regla de 2.7: no cambiar
+  el modo del panel por la interfaz.
+- **Interpretaciones mías sin confirmar:** que la capa rápida se ve igual de rápida con el panel en GL16 en la AiPaper
+  de 10.65" (está probado en la AiPaper Mini y en Trazario 1.2–1.6, no en 2.x); que el regreso a GL16 tras mover el
+  plano con el dedo no se nota (el lienzo ya es de 1 bit con M11).
+- **Lecciones:** si dos cambios entran juntos (1.7: orden al soltar + FAST), luego no se sabe cuál de los dos servía.
+- **Pruebas:** 115 pruebas de `:core` pasan; compila y firma (certificado a955066c…). **Falta en la Viwoods:** que la
+  tinta y el muro salgan igual de rápido, que los botones se vean nítidos y que nada parpadee al acercar o alejar el
+  lápiz. En el registro: `[M17] como las apps nativas…` (con la lista de métodos) al abrir y `[M17] el lápiz no cambia
+  el modo (panel en N, real M)` en los 3 primeros trazos (real debería ser 3).
+- **APK:** `/mnt/project-files/apk/Trazario-viwoods-2.8.apk` y `Trazario-general-2.8.apk` (la general no cambia).
+- **Pendiente para quien siga:** si el dedo al mover el plano parpadea al volver a GL16, mandar el movimiento por la
+  capa rápida en vez de FAST. Siguiente experimento posible, aparte y con interruptor: la vista previa del firmware
+  (`addAutoDrawRect`, «MIPI auto-draw» del SDK no oficial), que dibuja la tinta sin pasar por la app.
 
 ### 2.7 · 2026-12-09 · versionCode 19 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

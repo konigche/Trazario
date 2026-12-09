@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **2.7** (versionCode 19, rama `claude/project-thread-iiub2f`) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **2.8** (versionCode 20, rama `claude/project-thread-iiub2f`) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
 > (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
@@ -92,6 +92,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **2.6:** recortar con la goma como TRIM (si el gesto empieza en una punta que se pasa, solo quita puntas; la L
   recortada se suelda), áreas ocultables (☰ → Vista → Áreas), cotas ~19 % más rápidas al soltar con el mismo dibujo
   exacto. (M16 menús nítidos se quitó en 2.7: parpadeaba.)
+- **2.8:** M17 «Como las apps nativas» (solo eso): el lápiz no cambia el modo del panel; botones nítidos en GL16.
 - **2.7:** en la barra de lo elegido: **Alargar** (punta suelta hasta el muro de enfrente), **Redondear** (esquina con
   radio en el teclado), **Esquina** (dos puntas sueltas cercanas al cruce, soldadas) y **Diagonal** (cuarto de 4
   lados corregido con su diagonal; los lados no cambian).
@@ -241,7 +242,8 @@ Rafael pide "nivel Apple o superior" y "que todo se vea hermoso". En tinta elect
 1. **Objetivos táctiles ≥ 44 dp** (en obra se usa de pie, con una mano).
 2. **Sin animaciones** ni transiciones; la tinta electrónica las vuelve fantasmas.
 2b. **Nunca cambies el modo del panel (FAST/GL16) para que la interfaz se vea mejor**: en 2.6 (M16) eso parpadeaba
-   al acercar y alejar el lápiz y Rafael lo rechazó.
+   al acercar y alejar el lápiz y Rafael lo rechazó. Lo correcto (2.8, M17) es lo contrario: no tocar el modo con el
+   lápiz y dejar el panel en GL16; la tinta va por la capa rápida.
 3. Estado activo con **forma** (fondo negro, icono distinto, tachado), nunca solo con color o sombra.
 4. Nada tapa el dibujo sin necesidad: popovers al costado, teclado junto a la cota, barra recogible.
 5. Textos cortos, en español natural, sin jerga de programación ("Solo este muro", no "Alcance: segmento").
@@ -278,7 +280,7 @@ Secuencia al bajar el lápiz (`PlanoView.empezarEscritura`):
 - **Sin `invalidate` durante el trazo.** La capa rápida conserva la tinta provisional.
 - Al soltar, se reenvían por la capa rápida **solo** los rectángulos que tuvieron tinta más la zona que cambió (`zonaCambio`: caja de las formas modificadas + 64 dp, recortada alrededor de los menús). Así el muro con grosor y las cotas aparecen al instante sin refresco completo.
 - **Orden al soltar:** primero `pl.up` (el núcleo pinta el muro y se manda por la capa rápida) y **después** `finEscritura()` (onWritingEnd). En 1.6 se probó al revés y el muro tardaba: onWritingEnd apaga la capa rápida y el muro esperaba al refresco lento de Android. Rafael lo notó de inmediato.
-- **Modo de refresco del panel** (`ENoteSetting.setPictureMode`): FAST = 4 (1 bit, ~12 ms), GL16 = 3 (16 grises, ~300 ms, el de fábrica), GC = 17 (completo, con destello). Desde 1.7 la app pone FAST al bajar el lápiz, al arrastrar y al mover el plano, y vuelve a GL16 900 ms después de quedar quieta, con un refresco que devuelve los grises. Al pausar se deja en GL16 para no afectar a otras apps. Fuentes: guía de la API de AiPaper y `ViwoodsBackend` de ForestNote, y el SDK no oficial `vw_ink_sdk_unofficial` (todo en GitHub, usuario jdkruzr).
+- **Modo de refresco del panel** (`ENoteSetting.setPictureMode`): FAST = 4 (1 bit, ~12 ms), GL16 = 3 (16 grises, ~300 ms, el de fábrica), GC = 17 (completo, con destello). De 1.7 a 2.7 la app ponía FAST al bajar el lápiz, al arrastrar y al mover el plano (con M12, 2.3, se quedaba en FAST siempre: por eso los botones se veían grises). **Desde 2.8 (M17) el lápiz no cambia el modo**: el panel queda en GL16 y la tinta y el muro salen por la capa rápida, que no depende del modo global (el SDK no oficial nunca llama `setPictureMode`; ForestNote: la capa de escritura se compone encima de las vistas). Solo los gestos del dedo y arrastrar vértices piden FAST mientras duran. Al pausar se deja en GL16 para no afectar a otras apps. Fuentes: guía de la API de AiPaper y `ViwoodsBackend` de ForestNote, y el SDK no oficial `vw_ink_sdk_unofficial` (todo en GitHub, usuario jdkruzr).
 - Investigación de referencia (Onyx Boox, documentación no oficial de su SDK): trazo en vivo en modo A2/rápido, nunca `invalidate` por cada punto, al soltar pintar el trazo final en la vista y hacer el refresco completo (GC) solo al cambiar de página o a petición, nunca por trazo.
 - Un `invalidate` 900 ms después de soltar deja el plano firme (la capa rápida termina su refresco antes).
 - Al arrastrar un vértice, el render se **agrupa una vez por cuadro** (`alPedirPintar` → `postOnAnimation` → `pintarPedido`) y en modo ligero (`rapido`: trazos simples, cotas solo del trazo elegido). Un render completo por cada punto del digitalizador era lo que cerraba la app.
@@ -442,7 +444,7 @@ Hace el levantamiento más rápido y más completo.
 
 ### 6.1 Siguiente trabajo
 
-1. Que Rafael pruebe 2.7 en la Viwoods (recorte con la goma, alargar, redondear, esquina, diagonal) y ajustar.
+1. Que Rafael pruebe 2.8 en la Viwoods: primero M17 (tinta igual de rápida, botones nítidos, sin parpadeo; si falla, apagarla = 2.7), luego recorte con la goma, alargar, redondear, esquina y diagonal.
 2. Diagonal en cuartos de más de 4 lados y la diagonal medida como cota visible.
 3. Probar el distanciómetro con el láser real de Rafael (pedir modelo exacto y el registro).
 4. Recuperar una libreta desde el respaldo (`datos/` con `ACTION_OPEN_DOCUMENT_TREE`).
