@@ -61,6 +61,62 @@ object Ui {
         return f
     }
 
+    /**
+     * 2.5: encabezado de panel: atrás (opcional), título grande con subtítulo gris y cerrar (opcional).
+     */
+    fun encabezado(ctx: Context, t: String, sub: String?, alVolver: (() -> Unit)?, alCerrar: (() -> Unit)?): LinearLayout {
+        val f = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (alVolver != null) 4 else 18), dp(4), dp(6), dp(2)) }
+        if (alVolver != null) f.addView(BotonIcono(ctx, "chevron", "Atrás").apply { alTocar = alVolver })
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(texto(ctx, t, 18f, Estilo.INK, Estilo.sistemaSemi).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        if (sub != null) col.addView(texto(ctx, sub, 12.5f, Estilo.G1).apply { setPadding(0, dp(3), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        f.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = if (alVolver != null) dp(2) else 0 })
+        if (alCerrar != null) f.addView(BotonIcono(ctx, "x", "Cerrar").apply { alTocar = alCerrar })
+        f.minimumHeight = dp(56)
+        return f
+    }
+
+    /** Fila que lleva a otra pantalla o elige algo: icono, título, valor gris y flecha. */
+    fun filaNav(ctx: Context, icono: String?, t: String, valor: String?, lineaArriba: Boolean, accion: () -> Unit): View {
+        val v = object : Control(ctx, t + (valor?.let { ": $it" } ?: "")) {
+            val p = Estilo.texto(15f, Estilo.INK)
+            val pv = Estilo.texto(14f, Estilo.G1).apply { textAlign = Paint.Align.RIGHT }
+            override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), dp(52))
+            override fun onDraw(c: Canvas) {
+                val q = Paint(); q.color = Estilo.G3
+                if (apretado) c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), q)
+                if (lineaArriba) c.drawRect(dp(if (icono != null) 48f else 18f), 0f, width.toFloat(), dp(1f), q)
+                var x = dp(18f)
+                if (icono != null) { Iconos.dibujar(c, icono, x + dp(11f), height / 2f, dp(22f), Estilo.INK); x += dp(30f) }
+                val fm = p.fontMetrics; val y = height / 2f - (fm.ascent + fm.descent) / 2
+                c.drawText(t, x, y, p)
+                Iconos.dibujar(c, "chevronDer", width - dp(22f), height / 2f, dp(18f), Estilo.G1, 2f)
+                if (valor != null) { val disp = width - dp(40f) - (x + p.measureText(t) + dp(16f))
+                    if (disp > dp(30f)) c.drawText(android.text.TextUtils.ellipsize(valor, android.text.TextPaint(pv), disp, android.text.TextUtils.TruncateAt.END).toString(), width - dp(38f), y, pv) }
+            }
+        }
+        v.alTocar = accion; return v
+    }
+
+    /** Fila con un icono, título y detalle, y botones chicos a la derecha (Guardar · Compartir). */
+    fun filaBotones(ctx: Context, icono: String, t: String, detalle: String?, botones: List<Pair<String, () -> Unit>>, lineaArriba: Boolean): View {
+        val f = object : LinearLayout(ctx) {
+            override fun onDraw(c: Canvas) { if (lineaArriba) { val p = Paint(); p.color = Estilo.G3; c.drawRect(dp(48f), 0f, width.toFloat(), dp(1f), p) } }
+        }
+        f.setWillNotDraw(false); f.orientation = LinearLayout.HORIZONTAL; f.gravity = Gravity.CENTER_VERTICAL
+        f.setPadding(dp(18), dp(6), dp(12), dp(6)); f.minimumHeight = dp(56)
+        f.addView(object : View(ctx) {
+            override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(dp(30), dp(24))
+            override fun onDraw(c: Canvas) = Iconos.dibujar(c, icono, dp(11f), height / 2f, dp(22f), Estilo.INK)
+        })
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(texto(ctx, t, 15f))
+        if (detalle != null) col.addView(texto(ctx, detalle, 12.5f, Estilo.G1).apply { setPadding(0, dp(3), 0, 0) })
+        f.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        for ((i, b) in botones.withIndex()) f.addView(BotonChico(ctx, b.first, b.second), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(if (i == 0) 8 else 6) })
+        return f
+    }
+
     /** Botón de texto de una fila (como .danger, o normal). */
     fun boton(ctx: Context, t: String, icono: String?, color: Int, accion: () -> Unit, lineaArriba: Boolean = true): View {
         val v = object : Control(ctx, t) {
@@ -83,16 +139,18 @@ object Ui {
  * filas con interruptor y una nota gris al pie de la sección (sin cajas ni colores).
  */
 class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean, estadoTinta: String,
-                   val alCambiar: (Prefs) -> Unit, val alHojaNueva: () -> Unit, val alCotas: () -> Unit, val alRegistro: () -> Unit,
-                   val alCotas2: () -> Unit = {}, calco: String? = null, val alCalco: () -> Unit = {},
+                   val alCambiar: (Prefs) -> Unit, val alRegistro: () -> Unit,
                    laser: String? = null, laserConectado: Boolean = false, val alLaser: () -> Unit = {},
                    respaldo: Boolean = false, val alCarpeta: () -> Unit = {}, val alRespaldar: () -> Unit = {},
-                   val alLapiz: () -> Unit = {}, val alProbarLapiz: (() -> Unit)? = null) : Tarjeta(ctx) {
+                   val alLapiz: () -> Unit = {}, val alProbarLapiz: (() -> Unit)? = null,
+                   alVolver: (() -> Unit)? = null, alCerrar: (() -> Unit)? = null) : Tarjeta(ctx) {
     private var filaLaser: LinearLayout? = null
     private val kOut = Ui.texto(ctx, "${prefs.k.toInt()}%", 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
     private var detalleTinta: TextView? = null
 
     init {
+        setPadding(0, dp(4), 0, dp(6))
+        addView(Ui.encabezado(ctx, "Ajustes", null, alVolver, alCerrar))
         val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER }
         val col = LinearLayout(ctx).apply { orientation = VERTICAL }
         scroll.addView(col)
@@ -119,13 +177,6 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
         col.addView(Ui.fila(ctx, "Orto", "Endereza a 0° y 90° lo que ya va casi recto", orto, true))
         val dedo = Interruptor(ctx, "Dibujar con el dedo").apply { encendido = prefs.finger; alCambiar = { prefs.finger = it; this@PanelAjustes.alCambiar(prefs) } }
         col.addView(Ui.fila(ctx, "Dibujar con el dedo", "Apagado: el dedo mueve, hace zoom y toca cotas", dedo, true))
-
-        col.addView(Ui.titulo(ctx, "Plano"))
-        val cotas = Interruptor(ctx, "Mostrar cotas").apply { encendido = prefs.cotas; alCambiar = { if (it != prefs.cotas) this@PanelAjustes.alCotas() } }
-        col.addView(Ui.fila(ctx, "Mostrar cotas", "Ocultas: tocar un trazo muestra solo las suyas", cotas, false))
-        val totales = Interruptor(ctx, "Cotas totales").apply { encendido = prefs.totales; alCambiar = { prefs.totales = it; this@PanelAjustes.alCambiar(prefs); this@PanelAjustes.alCotas2() } }
-        col.addView(Ui.fila(ctx, "Cotas totales", "Ancho y alto completos de los locales que no son rectángulos", totales, true))
-        if (calco != null) col.addView(Ui.boton(ctx, "Calco de otra planta: $calco", "calco", Estilo.INK, alCalco))
 
         if (laser != null) {
             col.addView(Ui.titulo(ctx, "Distanciómetro láser"))
@@ -159,8 +210,8 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
 
         alProbarLapiz?.let { SeccionLapiz.armar(ctx, col, mostrarTintaViwoods, alLapiz, it) }
 
-        col.addView(Ui.boton(ctx, "Hoja nueva", "doc", Estilo.PELIGRO, alHojaNueva))
-        col.addView(Ui.boton(ctx, "Registro de diagnóstico", null, Estilo.G1, alRegistro))
+        col.addView(Ui.titulo(ctx, "Diagnóstico"))
+        col.addView(Ui.filaNav(ctx, null, "Compartir el registro", null, false, alRegistro))
         val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "" }
         col.addView(Ui.texto(ctx, "Trazario $version", 12f, Estilo.G1).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(8), dp(18), dp(8)) }, LayoutParams(-1, -2))
     }
@@ -173,6 +224,67 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
         f.addView(Ui.boton(context, if (conectado) "Desconectar" else "Conectar distanciómetro", if (conectado) "x" else "plus", if (conectado) Estilo.PELIGRO else Estilo.INK, alLaser))
     }
     fun estadoLaser(e: String, conectado: Boolean) = armarLaser(e, conectado)
+}
+
+/** Botón chico de texto (dentro de una fila): pastilla gris clara, 44 dp de alto para el dedo. */
+@SuppressLint("ViewConstructor")
+class BotonChico(ctx: Context, val t: String, a: () -> Unit) : Control(ctx, t) {
+    private val p = Estilo.texto(14f, Estilo.INK, Estilo.sistemaSemi).apply { textAlign = Paint.Align.CENTER }
+    private val q = Paint(Paint.ANTI_ALIAS_FLAG)
+    init { alTocar = a }
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(p.measureText(t).toInt() + dp(26), dp(44))
+    override fun onDraw(c: Canvas) {
+        val r = RectF(0f, dp(5f), width.toFloat(), height - dp(5f))
+        q.style = Paint.Style.FILL; q.color = if (apretado) Estilo.INK else Estilo.G3; c.drawRoundRect(r, dp(9f), dp(9f), q)
+        if (Estilo.tintaElectronica && !apretado) { q.style = Paint.Style.STROKE; q.strokeWidth = dp(1f); q.color = Estilo.G2; c.drawRoundRect(r, dp(9f), dp(9f), q) }
+        p.color = if (apretado) Estilo.BLANCO else Estilo.INK
+        val fm = p.fontMetrics; c.drawText(t, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2, p)
+    }
+}
+
+/**
+ * 2.5: el menú ☰ de la hoja. Todo lo que antes estaba suelto arriba a la derecha (cotas, ajustes, exportar), ordenado:
+ * Exportar · Vista · Hoja · Ajustes. Lo de la vista se cambia aquí mismo; exportar es un toque.
+ */
+class PanelMenu(ctx: Context, titulo: String, sub: String,
+                hayDwg: Boolean, hayFotos: Boolean, cotas: Boolean, totales: Boolean, calco: String, clase: String,
+                alExportar: (String, Boolean) -> Unit, alPdf: () -> Unit, alFotos: () -> Unit,
+                alCotas: (Boolean) -> Unit, alTotales: (Boolean) -> Unit, alCalco: () -> Unit, alEncuadrar: () -> Unit,
+                alClase: (String) -> Unit, alVaciar: () -> Unit, alAjustes: () -> Unit, alCerrar: () -> Unit) : Tarjeta(ctx) {
+    init {
+        setPadding(0, dp(4), 0, dp(6))
+        addView(Ui.encabezado(ctx, titulo, sub, null, alCerrar))
+        val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER }
+        val col = LinearLayout(ctx).apply { orientation = VERTICAL }
+        scroll.addView(col); addView(scroll, LayoutParams(-1, -2))
+
+        col.addView(Ui.titulo(ctx, "Exportar"))
+        col.addView(Ui.filaBotones(ctx, "dxf", "DXF", "AutoCAD R12 · metros", listOf("Guardar" to { alExportar("dxf", false) }, "Compartir" to { alExportar("dxf", true) }), false))
+        if (hayDwg) col.addView(Ui.filaBotones(ctx, "dxf", "DWG", "AutoCAD 2000", listOf("Guardar" to { alExportar("dwg", false) }, "Compartir" to { alExportar("dwg", true) }), true))
+        col.addView(Ui.filaNav(ctx, "doc", "PDF a escala", null, true, alPdf))
+        if (hayFotos) col.addView(Ui.filaNav(ctx, "foto", "Fotos de las notas", null, true, alFotos))
+
+        col.addView(Ui.titulo(ctx, "Vista"))
+        val sc = Interruptor(ctx, "Cotas").apply { encendido = cotas; alCambiar = alCotas }
+        col.addView(Ui.fila(ctx, "Cotas", "Ocultas: al tocar un trazo se ven las suyas", sc, false))
+        val st = Interruptor(ctx, "Cotas totales").apply { encendido = totales; alCambiar = alTotales }
+        col.addView(Ui.fila(ctx, "Cotas totales", "Ancho y alto completos de lo que no es rectángulo", st, true))
+        col.addView(Ui.filaNav(ctx, "calco", "Calco de otra hoja", calco, true, alCalco))
+        col.addView(Ui.filaNav(ctx, "fit", "Encuadrar el dibujo", null, true, alEncuadrar))
+
+        col.addView(Ui.titulo(ctx, "Hoja"))
+        val seg = Segmentado(ctx, listOf("planta" to "Planta", "alzado" to "Alzado", "corte" to "Corte"))
+        seg.elegido = clase; seg.alElegir = alClase
+        col.addView(seg, LayoutParams(-1, -2).apply { setMargins(dp(18), dp(6), dp(18), dp(4)) })
+        col.addView(Ui.texto(ctx, "En alzado y corte no se calculan locales ni áreas, y la biblioteca trae puertas, ventanas, personas, terreno y niveles.", 12.5f, Estilo.G1).apply {
+            setLineSpacing(0f, 1.25f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(6), dp(18), dp(6)) } })
+        col.addView(Ui.boton(ctx, "Vaciar la hoja", "trash", Estilo.PELIGRO, alVaciar))
+
+        col.addView(Ui.titulo(ctx, "App"))
+        col.addView(Ui.filaNav(ctx, "ajustes", "Ajustes", "Dibujo, lápiz, láser, respaldo", false, alAjustes))
+        val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "" }
+        col.addView(Ui.texto(ctx, "Trazario $version", 12f, Estilo.G1).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(12), dp(18), dp(6)) }, LayoutParams(-1, -2))
+    }
 }
 
 /** Menú en tarjeta: una lista de opciones con icono (exportar, opciones de hoja o libreta). */

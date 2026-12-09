@@ -43,6 +43,8 @@ data class EstadoUi(
     val elem: String? = null,
     /** La nota elegida tiene foto. */
     val elemFoto: Boolean = false,
+    /** Clave del mueble o símbolo elegido (para saber si gira, si es de alzado…). */
+    val elemClave: String = "",
     /** Lo que se va a poner con el siguiente toque o trazo (ver [Plano.colocando]). */
     val colocando: String? = null,
 )
@@ -83,6 +85,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     var colocando: String? = null; private set
     /** Trazos de otra hoja que se ven en gris debajo (calco de la otra planta). No se editan ni se guardan aquí. */
     var calco: List<Forma> = emptyList()
+    /** Clase de la hoja: "planta" (locales, áreas, puertas en muros) o "alzado"/"corte" (sin locales ni áreas). */
+    var clase = "planta"
+        set(v) { if (field != v) { field = v; cacheLocales = null; if (v != "planta") selCuarto = null } }
+    val esPlanta get() = clase == "planta"
+    /** Alto (dp) de lo que tapa la orilla de abajo (la barra de herramientas del celular): la escala gráfica va encima. */
+    var margenInferior = 0.0
     /** Pide a la interfaz el texto o la foto de una nota (recién puesta o para editarla). */
     var alNota: (Elemento) -> Unit = {}
     /** Vano (puerta o ventana) elegido del trazo seleccionado. */
@@ -349,7 +357,11 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         for (s in shapes) for (p in dense(s, .1)) { x0 = Js.min(x0, p.x); y0 = Js.min(y0, p.y); x1 = Js.max(x1, p.x); y1 = Js.max(y1, p.y) }
         // ejes (con su globo), símbolos, notas y niveles también entran en el encuadre
         for (e in elems) for (p in (if (e.tipo == "eje") { val L = D(e.p, e.p2).let { if (it < 1e-9) 1.0 else it }
-                listOf(e.p2, Pt(e.x - (e.x2 - e.x) / L * .7, e.y - (e.y2 - e.y) / L * .7)) } else listOf(e.p))) {
+                listOf(e.p2, Pt(e.x - (e.x2 - e.x) / L * .7, e.y - (e.y2 - e.y) / L * .7)) }
+                else if (e.tipo == "terreno") listOf(e.p, e.p2)
+                else if (e.tipo == "corte") ejeU(e).let { u -> listOf(Pt(e.x - u.x * .9, e.y - u.y * .9), Pt(e.x2 + u.x * .9, e.y2 + u.y * .9)) }
+                else if (e.tipo == "mueble") Muebles.radio(e).let { r -> listOf(Pt(e.x - r, e.y - r), Pt(e.x + r, e.y + r)) }
+                else listOf(e.p))) {
             x0 = Js.min(x0, p.x); y0 = Js.min(y0, p.y); x1 = Js.max(x1, p.x); y1 = Js.max(y1, p.y) }
         val t = if (W <= 820) 130.0 else 84.0; val b = 76.0
         val z = Js.min(Js.min((W - 170) / Js.max(x1 - x0, .5), (H - t - b - 110) / Js.max(y1 - y0, .5)), 400.0)
@@ -780,6 +792,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     private var cacheLocales: Pair<List<Any>, List<Local>>? = null
     fun locales(): List<Local> {
         if (compat) return localesCalc()
+        if (!esPlanta) return emptyList()
         firmaGeo = calcularFirmaGeo()
         val cs = cuartos()
         val k = listOf(System.identityHashCode(cs), cs.size, elems.hashCode(), shapes.map { Triple(it.id, it.nombre, it.altura) }, firmaGeo)
@@ -963,7 +976,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             c.beginPath(); c.arc(M.x, M.y, 7.0, 0.0, 7.0); c.fillStyle("#fff"); c.fill(); c.lineWidth(2.0); c.strokeStyle("#000"); c.stroke()
         } }
         if (impresion) return
-        c.fillStyle("#111"); val bx = 16.0; val by = H - 22; c.fillRect(bx, by, gp, 2.5); c.fillRect(bx, by - 6, 2.0, 10.0); c.fillRect(bx + gp - 2, by - 6, 2.0, 10.0)
+        c.fillStyle("#111"); val bx = 16.0; val by = H - 22 - margenInferior; c.fillRect(bx, by, gp, 2.5); c.fillRect(bx, by - 6, 2.0, 10.0); c.fillRect(bx + gp - 2, by - 6, 2.0, 10.0)
         c.font("600 12px system-ui,sans-serif"); c.textAlign("left"); c.textBaseline("alphabetic"); c.fillText("$step m", bx + gp + 6, by + 4)
         if (shapes.isEmpty()) {
             c.textAlign("center"); c.fillStyle("#8a8a8a"); c.font("24px \"Architects Daughter\",cursive")
@@ -1282,7 +1295,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (mode == "draw" && st != null) {
             val d0 = downAt!!
             val moved = st.fold(0.0) { m, q -> Js.max(m, D(Pt(q.x, q.y), d0)) }
-            if (!compat && colocando == "eje" && moved >= 7) { stroke = null; mode = null; ponerEje(st); return }
+            if (!compat && colocando in Elemento.LINEALES && moved >= 7) { stroke = null; mode = null; ponerLineal(colocando!!, st); return }
             if (moved < 7 && !compat && vertPendiente >= 0) {
                 // un toque del lápiz sobre un vértice lo elige, como antes
                 selPunto = if (selPunto == vertPendiente) null else vertPendiente; selLado = null; vertPendiente = -1
@@ -1336,7 +1349,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Un toque (lápiz o dedo) sin arrastrar: elige una puerta o ventana, un trazo, o cambia o suelta la selección. */
     private fun elegirConToque(q: Pt) {
-        colocando?.let { c -> if (c != "eje") { colocar(c, toW(q)); return } else { alAviso("Traza el eje con el lápiz, de un extremo al otro"); return } }
+        colocando?.let { c -> if (c !in Elemento.LINEALES) { colocar(c, toW(q)); return } else { alAviso(avisoTrazar(c)); return } }
         val he = hitElem(q.x, q.y)
         if (he != null) { if (selElem == he.id) selElem = null else { selId = null; selElem = he.id }; return }
         if (selElem != null) { selElem = null; return }
@@ -1552,7 +1565,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     private fun edS() = byId(ed!!.id)!!
     fun curVal(f: String): Double {
         val e = ed!!
-        if (e.tipo == "nivel") return elems.firstOrNull { it.id == e.vano }?.valor ?: 0.0
+        if (e.tipo == "nivel") return elems.firstOrNull { it.id == e.vano }?.let { if (it.tipo == "nivelz") NivelesZ.valor(elems, it) else it.valor } ?: 0.0
         if (e.tipo == "cuarto") return elems.firstOrNull { it.id == e.vano }?.valor?.takeIf { it > 0 } ?: 2.50
         if (e.tipo == "mueble") return elems.firstOrNull { it.id == e.vano }?.let { if (f == "fon") it.fondo else it.ancho } ?: 0.0
         val s = edS()
@@ -1577,21 +1590,25 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         else -> camposDe(s, e.i)
     }
 
+    private fun camposMueble(e: Edicion) = elems.firstOrNull { it.id == e.vano }?.let { Muebles.campos(it.clave) } ?: CAMPOS_MUEBLE
+
     fun camposDe(s: Forma, i: Int) = if (Js.o0(s.bulge.getOrNull(i)) != 0.0) listOf("len" to "Cuerda", "sag" to "Flecha") else listOf("len" to "Longitud", "ang" to "Ángulo")
 
     private fun setupPad() {
-        val e = ed!!; val F = if (e.tipo == "nivel") listOf("niv" to "Nivel") else if (e.tipo == "cuarto") listOf("alt" to "Altura") else if (e.tipo == "mueble") CAMPOS_MUEBLE else camposEd(e, edS())
+        val e = ed!!; val F = if (e.tipo == "nivel") listOf("niv" to "Nivel") else if (e.tipo == "cuarto") listOf("alt" to "Altura") else if (e.tipo == "mueble") camposMueble(e) else camposEd(e, edS())
         if (F.none { it.first == e.f }) e.f = F[0].first
         e.str = Js.toFixed(curVal(e.f), if (e.f == "ang") 1 else 2); e.fresh = true
     }
 
     fun teclado(): EstadoTeclado? {
         val e = ed ?: return null
-        if (e.tipo == "mueble") return EstadoTeclado(elems.firstOrNull { it.id == e.vano }?.let { Muebles.de(it.clave)?.nombre } ?: "Mueble", CAMPOS_MUEBLE, e.f, false, e.anc,
+        if (e.tipo == "mueble") return EstadoTeclado(elems.firstOrNull { it.id == e.vano }?.let { Muebles.de(it.clave)?.nombre } ?: "Mueble", camposMueble(e), e.f, false, e.anc,
             e.str.ifEmpty { "0" }, e.fresh, "m", prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
         if (e.tipo == "cuarto") return EstadoTeclado((elems.firstOrNull { it.id == e.vano }?.texto?.ifEmpty { null } ?: "Cuarto") + " · altura de piso a plafón",
             listOf("alt" to "Altura"), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m", prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
-        if (e.tipo == "nivel") return EstadoTeclado("Nivel de piso terminado", listOf("niv" to "Nivel"), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
+        if (e.tipo == "nivel") return EstadoTeclado(elems.firstOrNull { it.id == e.vano }?.takeIf { it.tipo == "nivelz" }?.let { z ->
+                if (elems.any { it.tipo == "terreno" }) "Nivel sobre el terreno ±0.00" else if (NivelesZ.esReferencia(elems, z)) "Nivel de referencia" else "Nivel sobre la referencia" }
+                ?: "Nivel de piso terminado", listOf("niv" to "Nivel"), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
             prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
         val s = byId(e.id) ?: return null; val i = e.i
         if (e.tipo == "local") return EstadoTeclado((s.nombre.ifEmpty { "Local" }) + " · altura de piso a plafón", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
@@ -1609,10 +1626,17 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (e.tipo == "cuarto") { restaurar(e.base); e.vals["alt"]?.let { v -> val k = elems.indexOfFirst { it.id == e.vano }
             if (k >= 0) { if (v > 0 && v <= 50) { elems[k] = elems[k].copy(valor = v); e.aviso = null } else e.aviso = "Entre 0 y 50 m" } }; render(); return }
         if (e.tipo == "nivel") { restaurar(e.base); e.vals["niv"]?.let { v -> val k = elems.indexOfFirst { it.id == e.vano }
-            if (k >= 0) { if (Js.abs(v) <= 10000) { elems[k] = elems[k].copy(valor = v); e.aviso = null } else e.aviso = "Máximo 10000 m" } }; render(); return }
+            if (k >= 0) { if (Js.abs(v) <= 10000) { e.aviso = null
+                val el = elems[k]; val r = NivelesZ.referencia(elems)
+                // en alzado lo que no se ve es exacto: el nivel se mueve a su altura (la referencia cambia su valor)
+                elems[k] = if (el.tipo != "nivelz" || r == null || NivelesZ.esReferencia(elems, el)) el.copy(valor = v)
+                    else el.copy(y = r.first - (v - r.second))
+            } else e.aviso = "Máximo 10000 m" } }; render(); return }
         if (e.tipo == "mueble") { restaurar(e.base); val k = elems.indexOfFirst { it.id == e.vano }; e.aviso = null
             if (k >= 0) for ((f, v) in e.vals) { if (v <= 0 || v > 50) { e.aviso = "Entre 0 y 50 m"; continue }
-                elems[k] = if (f == "fon") elems[k].copy(fondo = v) else elems[k].copy(ancho = v) }
+                val m = elems[k]
+                // lo que se apoya en el piso (alzado) crece hacia arriba: la base no se mueve
+                elems[k] = if (f == "fon") (if (Muebles.seApoya(m.clave)) m.copy(fondo = v, y = m.y + m.fondo / 2 - v / 2) else m.copy(fondo = v)) else m.copy(ancho = v) }
             render(); return }
         if (e.tipo != "lado") { shapes = deepCopy(e.base); aplicarMedidaExtra(e, edS()); render(); return }
         shapes = deepCopy(e.base); val s = edS(); val i = e.i; val V = e.vals
@@ -1682,7 +1706,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     /** Cambiar Longitud/Ángulo/Cuerda/Flecha. */
     fun elegirCampo(f: String) {
         val e = ed ?: return
-        if (e.tipo == "mueble") { if (CAMPOS_MUEBLE.none { it.first == f }) return; if (e.vals.isNotEmpty()) bake(); e.f = f; e.str = Js.toFixed(curVal(f), 2); e.fresh = true; alUi(); return }
+        if (e.tipo == "mueble") { if (camposMueble(e).none { it.first == f }) return; if (e.vals.isNotEmpty()) bake(); e.f = f; e.str = Js.toFixed(curVal(f), 2); e.fresh = true; alUi(); return }
         val s = byId(e.id) ?: return
         if (camposEd(e, s).none { it.first == f }) return
         e.f = f; e.str = Js.toFixed(curVal(f), if (f == "ang") 1 else 2); e.fresh = true; alUi()
@@ -1773,21 +1797,19 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val thSel = if (es == null && s != null && lado != null) thAt(s, lado) else th
         val ref = if (es != null) es.ref(e.i) else if (s != null && lado != null) s.ref(lado) else if (s != null) (if (s.refs.all { it == s.ref(0) }) s.ref(0) else null) else curRef
         colocando?.let { c -> if (e == null) return EstadoUi(tool, curTh, undoS.isNotEmpty(), redoS.isNotEmpty(), true,
-            when { c == "eje" -> "Traza el eje con el lápiz"; c == "nota" -> "Toca donde va la nota"; c == "nivel" -> "Toca donde va el nivel"
-                c.startsWith("mueble:") -> "Toca donde va: " + (Muebles.de(c.substringAfter(':'))?.nombre?.lowercase() ?: "el mueble")
-                else -> "Toca donde va: " + (Simbolos.de(c.substringAfter(':'))?.nombre?.lowercase() ?: "el símbolo") }, curRef, modoSel = "colocar", colocando = c) }
+            textoColocar(c), curRef, modoSel = "colocar", colocando = c) }
         if (s == null && el0() == null && e == null) cuartoElegido()?.let { L ->
             return EstadoUi(tool, curTh, undoS.isNotEmpty(), redoS.isNotEmpty(), true,
                 (if (L.nombre.isNotEmpty()) L.nombre + " · " else "Cuarto · ") + "${Js.toFixed(L.area, 2)} m²" + (if (L.altura > 0) " · h ${Js.toFixed(L.altura, 2)}" else ""),
                 curRef, modoSel = "cuarto", esLocal = true, colocando = colocando) }
         val el = selElemento()
         if (el != null && s == null) return EstadoUi(tool, curTh, undoS.isNotEmpty(), redoS.isNotEmpty(), e == null, textoElem(el), curRef,
-            modoSel = "elem", elem = el.tipo, elemFoto = el.foto.isNotEmpty(), colocando = colocando)
+            modoSel = "elem", elem = el.tipo, elemFoto = el.foto.isNotEmpty(), elemClave = el.clave, colocando = colocando)
         return EstadoUi(tool, thSel, undoS.isNotEmpty(), redoS.isNotEmpty(), s != null && e == null, txt, ref, s != null && !s.closed && hasWall(s),
             modoSel = if (vano != null) "vano" else if (punto != null) "punto" else if (lado != null) "uno" else "todo",
             puedeBorrarPunto = punto != null && s != null && s.pts.size > (if (s.closed) 3 else 2),
-            puedeVano = !compat && s != null && vano == null && punto == null && ladoParaVano(s) != null,
-            esLocal = !compat && s != null && s.closed && vano == null && punto == null,
+            puedeVano = !compat && esPlanta && s != null && vano == null && punto == null && ladoParaVano(s) != null,
+            esLocal = !compat && esPlanta && s != null && s.closed && vano == null && punto == null,
             vanoAbatible = vano != null && (vano.tipo == "puerta" || vano.tipo == "doble"), colocando = colocando)
     }
 
@@ -1903,6 +1925,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         "simbolo" -> Simbolos.de(e.clave)?.nombre ?: "Símbolo"
         "eje" -> "Eje ${e.texto}"
         "mueble" -> (Muebles.de(e.clave)?.nombre ?: "Mueble") + " ${Js.toFixed(e.ancho, 2)} × ${Js.toFixed(e.fondo, 2)}"
+        "terreno" -> "Terreno ±0.00 · ${Js.toFixed(D(e.p, e.p2), 2)} m"
+        "nivelz" -> "Nivel " + NivelesZ.texto(NivelesZ.valor(elems, e)) + (if (elems.none { it.tipo == "terreno" } && NivelesZ.esReferencia(elems, e)) " · referencia" else "")
+        "corte" -> "Corte ${e.texto}–${e.texto}′"
         "local" -> e.texto.ifEmpty { "Local" }
         else -> Elemento.textoNivel(e.valor)
     }
@@ -1914,13 +1939,28 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (tool != "pen") tool = "pen"
         when {
             que == null -> {}
-            que == "eje" -> alAviso("Traza el eje con el lápiz, de un extremo al otro")
-            que == "nota" -> alAviso("Toca donde va la nota")
-            que == "nivel" -> alAviso("Toca donde va el nivel")
-            que.startsWith("mueble:") -> alAviso("Toca donde va: " + (Muebles.de(que.substringAfter(':'))?.nombre?.lowercase() ?: "el mueble") + " · se pega al muro cercano")
-            que.startsWith("simbolo:") -> alAviso("Toca donde va: " + (Simbolos.de(que.substringAfter(':'))?.nombre?.lowercase() ?: "el símbolo"))
+            que in Elemento.LINEALES -> alAviso(avisoTrazar(que))
+            que == "nivelz" -> alAviso(if (elems.any { it.tipo == "terreno" || it.tipo == "nivelz" }) "Toca a la altura del nivel · se ajusta a la línea cercana" else "Toca donde va el nivel ±0.00 · o traza antes la línea de terreno")
+            que.startsWith("mueble:") -> { val k = que.substringAfter(':')
+                // la barra ya dice «Toca donde va»; el aviso solo agrega cómo se acomoda
+                alAviso(if (Muebles.pegaAMuro(k)) "Se pega al muro más cercano, de frente al cuarto" else if (Muebles.seApoya(k)) "Se apoya en el piso más cercano" else textoColocar(que)) }
+            else -> alAviso(textoColocar(que))
         }
         ui(); render()
+    }
+
+    /** Qué dice la barra mientras se coloca [c]. */
+    fun textoColocar(c: String): String = when {
+        c in Elemento.LINEALES -> avisoTrazar(c).substringBefore(',')
+        c == "nota" -> "Toca donde va la nota"
+        c == "nivel" || c == "nivelz" -> "Toca donde va el nivel"
+        c.startsWith("mueble:") -> "Toca donde va: " + (Muebles.de(c.substringAfter(':'))?.nombre?.lowercase() ?: "el mueble")
+        else -> "Toca donde va: " + (Simbolos.de(c.substringAfter(':'))?.nombre?.lowercase() ?: "el símbolo")
+    }
+    private fun avisoTrazar(c: String) = when (c) {
+        "terreno" -> "Traza la línea de terreno con el lápiz, de un extremo al otro"
+        "corte" -> "Traza la línea de corte con el lápiz, de un extremo al otro"
+        else -> "Traza el eje con el lápiz, de un extremo al otro"
     }
 
     /** Pone lo que se estaba colocando en el punto [w] (mundo). */
@@ -1930,39 +1970,79 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val e = when {
             que == "nota" -> Elemento(id, "nota", w.x, w.y)
             que == "nivel" -> Elemento(id, "nivel", w.x, w.y)
+            // el nivel se ajusta a la línea horizontal cercana (piso, losa, pretil): su valor sale exacto
+            que == "nivelz" -> Elemento(id, "nivelz", w.x, pisoCercano(w, 16 / view.z, abajo = false, margenX = Js.max(1.5, 160 / view.z)) ?: w.y)
             que.startsWith("simbolo:") -> Simbolos.de(que.substringAfter(':'))?.let { Elemento(id, "simbolo", w.x, w.y, clave = it.clave) }
-            que.startsWith("mueble:") -> Muebles.de(que.substringAfter(':'))?.let { pegarAMuro(Elemento(id, "mueble", w.x, w.y, clave = it.clave, ancho = it.ancho, fondo = it.fondo)) }
+            que.startsWith("mueble:") -> Muebles.de(que.substringAfter(':'))?.let { m -> val n = Elemento(id, "mueble", w.x, w.y, clave = m.clave, ancho = m.ancho, fondo = m.fondo)
+                when { Muebles.pegaAMuro(m.clave) -> pegarAMuro(n)
+                    Muebles.seApoya(m.clave) -> pisoCercano(w, m.fondo + Js.max(.6, 40 / view.z), abajo = true, margenX = m.ancho / 2)?.let { y -> n.copy(y = y - m.fondo / 2) } ?: n
+                    else -> n } }
             else -> null
         } ?: return
         commit(); elems.add(e); selId = null; selElem = id; zonaCambio = zonaElem(e); zonasCambio = listOf(zonaCambio!!); changed()
         when (e.tipo) { "nota" -> alNota(e); "nivel" -> medirNivel() }
+        if (e.tipo == "nivelz") alAviso(if (NivelesZ.esReferencia(elems, e)) "Nivel ±0.00 de referencia · los demás se miden desde aquí"
+            else "Nivel " + NivelesZ.texto(NivelesZ.valor(elems, e)) + " · escribe otro valor para moverlo")
     }
 
-    /** Un eje trazado con el lápiz: recto entre los extremos, a escuadra si casi lo está, con su letra o número. */
-    private fun ponerEje(st: List<Muestra>) {
+    /**
+     * Un eje, una línea de terreno o una línea de corte trazados con el lápiz: rectos entre los extremos, a escuadra si
+     * casi lo están (el terreno siempre horizontal), con su letra o número.
+     */
+    private fun ponerLineal(tipo: String, st: List<Muestra>) {
         colocando = null
         var a = toW(Pt(st.first().x, st.first().y)); var b = toW(Pt(st.last().x, st.last().y))
-        if (D(a, b) * view.z < 30) { alAviso("El eje es muy corto"); ui(); render(); return }
+        if (D(a, b) * view.z < 30) { alAviso(when (tipo) { "terreno" -> "La línea de terreno es muy corta"; "corte" -> "La línea de corte es muy corta"; else -> "El eje es muy corto" }); ui(); render(); return }
         val ang = Js.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI
         val r = ((ang % 90) + 90) % 90
-        if (r < 4 || r > 86) { if (Js.abs(b.x - a.x) >= Js.abs(b.y - a.y)) b = Pt(b.x, a.y) else b = Pt(a.x, b.y) }
-        var e = Ejes.normalizar(Elemento(nuevoIdElem(), "eje", a.x, a.y, b.x, b.y))
-        e = e.copy(texto = Ejes.siguiente(elems, Ejes.esVertical(e)))
+        if (tipo == "terreno") { val y = pisoCercano(Pt((a.x + b.x) / 2, (a.y + b.y) / 2), 16 / view.z, abajo = false, margenX = Js.abs(b.x - a.x) / 2) ?: (a.y + b.y) / 2
+            val x0 = Js.min(a.x, b.x); val x1 = Js.max(a.x, b.x); a = Pt(x0, y); b = Pt(x1, y) }
+        else if (r < 4 || r > 86) { if (Js.abs(b.x - a.x) >= Js.abs(b.y - a.y)) b = Pt(b.x, a.y) else b = Pt(a.x, b.y) }
+        var e = Elemento(nuevoIdElem(), tipo, a.x, a.y, b.x, b.y)
+        e = when (tipo) {
+            "eje" -> Ejes.normalizar(e).let { it.copy(texto = Ejes.siguiente(elems, Ejes.esVertical(it))) }
+            "corte" -> e.copy(texto = Cortes.siguiente(elems))
+            else -> e
+        }
         commit(); elems.add(e); selId = null; selElem = e.id; zonaCambio = zonaElem(e); zonasCambio = listOf(zonaCambio!!); changed()
+        if (tipo == "terreno") alAviso("Terreno ±0.00 · los niveles se miden desde aquí")
+    }
+
+    /**
+     * La altura (y del mundo) de la línea horizontal más cercana a [w]: un lado recto horizontal de un trazo (sus caras,
+     * si es muro) o una línea de terreno, que pase por x (± [margenX]) y esté a menos de [tol] m. Con [abajo], solo las
+     * que están debajo de [w]: el piso donde cae lo que se apoya.
+     */
+    fun pisoCercano(w: Pt, tol: Double, abajo: Boolean, margenX: Double = .05): Double? {
+        var mejor: Double? = null; var bd = tol
+        fun probar(a: Pt, b: Pt) {
+            if (Js.abs(a.y - b.y) > 1e-3) return
+            val x0 = Js.min(a.x, b.x) - margenX; val x1 = Js.max(a.x, b.x) + margenX; if (w.x < x0 || w.x > x1) return
+            val y = (a.y + b.y) / 2; val d = if (abajo) (y - w.y).let { if (it < -.02) 1e9 else it } else Js.abs(y - w.y)
+            if (d < bd) { bd = d; mejor = y }
+        }
+        for (e in elems) if (e.tipo == "terreno") probar(e.p, e.p2)
+        for (s in shapes) {
+            val lineas = if (s.ths.any { it > 0 }) listOf(cara(s, 1, true), cara(s, -1, true)) else listOf(s)
+            for (q in lineas) for (j in 0 until segN(q)) { val (a, b, bu) = segAB(q, j); if (bu == 0.0) probar(a, b) }
+        }
+        return mejor
     }
 
     /** Zona de pantalla (dp) de un elemento recién puesto, para que la Viwoods lo muestre al instante. */
     private fun zonaElem(e: Elemento): DoubleArray {
-        val a = toS(e.p); val b = if (e.tipo == "eje") toS(e.p2) else a
-        val m = when (e.tipo) { "simbolo" -> Js.max(20.0, (Simbolos.de(e.clave)?.radio ?: .3) * view.z + 8); "mueble" -> Muebles.radio(e) * view.z + 40; "eje" -> 40.0; else -> 50.0 }
-        val extra = when (e.tipo) { "nivel" -> 110.0; "nota" -> 60.0; else -> 0.0 }
+        val a = toS(e.p); val b = if (e.tipo in Elemento.LINEALES) toS(e.p2) else a
+        val m = when (e.tipo) { "simbolo" -> Js.max(20.0, (Simbolos.de(e.clave)?.radio ?: .3) * view.z + 8); "mueble" -> Muebles.radio(e) * view.z + 40; "eje" -> 40.0; "corte" -> 60.0; "terreno" -> 30.0; else -> 50.0 }
+        val extra = when (e.tipo) { "nivel", "nivelz" -> 110.0; "nota" -> 60.0; else -> 0.0 }
         return doubleArrayOf(Js.min(a.x, b.x) - m, Js.min(a.y, b.y) - m, Js.max(a.x, b.x) + m + extra, Js.max(a.y, b.y) + m)
     }
 
     fun borrarElem() { val e = selElemento() ?: return; commit(); elems.removeAll { it.id == e.id }; selElem = null; changed() }
 
     /** Gira el símbolo elegido 90°. */
-    fun girarElem() { val e = selElemento() ?: return; if (e.tipo != "simbolo" && e.tipo != "mueble") return; val k = elems.indexOf(e)
+    fun girarElem() { val e = selElemento() ?: return; val k = elems.indexOf(e)
+        if (e.tipo == "corte") { commit(); elems[k] = e.copy(rot = if (e.rot == 0.0) 180.0 else 0.0); changed(); return }
+        if (e.tipo != "simbolo" && e.tipo != "mueble") return; if (e.tipo == "mueble" && !Muebles.gira(e.clave)) return
         commit(); elems[k] = e.copy(rot = (e.rot + 90) % 360); changed() }
 
     /** Pone otro símbolo igual al elegido (el siguiente toque lo coloca). */
@@ -1980,7 +2060,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Nombre del eje elegido ("A", "2", "A'"…). */
     fun nombrarEje(t: String) {
-        val e = selElemento() ?: return; if (e.tipo != "eje") return
+        val e = selElemento() ?: return; if (e.tipo != "eje" && e.tipo != "corte") return
         val n = t.trim().take(6); if (n.isEmpty() || n == e.texto) return
         commit(); elems[elems.indexOf(e)] = e.copy(texto = n); changed()
     }
@@ -2028,7 +2108,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Teclado flotante para el valor del nivel elegido. */
     fun medirNivel() {
-        val e = selElemento() ?: return; if (e.tipo != "nivel") return
+        val e = selElemento() ?: return; if (e.tipo != "nivel" && e.tipo != "nivelz") return
         if (ed != null) closePad(true)
         ed = Edicion(-1, 0, snap(), snap(), "niv", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "nivel"; vano = e.id }
         setupPad(); padVisible = true; render(); placePad(); ui()
@@ -2042,6 +2122,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             val p = toS(e.p)
             val d = when (e.tipo) {
                 "local" -> 1e9
+                "terreno" -> distSeg(q, p, toS(e.p2)) - 9
+                "nivelz" -> if (q.x > p.x - 12 && q.x < p.x + 78 && q.y > p.y - 24 && q.y < p.y + 6) -.5 else 1e9
+                "corte" -> { val b = toS(e.p2); val u = ejeU(e)
+                    Js.min(distSeg(q, p, b) - 8, Js.min(D(q, Pt(p.x - u.x * 20, p.y - u.y * 20)), D(q, Pt(b.x + u.x * 20, b.y + u.y * 20))) - 18) }
                 "nota" -> D(q, Pt(p.x, p.y - 17)) - 16
                 "nivel" -> Js.min(D(q, p) - 14, if (q.x > p.x && q.x < p.x + 110 && Js.abs(q.y - p.y + 10) < 12) 0.0 else 1e9)
                 "eje" -> { val u = ejeU(e); val g = Pt(p.x - u.x * 15, p.y - u.y * 15)
@@ -2113,6 +2197,47 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                     c.font("700 13px $font"); c.textAlign("left"); c.textBaseline("alphabetic"); c.fillStyle("#111"); c.fillText(Elemento.textoNivel(e.valor), p.x + r + 4, p.y - 4)
                     if (elegido) { c.strokeStyle("rgba(0,0,0,.25)"); c.lineWidth(10.0); c.beginPath(); c.moveTo(p.x - r, p.y); c.lineTo(p.x + r + 92, p.y); c.stroke() }
                 }
+                "terreno" -> {
+                    // línea de terreno: gruesa, con el achurado de tierra abajo y N.T. ±0.00
+                    val q = toS(e.p2)
+                    if (elegido) { c.strokeStyle("rgba(0,0,0,.16)"); c.lineWidth(14.0); c.lineCap("round"); c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke() }
+                    c.strokeStyle("#555"); c.lineWidth(1.0); c.lineCap("butt"); c.beginPath()
+                    var x = Js.min(p.x, q.x) + 6; while (x < Js.max(p.x, q.x) - 2) { c.moveTo(x, p.y + 1); c.lineTo(x - 7, p.y + 8); x += 9 }
+                    c.stroke()
+                    c.strokeStyle("#111"); c.lineWidth(2.4); c.lineCap("round"); c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke()
+                    c.font("700 12px $font"); c.fillStyle("#111"); c.textAlign("left"); c.textBaseline("alphabetic"); c.fillText("N.T. ±0.00", Js.min(p.x, q.x), p.y - 6)
+                }
+                "nivelz" -> {
+                    // nivel de alzado: triángulo con la punta en la línea, medio relleno, y su altura exacta
+                    if (elegido) { c.fillStyle("rgba(0,0,0,.14)"); c.fillRect(p.x - 14, p.y - 24, 92.0, 30.0) }
+                    c.strokeStyle("#111"); c.lineWidth(1.2); c.beginPath(); c.moveTo(p.x - 12, p.y); c.lineTo(p.x + 74, p.y); c.stroke()
+                    c.fillStyle("#fff"); c.beginPath(); c.moveTo(p.x - 7, p.y - 12); c.lineTo(p.x + 7, p.y - 12); c.lineTo(p.x, p.y); c.closePath(); c.fill()
+                    c.fillStyle("#111"); c.beginPath(); c.moveTo(p.x - 7, p.y - 12); c.lineTo(p.x, p.y - 12); c.lineTo(p.x, p.y); c.closePath(); c.fill()
+                    c.lineWidth(1.4); c.beginPath(); c.moveTo(p.x - 7, p.y - 12); c.lineTo(p.x + 7, p.y - 12); c.lineTo(p.x, p.y); c.closePath(); c.stroke()
+                    c.font("700 13px $font"); c.textAlign("left"); c.textBaseline("alphabetic"); c.fillStyle("#111")
+                    c.fillText(NivelesZ.texto(NivelesZ.valor(elems, e)), p.x + 11, p.y - 4)
+                }
+                "corte" -> {
+                    // línea de corte: trazo y punto fino, extremos gruesos, flechas hacia donde se mira y la letra
+                    val q = toS(e.p2); val u = ejeU(e); val sgn = if (e.rot == 0.0) 1.0 else -1.0; val n = Pt(-u.y * sgn, u.x * sgn)
+                    if (elegido) { c.strokeStyle("rgba(0,0,0,.16)"); c.lineWidth(16.0); c.lineCap("round"); c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke() }
+                    c.strokeStyle("#555"); c.lineWidth(1.0); c.setLineDash(listOf(16.0, 4.0, 3.0, 4.0)); c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke(); c.setLineDash(emptyList())
+                    c.strokeStyle("#111"); c.lineWidth(4.0); c.lineCap("butt")
+                    val L = D(p, q); val g = Js.min(26.0, L / 3)
+                    c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x + u.x * g, p.y + u.y * g); c.moveTo(q.x, q.y); c.lineTo(q.x - u.x * g, q.y - u.y * g); c.stroke()
+                    for (k in listOf(p, q)) {
+                        val f = Pt(k.x + n.x * 22, k.y + n.y * 22)
+                        c.lineWidth(1.6); c.beginPath(); c.moveTo(k.x, k.y); c.lineTo(f.x, f.y); c.stroke()
+                        c.fillStyle("#111"); c.beginPath(); c.moveTo(f.x + n.x * 4, f.y + n.y * 4); c.lineTo(f.x - n.x * 7 + u.x * 5, f.y - n.y * 7 + u.y * 5); c.lineTo(f.x - n.x * 7 - u.x * 5, f.y - n.y * 7 - u.y * 5); c.closePath(); c.fill()
+                    }
+                    val ga = Pt(p.x - u.x * 20, p.y - u.y * 20); val gb = Pt(q.x + u.x * 20, q.y + u.y * 20)
+                    c.font("700 15px $font"); c.textAlign("center"); c.textBaseline("middle")
+                    for ((k, t) in listOf(ga to e.texto, gb to e.texto + "′")) {
+                        c.beginPath(); c.arc(k.x, k.y, 13.0, 0.0, 7.0); c.fillStyle(if (elegido) "#000" else "#fff"); c.fill(); c.strokeStyle("#111"); c.lineWidth(1.6); c.stroke()
+                        c.fillStyle(if (elegido) "#fff" else "#111"); c.fillText(t, k.x, k.y + 1)
+                    }
+                    c.lineCap("round")
+                }
                 "nota" -> {
                     // pin: círculo con el número y una punta hacia el punto
                     val cy = p.y - 17; val r = 12.0
@@ -2132,7 +2257,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 "mueble" -> {
                     if (elegido) { val a = e.ancho / 2 + 6 / view.z; val f = e.fondo / 2 + 6 / view.z
                         c.fillStyle("rgba(0,0,0,.12)"); c.beginPath(); ringPath(c, listOf(Pt(-a, -f), Pt(a, -f), Pt(a, f), Pt(-a, f)).map { toS(Simbolos.mundo(it, e.p, e.rot)) }); c.closePath(); c.fill() }
-                    pintarTrazos(c, Muebles.trazos(e), e.p, e.rot, e.id * 2.3, gris = !Muebles.esCloset(e.clave))
+                    pintarTrazos(c, Muebles.trazos(e), e.p, e.rot, e.id * 2.3, gris = !Muebles.tintaFuerte(e.clave))
                 }
                 else -> {
                     val sb = Simbolos.de(e.clave) ?: continue

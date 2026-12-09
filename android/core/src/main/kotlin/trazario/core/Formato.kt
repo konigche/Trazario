@@ -8,6 +8,8 @@ object Formato {
     const val VERSION = 2
     /** Pasos de deshacer que se guardan con la hoja (bug #12). */
     const val HISTORIAL = 40
+    /** Clases de hoja: planta, alzado o corte. */
+    val CLASES = listOf("planta", "alzado", "corte")
 
     class Hoja(
         var id: String,
@@ -23,6 +25,8 @@ object Formato {
         var elems: MutableList<Elemento> = mutableListOf(),
         /** Hoja de la misma libreta que se ve en gris debajo (calco de la otra planta); null = ninguna. */
         var calco: String? = null,
+        /** Qué se dibuja en la hoja: "planta" (con locales y áreas), "alzado" o "corte". */
+        var clase: String = "planta",
     )
 
     // ---------- escribir ----------
@@ -42,12 +46,12 @@ object Formato {
     fun formas(l: List<Forma>) = l.map { forma(it) }
 
     fun elemento(e: Elemento): Map<String, Any?> = linkedMapOf<String, Any?>("id" to e.id, "tipo" to e.tipo, "x" to e.x, "y" to e.y).also { m ->
-        if (e.tipo == "eje") { m["x2"] = e.x2; m["y2"] = e.y2 }
+        if (e.tipo in Elemento.LINEALES) { m["x2"] = e.x2; m["y2"] = e.y2 }
         if (e.rot != 0.0) m["rot"] = e.rot
         if (e.clave.isNotEmpty()) m["clave"] = e.clave
         if (e.texto.isNotEmpty()) m["texto"] = e.texto
         if (e.foto.isNotEmpty()) m["foto"] = e.foto
-        if (e.tipo == "nivel" || (e.tipo == "local" && e.valor > 0)) m["valor"] = e.valor
+        if (e.tipo == "nivel" || ((e.tipo == "local" || e.tipo == "nivelz") && e.valor != 0.0)) m["valor"] = e.valor
         if (e.tipo == "mueble") { m["ancho"] = e.ancho; m["fondo"] = e.fondo }
     }
 
@@ -59,7 +63,7 @@ object Formato {
         "vista" to h.vista?.let { linkedMapOf("x" to it.x, "y" to it.y, "z" to it.z) },
         "undo" to h.undo.takeLast(HISTORIAL).map { paso(it) }, "redo" to h.redo.takeLast(HISTORIAL).map { paso(it) },
         "creada" to h.creada, "modificada" to h.modificada,
-    ).also { m -> if (h.elems.isNotEmpty()) m["elems"] = h.elems.map { elemento(it) }; if (h.calco != null) m["calco"] = h.calco })
+    ).also { m -> if (h.elems.isNotEmpty()) m["elems"] = h.elems.map { elemento(it) }; if (h.calco != null) m["calco"] = h.calco; if (h.clase != "planta") m["clase"] = h.clase })
 
     fun prefsJson(p: Prefs): String = JsonMin.write(linkedMapOf(
         "k" to p.k, "orto" to p.orto, "finger" to p.finger, "anc" to p.anc, "ref" to p.ref, "ajuste" to p.ajuste, "tinta" to p.tinta,
@@ -114,8 +118,9 @@ object Formato {
         val clave = (m["clave"] as? String) ?: ""
         if (tipo == "simbolo" && Simbolos.de(clave) == null) return null
         val mu = if (tipo == "mueble") Muebles.de(clave) ?: return null else null
-        val x2 = if (tipo == "eje") c("x2") ?: x else 0.0; val y2 = if (tipo == "eje") c("y2") ?: y else 0.0
-        if (tipo == "eje" && D(Pt(x, y), Pt(x2, y2)) < 1e-6) return null
+        val lineal = tipo in Elemento.LINEALES
+        val x2 = if (lineal) c("x2") ?: x else 0.0; val y2 = if (lineal) c("y2") ?: y else 0.0
+        if (lineal && D(Pt(x, y), Pt(x2, y2)) < 1e-6) return null
         val foto = ((m["foto"] as? String) ?: "").takeIf { Regex("[A-Za-z0-9._-]{1,80}").matches(it) && !it.startsWith(".") } ?: ""
         return Elemento(num(m["id"])?.toInt() ?: 0, tipo, x, y, x2, y2, ((num(m["rot"]) ?: 0.0) % 360 + 360) % 360, clave,
             ((m["texto"] as? String) ?: "").take(2000), foto, (c("valor") ?: 0.0).coerceIn(-10000.0, 10000.0),
@@ -150,7 +155,8 @@ object Formato {
         val ahora = System.currentTimeMillis()
         val creada = num(o["creada"])?.toLong() ?: ahora
         return Hoja(id, (o["nombre"] as? String)?.takeIf { it.isNotBlank() } ?: nombre, shapes, sig, vista, hist("undo"), hist("redo"),
-            creada, num(o["modificada"])?.toLong() ?: creada, leerElementos(o["elems"]), (o["calco"] as? String)?.takeIf { it.isNotBlank() })
+            creada, num(o["modificada"])?.toLong() ?: creada, leerElementos(o["elems"]), (o["calco"] as? String)?.takeIf { it.isNotBlank() },
+            (o["clase"] as? String)?.takeIf { it in CLASES } ?: "planta")
     }
 
     fun leerPrefs(texto: String?): Prefs {

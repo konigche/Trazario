@@ -10,6 +10,10 @@ package trazario.core
  * - "nivel": marca de nivel en (x, y) con [valor] en metros ("N.P.T. +0.15").
  * - "local": nombre ([texto]) y altura ([valor]) de un cuarto que sale de partir un trazo cerrado; va dentro del cuarto.
  * - "mueble": [clave] del catálogo [Muebles], centrado en (x, y), girado [rot] grados, de [ancho] × [fondo] m.
+ *   También la vegetación en planta y lo de alzado (puertas, ventanas, personas, árboles: [fondo] es el alto).
+ * - "terreno": línea de terreno de un alzado o corte, de (x, y) a (x2, y2), siempre horizontal; es el ±0.00.
+ * - "nivelz": nivel de alzado o corte en (x, y); su valor sale de su altura sobre el terreno (ver [NivelesZ]).
+ * - "corte": línea de corte en planta de (x, y) a (x2, y2) con su [texto] ("A"); [rot] 0 o 180 dice hacia dónde mira.
  */
 data class Elemento(
     val id: Int, val tipo: String, val x: Double, val y: Double,
@@ -20,10 +24,12 @@ data class Elemento(
 ) {
     val p get() = Pt(x, y)
     val p2 get() = Pt(x2, y2)
-    fun movido(dx: Double, dy: Double) = if (tipo == "eje") copy(x = x + dx, y = y + dy, x2 = x2 + dx, y2 = y2 + dy) else copy(x = x + dx, y = y + dy)
+    fun movido(dx: Double, dy: Double) = if (tipo in LINEALES) copy(x = x + dx, y = y + dy, x2 = x2 + dx, y2 = y2 + dy) else copy(x = x + dx, y = y + dy)
 
     companion object {
-        val TIPOS = setOf("nota", "simbolo", "eje", "nivel", "mueble", "local")
+        val TIPOS = setOf("nota", "simbolo", "eje", "nivel", "mueble", "local", "terreno", "nivelz", "corte")
+        /** Los que van de un punto a otro (se trazan con el lápiz). */
+        val LINEALES = setOf("eje", "terreno", "corte")
         /** Texto de un nivel: "N.P.T. +0.15". */
         fun textoNivel(v: Double): String = "N.P.T. " + (if (v >= 0) "+" else "−") + Js.toFixed(Js.abs(v), 2)
     }
@@ -56,6 +62,8 @@ object Simbolos {
     data class T(val p: Pt, val t: String, val h: Double) : Trazo()
 
     class Simbolo(val clave: String, val nombre: String, val grupo: String, val trazos: List<Trazo>) {
+        /** Los de baño y cocina ya están como muebles (con medidas): se siguen leyendo, pero no salen en la biblioteca. */
+        val enCatalogo: Boolean get() = grupo != "Baño" && grupo != "Cocina"
         /** Radio que lo contiene (para tocarlo y para la zona que cambia). */
         val radio: Double = trazos.maxOf { t -> when (t) { is L -> t.p.maxOf { Js.hypot(it.x, it.y) }; is C -> Js.hypot(t.c.x, t.c.y) + t.r; is T -> Js.hypot(t.p.x, t.p.y) + t.h } }
     }
@@ -103,6 +111,15 @@ object Simbolos {
     fun mundo(q: Pt, c: Pt, rot: Double): Pt {
         val a = rot * Math.PI / 180; val co = Js.cos(a); val si = Js.sin(a)
         return Pt(c.x + q.x * co - q.y * si, c.y + q.x * si + q.y * co)
+    }
+}
+
+/** Líneas de corte en planta: letra siguiente libre (A, B, C… sin I ni O). */
+object Cortes {
+    fun siguiente(elems: List<Elemento>): String {
+        val usados = elems.filter { it.tipo == "corte" }.map { it.texto }.toSet()
+        for (c in "ABCDEFGHJKLMNPQRSTUVWXYZ") if ("$c" !in usados) return "$c"
+        var n = 1; while ("A$n" in usados) n++; return "A$n"
     }
 }
 
@@ -156,4 +173,25 @@ object Ejes {
         }
         return r
     }
+}
+
+/**
+ * Niveles de alzado y corte: lo que no se ve es exacto. Cada nivel vale su altura sobre la línea de terreno (±0.00);
+ * sin terreno, el primer nivel que se puso es la referencia y guarda su propio valor.
+ */
+object NivelesZ {
+    /** La referencia: (y del mundo, valor en ella). */
+    fun referencia(elems: List<Elemento>): Pair<Double, Double>? {
+        elems.firstOrNull { it.tipo == "terreno" }?.let { return it.y to 0.0 }
+        return elems.filter { it.tipo == "nivelz" }.minByOrNull { it.id }?.let { it.y to it.valor }
+    }
+    /** El nivel que se ve en [e] (m). */
+    fun valor(elems: List<Elemento>, e: Elemento): Double {
+        val r = referencia(elems) ?: return e.valor
+        return Js.round((r.second + (r.first - e.y)) * 1000) / 1000
+    }
+    /** Si [e] es la referencia (sin terreno, el primer nivel). */
+    fun esReferencia(elems: List<Elemento>, e: Elemento) = elems.none { it.tipo == "terreno" } && elems.filter { it.tipo == "nivelz" }.minByOrNull { it.id }?.id == e.id
+    /** Texto del nivel: "±0.00", "+2.70", "−0.45". */
+    fun texto(v: Double): String = if (Js.abs(v) < .0005) "±0.00" else (if (v > 0) "+" else "−") + Js.toFixed(Js.abs(v), 2)
 }

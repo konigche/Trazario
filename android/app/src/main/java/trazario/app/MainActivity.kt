@@ -250,7 +250,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         Exportar.compartir(this, archivos, Exportar.mime(formato))
     }
 
-    private fun planoDe(h: trazario.core.Formato.Hoja): Plano = Plano(compat = false).also { it.shapes = h.shapes; it.nextId = h.nextId; it.elems = h.elems; it.computeAtt() }
+    private fun planoDe(h: trazario.core.Formato.Hoja): Plano = Plano(compat = false).also { it.clase = h.clase; it.shapes = h.shapes; it.nextId = h.nextId; it.elems = h.elems; it.computeAtt() }
 
     override fun entregar(datos: ByteArray, archivo: String, formato: String, compartir: Boolean) {
         if (compartir) { Exportar.compartir(this, listOf(Exportar.temporal(this, archivo, datos)), Exportar.mime(formato)); return }

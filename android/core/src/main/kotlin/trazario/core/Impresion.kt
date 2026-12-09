@@ -29,7 +29,9 @@ object Impresion {
         var x0 = 1e18; var y0 = 1e18; var x1 = -1e18; var y1 = -1e18
         fun q(p: Pt) { x0 = Js.min(x0, p.x); y0 = Js.min(y0, p.y); x1 = Js.max(x1, p.x); y1 = Js.max(y1, p.y) }
         for (s in pl.shapes) dense(s, .1).forEach(::q)
-        for (e in pl.elems) { q(e.p); if (e.tipo == "mueble") { val r = Muebles.radio(e); q(Pt(e.x - r, e.y - r)); q(Pt(e.x + r, e.y + r)) }
+        for (e in pl.elems) { q(e.p); if (e.tipo == "terreno" || e.tipo == "corte") { q(e.p2); q(Pt(e.x - .6, e.y - .6)); q(Pt(e.x2 + .6, e.y2 + .6)) }
+            if (e.tipo == "nivelz") q(Pt(e.x + 1.2, e.y - .4))
+            if (e.tipo == "mueble") { val r = Muebles.radio(e); q(Pt(e.x - r, e.y - r)); q(Pt(e.x + r, e.y + r)) }
              if (e.tipo == "eje") { q(e.p2); val L = D(e.p, e.p2).let { if (it < 1e-9) 1.0 else it }; q(Pt(e.x - (e.x2 - e.x) / L * .8, e.y - (e.y2 - e.y) / L * .8)) } }
         return if (x0 > x1) null else doubleArrayOf(x0, y0, x1, y1)
     }
@@ -64,7 +66,7 @@ object Impresion {
     /** Prepara un plano para imprimir con la vista de la página (no toca el plano de la pantalla). */
     fun planoParaImprimir(pl: Plano, p: Pagina): Plano {
         val q = Plano(rnd = { .5 }, compat = false)
-        q.shapes = deepCopy(pl.shapes); q.nextId = pl.nextId; q.elems = pl.elems.toMutableList()
+        q.clase = pl.clase; q.shapes = deepCopy(pl.shapes); q.nextId = pl.nextId; q.elems = pl.elems.toMutableList()
         q.prefs = pl.prefs.copy(cotas = true); q.computeAtt()
         q.impresion = true; q.W = p.ancho / K; q.H = p.alto / K; q.view = p.vista.copy()
         return q

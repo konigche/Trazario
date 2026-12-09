@@ -12,7 +12,7 @@ import java.io.FileOutputStream
  * Toda escritura es atómica: archivo temporal, sincronizar y renombrar.
  */
 class Libretas(val raiz: File, val ahora: () -> Long = { System.currentTimeMillis() }) {
-    data class InfoHoja(val id: String, val nombre: String, val modificada: Long)
+    data class InfoHoja(val id: String, val nombre: String, val modificada: Long, val clase: String = "planta")
     data class InfoLibreta(val id: String, val nombre: String, val creada: Long, val modificada: Long, val hojas: List<InfoHoja>)
     data class EnPapelera(val carpeta: String, val tipo: String, val nombre: String, val libreta: String, val hoja: String?, val borrada: Long)
 
@@ -63,8 +63,10 @@ class Libretas(val raiz: File, val ahora: () -> Long = { System.currentTimeMilli
         val m = meta(lid)
         val hojas = ordenHojas(lid, m).map { hid ->
             val f = archivoHoja(lid, hid)
-            val nombre = leer(f)?.let { Regex("\"nombre\":\"((?:[^\"\\\\]|\\\\.)*)\"").find(it)?.groupValues?.get(1)?.let { n -> JsonMin.parse("\"$n\"") as String } } ?: "Hoja"
-            InfoHoja(hid, nombre, f.lastModified())
+            val txt = leer(f)
+            val nombre = txt?.let { Regex("\"nombre\":\"((?:[^\"\\\\]|\\\\.)*)\"").find(it)?.groupValues?.get(1)?.let { n -> JsonMin.parse("\"$n\"") as String } } ?: "Hoja"
+            val clase = txt?.let { Regex("\"clase\":\"(\\w+)\"").find(it)?.groupValues?.get(1) }?.takeIf { it in Formato.CLASES } ?: "planta"
+            InfoHoja(hid, nombre, f.lastModified(), clase)
         }
         val creada = (m?.get("creada") as? Number)?.toLong() ?: dir(lid).lastModified()
         val mod = maxOf((m?.get("modificada") as? Number)?.toLong() ?: creada, hojas.maxOfOrNull { it.modificada } ?: 0L)
@@ -107,12 +109,12 @@ class Libretas(val raiz: File, val ahora: () -> Long = { System.currentTimeMilli
     }
 
     // ---------- hojas ----------
-    fun crearHoja(lid: String, nombre: String): InfoHoja {
-        val h = Formato.Hoja(nuevoId(), nombre); guardarHoja(lid, h)
+    fun crearHoja(lid: String, nombre: String, clase: String = "planta"): InfoHoja {
+        val h = Formato.Hoja(nuevoId(), nombre, clase = clase.takeIf { it in Formato.CLASES } ?: "planta"); guardarHoja(lid, h)
         val m = meta(lid) ?: linkedMapOf<String, Any?>("v" to 1, "nombre" to "Libreta", "creada" to ahora())
         val orden = ordenHojas(lid, m); if (h.id !in orden) orden.add(h.id)
         m["hojas"] = orden; m["modificada"] = ahora(); guardarMeta(lid, m)
-        return InfoHoja(h.id, nombre, ahora())
+        return InfoHoja(h.id, nombre, ahora(), h.clase)
     }
 
     fun renombrarHoja(lid: String, hid: String, nombre: String) { val h = cargarHoja(lid, hid); h.nombre = nombre.trim().ifEmpty { "Hoja" }; guardarHoja(lid, h) }

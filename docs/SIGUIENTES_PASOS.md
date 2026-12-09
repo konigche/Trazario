@@ -184,6 +184,15 @@ Rafael pide "nivel Apple o superior" y "que todo se vea hermoso". En tinta elect
 7. Cada pantalla nueva respeta el celular (`celular` = ancho < 600 dp) y la tableta angosta (≤ 820 dp).
 8. Lo que se dibuja en el plano (puertas, muebles, símbolos) debe tener el mismo **trazo a mano** (`perfect-freehand`, semilla por forma) que los muros: exacto por dentro, a mano por fuera.
 
+### 3.4 Organización de la interfaz (desde 2.5)
+
+- **Arriba a la izquierda**: libretas, deshacer, rehacer. **Arriba a la derecha**: solo ☰ (menú de la hoja: exportar DXF/DWG/PDF, cotas, calco, encuadrar, tipo de hoja, vaciar, y Ajustes de la app al final).
+- **Herramientas** (arriba al centro en tableta, abajo al pulgar en celular): lápiz, mano, goma | **Biblioteca** | grosor | Int/Eje/Ext (se esconden con «Línea»).
+- **Biblioteca** (`Biblioteca.kt`): un solo lugar para todo lo que se coloca. En planta: Muebles (por cuarto), Vegetación, Símbolos, Anotar (nota, eje, nivel, foto). En alzado/corte: Fachada, Entorno (terreno, nivel, persona, árbol) y Anotar. Se elige la pieza y luego se toca el plano; nunca se toca un polígono para «abrir» muebles.
+- **Barra de lo elegido** (`BarraSeleccion`): abajo, con icono y nombre en cada acción. Si no cabe, se van a «Más» las de menor prioridad; nunca se encima con el zoom ni con la escala gráfica.
+- **Hojas** con tipo: planta, alzado o corte (`Hoja.clase`). En alzado y corte no se calculan locales ni áreas.
+- Capturas de referencia con Paparazzi (`tools/capturas/`): revisar celular y tableta antes de entregar.
+
 ---
 
 ## 4. Cómo manejar la Viwoods (tinta, rendimiento y batería)

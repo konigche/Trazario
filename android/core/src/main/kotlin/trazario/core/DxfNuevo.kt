@@ -196,7 +196,7 @@ fun buildDXFNuevo(pl: Plano): String {
     }
 
     // cuadros (áreas y notas) a la derecha de todo lo dibujado
-    val todos = shapes.flatMap { it.pts } + pl.elems.flatMap { if (it.tipo == "eje") listOf(it.p, it.p2) else listOf(it.p) }
+    val todos = shapes.flatMap { it.pts } + pl.elems.flatMap { if (it.tipo in Elemento.LINEALES) listOf(it.p, it.p2) else listOf(it.p) }
     val tx = (todos.maxOfOrNull { it.x } ?: 0.0) + 2.0; var ty = todos.minOfOrNull { it.y } ?: 0.0
 
     // locales: nombre, área y altura dentro del cuarto, y el cuadro de áreas a la derecha del plano
@@ -227,7 +227,7 @@ fun buildDXFNuevo(pl: Plano): String {
     for (e in pl.elems) when (e.tipo) {
         "nota" -> { val n = notas.indexOf(e) + 1; circulo(e.p, .14, "NOTAS"); txt(e.x, e.y + .05, .13, "$n", "NOTAS") }
         "simbolo", "mueble" -> {
-            val capa = if (e.tipo == "simbolo") "SIMBOLOS" else if (Muebles.esCloset(e.clave)) "CLOSET" else "MOBILIARIO"
+            val capa = if (e.tipo == "simbolo") "SIMBOLOS" else Muebles.capa(e.clave)
             val trazos = if (e.tipo == "simbolo") Simbolos.de(e.clave)?.trazos ?: continue else Muebles.trazos(e)
             for (t in trazos) when (t) {
                 is Simbolos.L -> polyTo(E, Poli(t.p.map { Simbolos.mundo(it, e.p, e.rot) }.toMutableList(), MutableList(t.p.size) { 0.0 }, t.cerrada), capa, 256)
@@ -237,6 +237,22 @@ fun buildDXFNuevo(pl: Plano): String {
         "eje" -> { val L = D(e.p, e.p2); val u = Pt((e.x2 - e.x) / L, (e.y2 - e.y) / L); val r = .3
             lineTo(E, e.p, e.p2, "EJES", 1); val g = Pt(e.x - u.x * r, e.y - u.y * r)
             circulo(g, r, "EJES", 1); txt(g.x, g.y + .125, .25, e.texto, "EJES") }
+        "terreno" -> { val x0 = Js.min(e.x, e.x2); val x1 = Js.max(e.x, e.x2)
+            lineTo(E, Pt(x0, e.y), Pt(x1, e.y), "TERRENO", 256)
+            var x = x0 + .12; while (x < x1 - .02) { lineTo(E, Pt(x, e.y), Pt(x - .1, e.y + .1), "TERRENO", 256); x += .15 }
+            txt(x0, e.y - .08, .12, "N.T. %%p0.00", "TERRENO", 0) }
+        "nivelz" -> { val v = NivelesZ.valor(pl.elems, e)
+            lineTo(E, Pt(e.x - .15, e.y), Pt(e.x + 1.0, e.y), "NIVELES", 256)
+            polyTo(E, Poli(mutableListOf(Pt(e.x - .1, e.y - .17), Pt(e.x + .1, e.y - .17), e.p), mutableListOf(0.0, 0.0, 0.0), true), "NIVELES", 256)
+            lineTo(E, Pt(e.x, e.y - .17), e.p, "NIVELES", 256)
+            txt(e.x + .15, e.y - .06, .12, NivelesZ.texto(v).replace('−', '-').replace("±", "%%p"), "NIVELES", 0) }
+        "corte" -> { val L = D(e.p, e.p2); val u = Pt((e.x2 - e.x) / L, (e.y2 - e.y) / L); val sg = if (e.rot == 0.0) 1.0 else -1.0; val n = Pt(-u.y * sg, u.x * sg)
+            lineTo(E, e.p, e.p2, "CORTES", 256)
+            for ((k, t, du) in listOf(Triple(e.p, e.texto, -1.0), Triple(e.p2, e.texto + "'", 1.0))) {
+                val f0 = Pt(k.x + n.x * .5, k.y + n.y * .5); lineTo(E, k, f0, "CORTES", 256)
+                polyTo(E, Poli(mutableListOf(Pt(f0.x + n.x * .1, f0.y + n.y * .1), Pt(f0.x - n.x * .12 + u.x * .09, f0.y - n.y * .12 + u.y * .09), Pt(f0.x - n.x * .12 - u.x * .09, f0.y - n.y * .12 - u.y * .09)),
+                    mutableListOf(0.0, 0.0, 0.0), true), "CORTES", 256)
+                val gq = Pt(k.x + u.x * du * .45, k.y + u.y * du * .45); circulo(gq, .25, "CORTES"); txt(gq.x, gq.y + .1, .2, t, "CORTES") } }
         "nivel" -> { val r = .1; circulo(e.p, r, "NIVELES")
             lineTo(E, Pt(e.x - r, e.y), Pt(e.x + r + 1.2, e.y), "NIVELES", 256); lineTo(E, Pt(e.x, e.y - r), Pt(e.x, e.y + r), "NIVELES", 256)
             txt(e.x + r + .05, e.y - .05, .12, Elemento.textoNivel(e.valor).replace('−', '-'), "NIVELES", 0) }
@@ -254,7 +270,8 @@ fun buildDXFNuevo(pl: Plano): String {
     val H = ArrayList<String>()
     g(H, 0, "SECTION", 2, "HEADER", 9, "\$ACADVER", 1, "AC1009", 9, "\$DIMSCALE", 40, 1, 9, "\$DIMTXT", 40, .1, 9, "\$DIMTSZ", 40, .04, 9, "\$DIMRND", 40, .01, 9, "\$DIMZIN", 70, 8, 9, "\$DIMTAD", 70, 1, 0, "ENDSEC")
     val T = ArrayList<String>(); val layers = listOf("0" to 7, "MUROS" to 7, "EJES" to 8, "LINEAS" to 7, "COTAS" to 3, "PUERTAS" to 30, "VENTANAS" to 4, "LOCALES" to 2,
-        "NOTAS" to 6, "SIMBOLOS" to 7, "NIVELES" to 5, "MOBILIARIO" to 8, "CLOSET" to 32)
+        "NOTAS" to 6, "SIMBOLOS" to 7, "NIVELES" to 5, "MOBILIARIO" to 8, "CLOSET" to 32,
+        "VEGETACION" to 3, "ALZADO" to 7, "TERRENO" to 8, "CORTES" to 1)
     g(T, 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 70, 1, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, 0, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "LAYER", 70, layers.size); for ((n, c) in layers) g(T, 0, "LAYER", 2, n, 70, 0, 62, c, 6, "CONTINUOUS"); g(T, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "STYLE", 70, 1, 0, "STYLE", 2, "STANDARD", 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, .1, 3, "txt", 4, "", 0, "ENDTAB")

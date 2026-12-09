@@ -67,7 +67,7 @@ class DwgTest {
         assertEquals(cuenta("TEXT"), (c.ents + c.bloques.flatMap { it.ents }).count { it is EscritorDwg.Texto })
         assertEquals(cuenta("DIMENSION"), c.ents.count { it is EscritorDwg.Cota })
         assertEquals(cuenta("BLOCK"), c.bloques.size)
-        assertEquals(listOf("0", "MUROS", "EJES", "LINEAS", "COTAS", "PUERTAS", "VENTANAS", "LOCALES", "NOTAS", "SIMBOLOS", "NIVELES", "MOBILIARIO", "CLOSET"), c.capas.map { it.first })
+        assertEquals(listOf("0", "MUROS", "EJES", "LINEAS", "COTAS", "PUERTAS", "VENTANAS", "LOCALES", "NOTAS", "SIMBOLOS", "NIVELES", "MOBILIARIO", "CLOSET", "VEGETACION", "ALZADO", "TERRENO", "CORTES"), c.capas.map { it.first })
     }
 
     @Test fun bits() {

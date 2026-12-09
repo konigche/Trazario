@@ -85,7 +85,7 @@ class PantallaLibretas(ctx: Context, private val L: Libretas, private val accion
         val mas = BotonIcono(context, "mas", "Opciones de la libreta").apply { alTocar = { menuLibreta(l) } }
         contenido.addView(encabezado(l.nombre, atras, listOf(mas), alTocarTitulo = { pedirNombre("Nombre de la libreta", l.nombre) { n -> L.renombrarLibreta(lid, n); abrirLibreta(lid) } }))
         val g = Rejilla(context, 228, 230)
-        g.addView(TarjetaNueva(context, "Nueva hoja", alto = 171).apply { alTocar = { pedirNombre("Nueva hoja", sugerirHoja(l)) { n -> val hh = L.crearHoja(lid, n); acciones.abrirHoja(L.info(lid)!!, hh.id) } } })
+        g.addView(TarjetaNueva(context, "Nueva hoja", alto = 171).apply { alTocar = { nuevaHoja(l) } })
         for (hj in l.hojas) g.addView(TarjetaHoja(context, l, hj).apply {
             alTocar = { acciones.abrirHoja(l, hj.id) }
             alMantener = { menuHoja(l, hj) }
@@ -94,9 +94,23 @@ class PantallaLibretas(ctx: Context, private val L: Libretas, private val accion
         contenido.addView(nota("Mantén presionada una hoja para renombrarla, duplicarla, exportarla o borrarla."))
     }
 
-    private fun sugerirHoja(l: Libretas.InfoLibreta): String {
+    /** 2.5: una hoja nueva es de planta, alzado o corte (se puede cambiar luego en el menú ☰ de la hoja). */
+    private fun nuevaHoja(l: Libretas.InfoLibreta) {
+        fun crear(clase: String) { cerrarCapa(); pedirNombre("Nueva hoja", sugerirHoja(l, clase)) { n -> val hh = L.crearHoja(l.id, n, clase); acciones.abrirHoja(L.info(l.id)!!, hh.id) } }
+        mostrarCapa(Menu(context, "¿Qué vas a dibujar?", listOf(
+            Triple("Planta · muros, cuartos y áreas", "planta", { crear("planta") }),
+            Triple("Alzado · fachadas", "fachada", { crear("alzado") }),
+            Triple("Corte · muros y losas cortados", "cortehoja", { crear("corte") }))))
+    }
+
+    private fun sugerirHoja(l: Libretas.InfoLibreta, clase: String = "planta"): String {
         val usados = l.hojas.map { it.nombre }.toSet()
-        return listOf("Planta baja", "Planta alta", "Azotea", "Sótano").firstOrNull { it !in usados } ?: "Hoja ${l.hojas.size + 1}"
+        val opciones = when (clase) {
+            "alzado" -> listOf("Fachada principal", "Fachada posterior", "Fachada lateral derecha", "Fachada lateral izquierda")
+            "corte" -> "ABCDEFGH".map { "Corte $it-$it′" }
+            else -> listOf("Planta baja", "Planta alta", "Azotea", "Sótano")
+        }
+        return opciones.firstOrNull { it !in usados } ?: "Hoja ${l.hojas.size + 1}"
     }
 
     fun mostrarPapelera() {
@@ -247,6 +261,7 @@ class PantallaLibretas(ctx: Context, private val L: Libretas, private val accion
         private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val pieN = Estilo.texto(15f, Estilo.INK, Estilo.sistemaSemi)
         private val pie = Estilo.texto(13f, Estilo.G1)
+        private val marca = Estilo.texto(11f, Estilo.BLANCO, Estilo.sistemaSemi).apply { letterSpacing = .06f }
         private var mini: Bitmap? = null
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
@@ -263,6 +278,13 @@ class PantallaLibretas(ctx: Context, private val L: Libretas, private val accion
             mini?.let { b -> c.save(); c.clipPath(rutaRedonda(r, dp(12f))); c.drawBitmap(b, null, r, p); c.restore() }
             if (apretado) { p.color = 0x14000000; c.drawRoundRect(r, dp(12f), dp(12f), p) }
             p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = Estilo.G2; c.drawRoundRect(r, dp(12f), dp(12f), p)
+            if (hj.clase != "planta") {
+                // etiqueta de la clase de hoja en la esquina: ALZADO o CORTE
+                val t = hj.clase.uppercase(); val tw = marca.measureText(t)
+                val e = RectF(dp(10f), dp(10f), dp(10f) + tw + dp(16f), dp(32f))
+                p.style = Paint.Style.FILL; p.color = Estilo.INK; c.drawRoundRect(e, dp(6f), dp(6f), p)
+                c.drawText(t, e.left + dp(8f), e.bottom - dp(7f), marca)
+            }
             c.drawText(TextUtils.ellipsize(hj.nombre, TextPaint(pieN), width.toFloat(), TextUtils.TruncateAt.END).toString(), dp(2f), dp(171f + 24f), pieN)
             c.drawText(fecha.format(Date(hj.modificada)), dp(2f), dp(171f + 42f), pie)
         }
@@ -283,7 +305,7 @@ object Miniaturas {
     fun pintar(L: Libretas, lid: String, hid: String, w: Int, h: Int): Bitmap {
         val hoja = L.cargarHoja(lid, hid)
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        val pl = Plano(compat = false); pl.shapes = hoja.shapes; pl.nextId = hoja.nextId; pl.elems = hoja.elems; pl.computeAtt()
+        val pl = Plano(compat = false); pl.clase = hoja.clase; pl.shapes = hoja.shapes; pl.nextId = hoja.nextId; pl.elems = hoja.elems; pl.computeAtt()
         pl.W = w.toDouble(); pl.H = h.toDouble()
         if (hoja.shapes.isEmpty()) {
             c.drawColor(Color.WHITE); val p = Paint(); p.color = 0xFFCFCFCF.toInt()

@@ -132,6 +132,23 @@ object Iconos {
         "simbolos" to listOf(El.Rect(4f, 4f, 7f, 7f, 1f), El.Circ(16.5f, 7.5f, 3.5f), El.P("M4 20l3.5-6 3.5 6z"), El.Rect(13f, 13f, 7f, 7f, 1f)),
         "mueble" to p("M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11", "M3.5 12.5a1.5 1.5 0 0 1 3 0V14h11v-1.5a1.5 1.5 0 0 1 3 0V18h-17z", "M5.5 18v1.5M18.5 18v1.5"),
         "nube" to p("M7 18.5h10.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.5 9.1 4.75 4.75 0 0 0 7 18.5z", "M12 16.5v-5.5", "M9.6 13.3 12 11l2.4 2.3"),
+        // 2.5: menú, biblioteca, vegetación, alzados y cortes
+        "menu" to p("M4 7h16M4 12h16M4 17h16"),
+        "biblioteca" to listOf(El.Rect(4f, 4f, 7f, 7f, 1.6f), El.Rect(13f, 4f, 7f, 7f, 1.6f), El.Rect(4f, 13f, 7f, 7f, 1.6f), El.Circ(16.5f, 16.5f, 3.6f)),
+        "arbol" to p("M12 21v-7.5", "M9.6 16.2 12 14l2.2 1.8", "M7.8 13.5a4 4 0 0 1-.6-7.2 4.6 4.6 0 0 1 9.6 0 4 4 0 0 1-.6 7.2z"),
+        "instalaciones" to p("M13.2 3 6.5 13h5l-.8 8L17.5 11h-5z"),
+        "corte" to p("M3 15h3.5M9.5 15h5M17.5 15H21", "M4 15V8.5", "M2 10.5 4 8.5l2 2", "M20 15V8.5", "M18 10.5l2-2 2 2"),
+        "terreno" to p("M3 9.5h18", "M6.5 9.5 3.5 14M10.5 9.5l-3 4.5M14.5 9.5l-3 4.5M18.5 9.5l-3 4.5"),
+        "nivelz" to p("M3 17h18", "M7 9.5h8L11 17z", "M7 9.5h4V17"),
+        "persona" to listOf(El.Circ(12f, 5f, 2.2f), El.P("M8.8 21v-6.6L7.6 13V9.8A1.8 1.8 0 0 1 9.4 8h5.2a1.8 1.8 0 0 1 1.8 1.8V13l-1.2 1.4V21"), El.P("M12 15v6")),
+        "fachada" to p("M3.5 20h17", "M5.5 20V10.2L12 5l6.5 5.2V20", "M10 20v-5h4v5", "M8 11.5h2M14 11.5h2"),
+        "planta" to p("M4 4h16v16H4z", "M4 12.5h6.5v3", "M14.5 4v6M14.5 14v6M14.5 12.5H20"),
+        "cortehoja" to p("M3.5 20h17", "M5.5 20V10.2L12 5l6.5 5.2V20", "M5.5 13.5h13", "M8 13.5 5.5 16M11 13.5 8 17M14 13.5l-3 3.5M17 13.5l-3 3.5"),
+        "duplicar" to listOf(El.Rect(8.5f, 8.5f, 11.5f, 11.5f, 2f), El.P("M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5")),
+        "voltear" to p("M5 8.5h14", "M15.5 5 19 8.5 15.5 12", "M19 15.5H5", "M8.5 12 5 15.5 8.5 19"),
+        "chevronDer" to p("M9.5 5.5 16 12l-6.5 6.5"),
+        "ajustes" to listOf(El.Circ(12f, 12f, 3f), El.P("M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"), El.Circ(12f, 12f, 6.3f)),
+        "foto2" to listOf(El.Rect(3.5f, 5.5f, 17f, 13f, 2f), El.Circ(9f, 10.5f, 1.6f), El.P("M20.5 15.5l-4.5-4.5-8 8")),
         "calco" to listOf(El.Rect(3.5f, 3.5f, 12f, 12f, 1.5f), El.P("M8.5 18.5v1.5a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5V9a.5.5 0 0 0-.5-.5h-1.5")),
     )
 

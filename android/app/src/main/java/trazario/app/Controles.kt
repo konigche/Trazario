@@ -124,8 +124,12 @@ class Etiqueta(ctx: Context) : View(ctx) {
     var texto = ""; set(v) { if (field != v) { field = v; contentDescription = v; requestLayout(); invalidate() } }
     /** Ancho máximo en px (0 = sin límite): lo que no cabe termina en «…» (2.4, para que la barra no crezca). */
     var maxAncho = 0; set(v) { if (field != v) { field = v; requestLayout(); invalidate() } }
+    /** Límite que pone el padre al medir (sin pedir otra maquetación); gana sobre [maxAncho]. */
+    var limite = 0
     private val p = Estilo.texto(14f, Estilo.INK, Estilo.sistemaSemi)
-    private fun visible(): String = if (maxAncho <= 0) texto else android.text.TextUtils.ellipsize(texto, android.text.TextPaint(p), maxAncho.toFloat(), android.text.TextUtils.TruncateAt.END).toString()
+    fun anchoNatural() = p.measureText(texto).toInt() + 1
+    private fun visible(): String { val m = if (limite > 0) limite else maxAncho
+        return if (m <= 0) texto else android.text.TextUtils.ellipsize(texto, android.text.TextPaint(p), m.toFloat(), android.text.TextUtils.TruncateAt.END).toString() }
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(p.measureText(visible()).toInt() + 1, dp(44))
     override fun onDraw(c: Canvas) { val fm = p.fontMetrics; c.drawText(visible(), 0f, height / 2f - (fm.ascent + fm.descent) / 2, p) }
 }
@@ -186,6 +190,9 @@ class Segmentado(ctx: Context, var opciones: List<Pair<String, String>>, val chi
                 if (Estilo.tintaElectronica) { p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = Estilo.G2; c.drawRoundRect(b, dp(8f), dp(8f), p); p.style = Paint.Style.FILL }
             }
             txt.color = if (!habilitado) Estilo.DESHABILITADO else if (on) Estilo.INK else Estilo.G1
+            // 2.5: si el texto no cabe (celular), se achica un poco en vez de salirse
+            val base = dp(if (chico) 12.5f else 13f); txt.textSize = base
+            val tw = txt.measureText(o.second); if (tw > bw - dp(8f)) txt.textSize = Math.max(base * .78f, base * (bw - dp(8f)) / tw)
             val fm = txt.fontMetrics; c.drawText(o.second, b.centerX(), b.centerY() - (fm.ascent + fm.descent) / 2, txt)
         }
     }

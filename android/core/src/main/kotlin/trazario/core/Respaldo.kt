@@ -93,7 +93,7 @@ class Respaldo(private val L: Libretas) {
             for (fmt in formatos) {
                 // la exportación depende de la hoja, del nombre de la libreta (va en el cuadro del PDF) y de la versión de la app
                 r.add(Archivo(emptyList(), "${nombres[k]}.$fmt", mime(fmt), "$fh|${i.nombre}|$version") {
-                    val pl = Plano(compat = false).also { it.shapes = h.shapes; it.nextId = h.nextId; it.elems = h.elems; it.computeAtt() }
+                    val pl = Plano(compat = false).also { it.clase = h.clase; it.shapes = h.shapes; it.nextId = h.nextId; it.elems = h.elems; it.computeAtt() }
                     exportar.exportar(pl, i.nombre, hj.nombre, fmt) ?: throw java.io.IOException("No se pudo exportar ${hj.nombre} a $fmt")
                 })
             }

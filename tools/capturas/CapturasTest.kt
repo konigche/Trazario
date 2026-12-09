@@ -1,0 +1,86 @@
+package trazario.app
+
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import com.android.resources.Density
+import org.junit.Rule
+import org.junit.Test
+import trazario.core.Formato
+import trazario.core.Libretas
+import trazario.core.Plano
+import trazario.core.Prefs
+import trazario.core.Pt
+import trazario.core.Reconocido
+
+abstract class Base(dc: DeviceConfig) {
+    @get:Rule val paparazzi = Paparazzi(deviceConfig = dc, maxPercentDifference = 100.0)
+
+    class Stub : PantallaPlano.Acciones {
+        override fun volver() {}
+        override fun exportar(pl: Plano, nombre: String, formato: String, compartir: Boolean) {}
+        override fun compartirRegistro() {}
+        override fun prefsCambiadas(p: Prefs) {}
+        override fun hayCamara() = false
+        override fun pedirFoto(carpeta: java.io.File, camara: Boolean, listo: (String?) -> Unit) {}
+        override fun entregar(datos: ByteArray, archivo: String, formato: String, compartir: Boolean) {}
+        override fun alternarLaser() {}
+        override fun laserConectado() = false
+        override fun estadoLaser() = "Sin conectar"
+        override fun elegirCarpetaRespaldo() {}
+        override fun respaldar(lid: String, manual: Boolean) {}
+    }
+
+    fun pantalla(clase: String = "planta", armar: (Plano) -> Unit = { it.sample() }): PantallaPlano {
+        Estilo.iniciar(paparazzi.context)
+        val raiz = java.nio.file.Files.createTempDirectory("trz").toFile()
+        val L = Libretas(raiz); val l = L.crearLibreta("Casa Pérez")
+        val h = L.cargarHoja(l.id, l.hojas[0].id); h.clase = clase; h.nombre = if (clase == "planta") "Planta baja" else "Fachada principal"
+        val p = Plano(); p.clase = clase; armar(p); h.shapes = p.shapes; h.nextId = p.nextId; h.elems = p.elems; L.guardarHoja(l.id, h)
+        val hoja = L.cargarHoja(l.id, h.id)
+        return PantallaPlano(paparazzi.context, L, L.info(l.id)!!, hoja, Prefs(), Stub())
+    }
+    fun campo(v: Any, n: String): Any { val f = PantallaPlano::class.java.getDeclaredField(n); f.isAccessible = true; return f.get(v) }
+    fun tocar(v: PantallaPlano, n: String) { (campo(v, n) as Control).performClick() }
+    /** Lo pinta una vez para que el plano se arranque (onSizeChanged) y luego aplica [luego]. */
+    fun foto(nombre: String, v: PantallaPlano, luego: (PantallaPlano) -> Unit = {}) {
+        paparazzi.snapshot(v, "previa-$nombre")
+        luego(v); v.actualizar(); v.requestLayout()
+        paparazzi.snapshot(v, nombre)
+    }
+    fun elegirMuro(v: PantallaPlano) { v.pl.selId = v.pl.shapes[0].id; v.pl.ui() }
+    fun alzado(p: Plano) {
+        p.arrancar(800.0, 1000.0, emptyList<trazario.core.Forma>() to 1)
+        p.soltar(Reconocido(mutableListOf(Pt(0.0, 0.0), Pt(8.0, 0.0), Pt(8.0, -2.7), Pt(0.0, -2.7)), MutableList(4) { 0.0 }, true))
+        p.soltar(Reconocido(mutableListOf(Pt(0.0, -2.7), Pt(8.0, -2.7), Pt(8.0, -5.4), Pt(0.0, -5.4)), MutableList(4) { 0.0 }, true))
+        p.computeAtt()
+        p.elems = mutableListOf(
+            trazario.core.Elemento(1, "terreno", -2.0, 0.0, 10.0, 0.0),
+            trazario.core.Elemento(2, "mueble", 2.0, -1.05, clave = "puerta_z", ancho = .9, fondo = 2.1),
+            trazario.core.Elemento(3, "mueble", 5.5, -1.5, clave = "ventana_z", ancho = 1.2, fondo = 1.2),
+            trazario.core.Elemento(4, "mueble", 4.0, -4.2, clave = "ventana_corr_z", ancho = 1.8, fondo = 1.2),
+            trazario.core.Elemento(5, "mueble", 3.5, -.85, clave = "persona_z", ancho = .5, fondo = 1.7),
+            trazario.core.Elemento(6, "mueble", 9.5, -2.5, clave = "arbol_z", ancho = 4.0, fondo = 5.0),
+            trazario.core.Elemento(7, "nivelz", 8.6, -2.7), trazario.core.Elemento(8, "nivelz", 8.6, -5.4), trazario.core.Elemento(9, "nivelz", 8.6, 0.0))
+    }
+}
+
+class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi = 300, ydpi = 300, orientation = com.android.resources.ScreenOrientation.PORTRAIT, density = Density.XHIGH, softButtons = false)) {
+    @Test fun t1_inicio() = foto("t1-inicio", pantalla())
+    @Test fun t2_muro() = foto("t2-muro", pantalla()) { elegirMuro(it) }
+    @Test fun t3_menu() = foto("t3-menu", pantalla()) { tocar(it, "bMenu") }
+    @Test fun t4_biblioteca() = foto("t4-biblioteca", pantalla()) { PanelBiblioteca.pestanaPlanta = "muebles"; tocar(it, "bBiblioteca") }
+    @Test fun t5_vegetacion() = foto("t5-vegetacion", pantalla()) { PanelBiblioteca.pestanaPlanta = "vegetacion"; tocar(it, "bBiblioteca") }
+    @Test fun t6_alzado() = foto("t6-alzado", pantalla("alzado") { alzado(it) }) { it.pl.fit(); PanelBiblioteca.pestanaAlzado = "fachada"; tocar(it, "bBiblioteca") }
+    @Test fun t7_ajustes() = foto("t7-ajustes", pantalla()) { tocar(it, "bMenu"); val m = campo(it, "popover"); it.pl.popVisible = true }
+    @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
+}
+
+class Celular : Base(DeviceConfig.PIXEL_5) {
+    @Test fun c1_inicio() = foto("c1-inicio", pantalla())
+    @Test fun c2_muro() = foto("c2-muro", pantalla()) { elegirMuro(it) }
+    @Test fun c3_menu() = foto("c3-menu", pantalla()) { tocar(it, "bMenu") }
+    @Test fun c4_biblioteca() = foto("c4-biblioteca", pantalla()) { PanelBiblioteca.pestanaPlanta = "muebles"; tocar(it, "bBiblioteca") }
+    @Test fun c5_vegetacion() = foto("c5-vegetacion", pantalla()) { PanelBiblioteca.pestanaPlanta = "vegetacion"; tocar(it, "bBiblioteca") }
+    @Test fun c6_alzado() = foto("c6-alzado", pantalla("alzado") { alzado(it) }) { it.pl.fit() }
+    @Test fun c7_mueble() = foto("c7-mueble", pantalla()) { val q = it.pl.toS(Pt(0.0, 0.0)); it.pl.prepararColocar("mueble:cama_queen") }
+}
