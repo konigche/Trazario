@@ -731,16 +731,31 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     /** Nombre, área y altura del local, en el punto más despejado del cuarto. */
     private fun pintarLocal(c: Lienzo, L: Local) {
         val ar = L.area
-        if (ar * view.z * view.z <= 6000) return
+        if (compat && ar * view.z * view.z <= 6000) return
         val g = toS(L.punto); val font = "\"Architects Daughter\",cursive"
-        val filas = ArrayList<Pair<String, String>>()
-        if (L.nombre.isNotEmpty()) filas.add(L.nombre to "700 17px $font")
-        filas.add("${Js.toFixed(ar, 2)} m²" to "15px $font")
-        L.closets.takeIf { it > 0 }?.let { filas.add("closet ${Js.toFixed(it, 2)} m²" to "13px $font") }
-        if (L.altura > 0) filas.add("h ${Js.toFixed(L.altura, 2)} m" to "14px $font")
-        c.textAlign("center"); c.textBaseline("middle")
-        val y0 = g.y - (filas.size - 1) * 10.0
-        for ((k, f) in filas.withIndex()) { c.font(f.second); c.fillStyle(if (k == 0 && L.nombre.isNotEmpty()) "#111" else "#444"); c.fillText(f.first, g.x, y0 + k * 20) }
+        // 2.4: el área sale siempre que quepa dentro del cuarto (antes se escondía en cuartos de menos de ~77×77 px,
+        // y al partir los cuartos en 2.3 los chicos perdían su área al alejar el plano); si no cabe, en letra chica
+        for (escala in if (compat) listOf(1.0) else listOf(1.0, .75)) {
+            fun px(n: Int) = Js.round(n * escala).toInt()
+            val filas = ArrayList<Pair<String, String>>()
+            if (L.nombre.isNotEmpty()) filas.add(L.nombre to "700 ${px(17)}px $font")
+            filas.add("${Js.toFixed(ar, 2)} m²" to "${px(15)}px $font")
+            L.closets.takeIf { it > 0 }?.let { filas.add("closet ${Js.toFixed(it, 2)} m²" to "${px(13)}px $font") }
+            if (L.altura > 0) filas.add("h ${Js.toFixed(L.altura, 2)} m" to "${px(14)}px $font")
+            val paso = 20.0 * escala
+            if (!compat) {
+                var w = 0.0; for (f in filas) { c.font(f.second); w = Js.max(w, c.measureText(f.first)) }
+                val h = filas.size * paso; val P = (L.cuarto?.let { q -> q.libre.ifEmpty { q.linea } } ?: L.forma?.let { dense(it, .1) } ?: emptyList()).map { toS(it) }
+                val x0 = g.x - w / 2 - 2; val x1 = g.x + w / 2 + 2; val y0 = g.y - h / 2; val y1 = g.y + h / 2
+                val cabe = P.size >= 3 && listOf(Pt(x0, y0), Pt(x1, y0), Pt(x1, y1), Pt(x0, y1), Pt(g.x, y0), Pt(g.x, y1), Pt(x0, g.y), Pt(x1, g.y)).all { inPoly(it, P) }
+                if (!cabe && escala == 1.0) continue
+                if (!cabe && (x1 - x0) * (y1 - y0) > abs(areaOf(P)) * .9) return
+            }
+            c.textAlign("center"); c.textBaseline("middle")
+            val ya = g.y - (filas.size - 1) * paso / 2
+            for ((k, f) in filas.withIndex()) { c.font(f.second); c.fillStyle(if (k == 0 && L.nombre.isNotEmpty()) "#111" else "#444"); c.fillText(f.first, g.x, ya + k * paso) }
+            return
+        }
     }
 
     // ---------- cuartos y locales (Rafael, 2026-12-09) ----------
@@ -1037,6 +1052,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             R.add(doubleArrayOf(A.x - 20, A.y - sep - 34, B.x + 20, A.y - sep + 14))
             R.add(doubleArrayOf(A.x - sep - 34, A.y - 20, A.x - sep + 14, B.y + 20)) }
         var hubo = false
+        // el primer trazo quita el texto de «Dibuja un muro…» del centro: se repinta todo
+        if (antes.isEmpty() && shapes.isNotEmpty()) R.add(doubleArrayOf(0.0, 0.0, W, H))
         for (f in shapes) {
             val a = previos[f.id]
             if (a == null) { todo(f, true); totales(f); hubo = true; continue }
