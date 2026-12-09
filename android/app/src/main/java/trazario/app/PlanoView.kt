@@ -67,6 +67,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         pl.lienzo = lienzo
         pl.alPintar = { alPintar() }
         pl.alGesto = { gesto() }
+        pl.alPedirPintar = { if (!pintarPendiente) { pintarPendiente = true; postOnAnimation { pintarPendiente = false; pl.pintarPedido() } } }
         pl.alTinta = { a, q -> tintaA(a, q) }
         pl.alCancelarTinta = { dibujaDirecto = false; synchronized(candado) { nTinta = 0 }; invalidate() }
     }
@@ -81,6 +82,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         post { if (isAttachedToWindow) iniciarTinta() }
     }
 
+    private var pintarPendiente = false
     private val mGesto = Matrix()
     private val pFiltro = Paint(Paint.FILTER_BITMAP_FLAG)
 
@@ -216,10 +218,23 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
      * rectángulos que tuvieron tinta, juntando los vecinos mientras la unión no toque ningún menú.
      */
     private fun reconciliarPanel() {
-        val lista: List<Rect>
+        val lista: MutableList<Rect>
         synchronized(candado) { lista = ArrayList(enPanel); enPanel.clear() }
-        if (!viwoods || lista.isEmpty()) return
+        if (!viwoods || lista.isEmpty()) { pl.zonaCambio = null; return }
         val zonas = zonasCopia
+        // El truco para que el muro y sus cotas salgan al instante: además de los rects con tinta, se manda por la
+        // capa rápida la zona donde cambió el plano (el muro con su grosor, las uniones y las cotas), recortada
+        // alrededor de los menús. El refresco normal de Android llega después y deja los grises finos.
+        pl.zonaCambio?.let { z ->
+            val r = Rect((z[0] * k).toInt(), (z[1] * k).toInt(), (z[2] * k).toInt() + 1, (z[3] * k).toInt() + 1)
+            if (r.intersect(0, 0, width, height)) {
+                val reg = android.graphics.Region(r)
+                for (zz in zonas) reg.op(zz, android.graphics.Region.Op.DIFFERENCE)
+                val it = android.graphics.RegionIterator(reg); val q = Rect()
+                while (it.next(q)) lista.add(Rect(q))
+            }
+        }
+        pl.zonaCambio = null
         var act: Rect? = null
         fun mandar(r: Rect) { val q = Rect(r); q.offset(origenX, origenY); enote.pintar(q); Medidor.rects++ }
         for (r in lista) {
@@ -428,9 +443,10 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         nativoAvanzar(t)
         estadoNativo = null; finPendiente = false
         synchronized(candado) { vaciarLote() }
-        enote.finEscritura()
         soltadoEn = System.nanoTime(); Medidor.finTrazo()
         pl.up(ID_NATIVO); duenoLapiz = null; synchronized(candado) { dibujaDirecto = false }
+        // después de mandar el plano final por la capa rápida: onWritingEnd hace el refresco de calidad
+        enote.finEscritura()
         soltadoEn = 0L // por si no hubo repintado (p. ej. un toque del borrador sin cambios)
         gomaTemporal?.let { pl.tool = it; gomaTemporal = null }
     }
@@ -505,12 +521,10 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                if (a == MotionEvent.ACTION_UP) {
-                    synchronized(candado) { vaciarLote() }
-                    if (viwoods && duenoLapiz == "android") enote.finEscritura()
-                    Medidor.finTrazo(); soltadoEn = System.nanoTime()
-                }
+                val finAndroid = a == MotionEvent.ACTION_UP && viwoods && duenoLapiz == "android"
+                if (a == MotionEvent.ACTION_UP) { synchronized(candado) { vaciarLote() }; Medidor.finTrazo(); soltadoEn = System.nanoTime() }
                 pl.up(e.getPointerId(e.actionIndex)); soltadoEn = 0L
+                if (finAndroid) enote.finEscritura()
                 if (a == MotionEvent.ACTION_UP) terminarGestoAndroid()
             }
             MotionEvent.ACTION_CANCEL -> { for (i in 0 until e.pointerCount) pl.up(e.getPointerId(i)); terminarGestoAndroid() }

@@ -308,6 +308,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun inkPath(c: Lienzo, P0: List<Pt>, size: Double, seed: Double, over: Boolean) {
         var P = P0
         if (P.size < 2) return
+        if (rapido) { c.strokeStyle("#111"); c.lineWidth(size * .8); c.lineCap("round"); c.beginPath(); ringPath(c, P); c.stroke(); return }
         if (over && P.size == 2) {
             val L = D(P[0], P[1]); val o = Js.min(5.0, L * .08); val d = if (L == 0.0 || L.isNaN()) 1.0 else L
             val ux = (P[1].x - P[0].x) / d; val uy = (P[1].y - P[0].y) / d
@@ -637,7 +638,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             val P = (if (compat) segPts(a, b, bu, 3 / view.z) else ejeReal(s, true).let { ej -> val (ea, eb, ebu) = segAB(ej, e.i); segPts(ea, eb, ebu, 3 / view.z) }).map { toS(it) }
             c.strokeStyle("rgba(0,0,0,.16)"); c.lineWidth(12 + thAt(s, e.i) * view.z); c.lineCap("round"); c.beginPath(); ringPath(c, P); c.stroke()
         } }
-        for (s in shapes) drawDims(c, s)
+        for (s in shapes) if (!rapido || s.id == selId) drawDims(c, s)
         val sh = sel()
         if (sh != null && ed == null) {
             c.strokeStyle("#000"); c.lineWidth(1.0); c.setLineDash(listOf(5.0, 5.0)); c.beginPath(); ringPath(c, dense(sh, 3 / view.z).map { toS(it) })
@@ -667,7 +668,40 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Vista con la que se pintó el búfer por última vez (para mover el búfer en gestos). */
     var rv: Vista? = null
-    fun render() { pintar(lienzo); rv = view.copy(); alPintar() }
+    fun render() { rapido = false; pintar(lienzo); rv = view.copy(); alPintar() }
+
+    /**
+     * La interfaz pide el repintado a su ritmo (una vez por cuadro). Sin esto, cada punto del lápiz al arrastrar un
+     * vértice repintaba el plano completo y la cola se llenaba hasta que Android cerraba la app.
+     */
+    var alPedirPintar: (() -> Unit)? = null
+    /** Repintado ligero mientras se arrastra: trazos simples y solo las cotas del trazo elegido. */
+    var rapido = false; private set
+    private fun pintarArrastre() {
+        val pedir = alPedirPintar
+        if (pedir == null) { render(); return }
+        pedir()
+    }
+    /**
+     * Rectángulo de pantalla (dp: x0, y0, x1, y1) donde cambió el plano al soltar el último trazo: los trazos nuevos o
+     * cambiados, con margen para el grosor y las cotas. La interfaz lo manda al panel rápido de Viwoods para que el
+     * muro y sus cotas aparezcan al instante, sin esperar el refresco normal de la pantalla.
+     */
+    var zonaCambio: DoubleArray? = null
+    private fun zonaCambiada(antes: List<Forma>): DoubleArray? {
+        val previos = antes.associateBy { it.id }
+        var x0 = Double.MAX_VALUE; var y0 = Double.MAX_VALUE; var x1 = -Double.MAX_VALUE; var y1 = -Double.MAX_VALUE
+        fun abarcar(f: Forma) { val m = (thAt(f, 0).let { _ -> f.ths.maxOrNull() ?: 0.0 }) * view.z
+            for (p in dense(f, 4 / view.z)) { val q = toS(p); x0 = Js.min(x0, q.x - m); y0 = Js.min(y0, q.y - m); x1 = Js.max(x1, q.x + m); y1 = Js.max(y1, q.y + m) } }
+        for (f in shapes) { val a = previos[f.id]; if (a == null || a != f) { abarcar(f); a?.let { abarcar(it) } } }
+        for (a in antes) if (shapes.none { it.id == a.id }) abarcar(a)
+        if (x0 > x1) return null
+        val mg = 64.0 // cotas y área
+        return doubleArrayOf(x0 - mg, y0 - mg, x1 + mg, y1 + mg)
+    }
+
+    /** Lo llama la interfaz en el siguiente cuadro tras alPedirPintar. */
+    fun pintarPedido() { if (mode != "drag") return; rapido = true; pintar(lienzo); rapido = false; rv = view.copy(); alPintar() }
 
     // ---------- entrada ----------
     private val ptrs = LinkedHashMap<Int, Pt>()
@@ -793,8 +827,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 val k = Js.min(Js.max(pinchV.z * d / pinchD, 3.0), 2000.0) / pinchV.z
                 view.z = pinchV.z * k; view.x = m.x - (pinchM.x - pinchV.x) * k; view.y = m.y - (pinchM.y - pinchV.y) * k; alGesto()
             }
-            "vert" -> if (D(p, downAt ?: p) >= 7) { val s = sel(); if (s != null) { commit(); mode = "drag"; selPunto = null; dragAntes = (0 until segN(s)).map { segLen(s, it) }; s.pts[dragI] = toW(p); follow(setOf(s.id)); render() } }
-            "drag" -> { val s = sel(); if (s != null) { s.pts[dragI] = toW(p); follow(setOf(s.id)); render() } }
+            "vert" -> if (D(p, downAt ?: p) >= 7) { val s = sel(); if (s != null) { commit(); mode = "drag"; selPunto = null; dragAntes = (0 until segN(s)).map { segLen(s, it) }; s.pts[dragI] = toW(p); follow(setOf(s.id)); pintarArrastre() } }
+            "drag" -> { val s = sel(); if (s != null) { s.pts[dragI] = toW(p); follow(setOf(s.id)); if (compat) render() else pintarArrastre() } }
             "erase" -> if (compat) erase(p) else {
                 // un toque con temblor no borra de más: hay que arrastrar al menos 8 px
                 if (!borradorLejos && D(p, downAt ?: p) >= 8) borradorLejos = true
@@ -825,7 +859,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 }
                 stroke = null; ui(); render(); mode = null; return }
             val sh = recognize(st, view, prefs, mejorado = !compat); stroke = null
-            if (sh != null) { commit(); soltar(sh); selId = null; changed() } else render()
+            if (sh != null) { commit(); soltar(sh); selId = null; zonaCambio = if (compat) null else zonaCambiada(undoS[undoS.size - 1]); changed() } else render()
         } else if (mode == "drag") { if (!compat) soltarVertice(); changed() }
         else if (mode == "vert") { selPunto = if (selPunto == dragI) null else dragI; selLado = null; ui(); render() }
         else if (mode == "pan" || mode == "pinch") { if (ptrs.isEmpty()) render() }
