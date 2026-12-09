@@ -122,6 +122,15 @@ object Iconos {
         "recoger" to p("M15.5 6.5L10 12l5.5 5.5", "M9.5 6.5L4 12l5.5 5.5"),
         "desplegar" to p("M8.5 6.5L14 12l-5.5 5.5", "M14.5 6.5L20 12l-5.5 5.5"),
         "lapiz" to p("M4 20l1.2-4.6L15.6 5a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z"),
+        // notas, símbolos, ejes, niveles y calco
+        "insertar" to listOf(El.Circ(12f, 12f, 8.5f), El.P("M12 8v8M8 12h8")),
+        "nota" to listOf(El.P("M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21z"), El.Circ(12f, 10.5f, 2.2f)),
+        "foto" to listOf(El.P("M4 8.5a2 2 0 0 1 2-2h2l1.5-2h5L16 6.5h2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"), El.Circ(12f, 12.5f, 3.3f)),
+        "girar" to p("M19 12a7 7 0 1 1-2.05-4.95", "M19.5 4v4.5H15"),
+        "eje" to listOf(El.Circ(12f, 6f, 3.5f), El.P("M12 9.5v3M12 14.5v2M12 18.5v2")),
+        "nivel" to listOf(El.Circ(8.5f, 12f, 4f), El.P("M4.5 12h16M8.5 8v8")),
+        "simbolos" to listOf(El.Rect(4f, 4f, 7f, 7f, 1f), El.Circ(16.5f, 7.5f, 3.5f), El.P("M4 20l3.5-6 3.5 6z"), El.Rect(13f, 13f, 7f, 7f, 1f)),
+        "calco" to listOf(El.Rect(3.5f, 3.5f, 12f, 12f, 1.5f), El.P("M8.5 18.5v1.5a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5V9a.5.5 0 0 0-.5-.5h-1.5")),
     )
 
     private val cache = HashMap<String, List<Path>>()

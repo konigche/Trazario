@@ -39,6 +39,9 @@ class PantallaPlano(
         fun exportar(pl: Plano, nombre: String, formato: String, compartir: Boolean)
         fun compartirRegistro()
         fun prefsCambiadas(p: Prefs)
+        fun hayCamara(): Boolean
+        /** Toma (cámara) o elige (galería) una foto y la guarda en [carpeta]; devuelve el nombre del archivo, o null. */
+        fun pedirFoto(carpeta: java.io.File, camara: Boolean, listo: (String?) -> Unit)
     }
 
     companion object {
@@ -66,6 +69,8 @@ class PantallaPlano(
     private val bGrosor = BotonGrosorGrupo(ctx)
     /** Recoge o despliega la barra (en tableta): recogida queda como la del celular, con el botón de muro. */
     private val bBarra = BotonIcono(ctx, "recoger", "Recoger la barra")
+    /** Insertar nota, eje, nivel o símbolo (abre su lista). */
+    private val bInsertar = BotonIcono(ctx, "insertar", "Insertar nota, eje, nivel o símbolo")
     private val pTop = Pastilla(ctx)
     // documento y zoom
     private val bCotas = BotonIcono(ctx, "cotas", "Ocultar cotas")
@@ -89,6 +94,11 @@ class PantallaPlano(
     /** Capa a pantalla completa (diálogo de nombre); el lápiz no dibuja debajo. */
     private var capa: View? = null
     private val bQuitar = BotonIcono(ctx, "x", "Quitar selección")
+    // notas, símbolos, ejes y niveles
+    private val bEditar = BotonIcono(ctx, "lapiz", "Editar")
+    private val bFoto = BotonIcono(ctx, "foto", "Ver la foto")
+    private val bGirar = BotonIcono(ctx, "girar", "Girar 90°")
+    private val bOtro = BotonIcono(ctx, "plus", "Poner otro igual")
     // teclado, popovers, aviso
     private val teclado = Teclado(ctx) { k -> tecla(k) }
     private var popover: View? = null
@@ -128,14 +138,21 @@ class PantallaPlano(
         zOut.alTocar = { pl.alejar() }; zIn.alTocar = { pl.acercar() }; fit.alTocar = { pl.fit() }
         pSel.addView(selTxt); pSel.addView(alcance); pSel.addView(bCara)
         pSel.addView(bVano); pSel.addView(bLocal); pSel.addView(bMedidas); pSel.addView(bAbatir); pSel.addView(bMano)
+        pSel.addView(bEditar); pSel.addView(bFoto); pSel.addView(bGirar); pSel.addView(bOtro)
         pSel.addView(bBorrar); pSel.addView(bQuitar)
+        bInsertar.alTocar = { alternarPopover("insertar") }
+        bEditar.alTocar = { val el = pl.selElemento(); when (el?.tipo) { "nota" -> pl.editarNota(); "eje" -> pedirTexto("Nombre del eje", el.texto) { pl.nombrarEje(it); actualizar() }; "nivel" -> { pl.medirNivel(); actualizar() } } }
+        bFoto.alTocar = { pl.selElemento()?.foto?.takeIf { it.isNotEmpty() }?.let { verFoto(it) } }
+        bGirar.alTocar = { pl.girarElem(); actualizar() }
+        bOtro.alTocar = { pl.otroIgual(); actualizar() }
+        pl.alNota = { e -> h.post { abrirNota(e.id) } }
         bVano.alTocar = { alternarPopover("vanos") }
         bLocal.alTocar = { alternarPopover("local") }
         bMedidas.alTocar = { cerrarPopover(); pl.medirVano(); actualizar() }
         bAbatir.alTocar = { pl.abatirVano(); actualizar() }
         bMano.alTocar = { pl.manoVano(); actualizar() }
         alcance.alElegir = { pl.elegirAlcance(it); actualizar() }
-        bBorrar.alTocar = { when (pl.estadoUi().modoSel) { "punto" -> pl.borrarPunto(); "vano" -> pl.borrarVano(); else -> pl.borrarSeleccion() }; actualizar() }
+        bBorrar.alTocar = { when (pl.estadoUi().modoSel) { "punto" -> pl.borrarPunto(); "vano" -> pl.borrarVano(); "elem" -> pl.borrarElem(); else -> pl.borrarSeleccion() }; actualizar() }
         bQuitar.alTocar = { pl.quitarSeleccion() }; bCara.alTocar = { pl.cambiarCara() }
         bLibreta.alTocar = { salir() }
         bDeshacer.alTocar = { pl.deshacer() }; bRehacer.alTocar = { pl.rehacer() }
@@ -162,6 +179,7 @@ class PantallaPlano(
         celular = cel
         pTop.removeAllViews()
         for ((_, b) in herramientas) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
+        pTop.addView(bInsertar)
         pTop.addView(Divisor(context))
         if (compacta) pTop.addView(bMuro)
         else {
@@ -180,6 +198,7 @@ class PantallaPlano(
         val k = Estilo.densidad
         pl.arrancar(plano.width / k.toDouble(), plano.height / k.toDouble(), hoja.shapes to hoja.nextId, pl.prefs)
         pl.undoS.addAll(hoja.undo); pl.redoS = ArrayList(hoja.redo)
+        pl.elems = hoja.elems.toMutableList(); cargarCalco()
         hoja.vista?.let { pl.view = it.copy(); pl.render() }
         if (esEjemplo) aviso.mostrar("Plano de ejemplo · toca una cota para corregirla")
         actualizar()
@@ -200,8 +219,15 @@ class PantallaPlano(
         pSel.visibility = if (e.selVisible) VISIBLE else GONE
         selTxt.texto = e.selTexto ?: ""
         val esVano = e.modoSel == "vano"
-        bCara.visibility = if (e.puedeCambiarCara && e.modoSel != "punto" && !esVano) VISIBLE else GONE
-        alcance.visibility = if (e.modoSel == "punto" || esVano) GONE else VISIBLE
+        val esElem = e.modoSel == "elem"; val poniendo = e.modoSel == "colocar"; val nada = esElem || poniendo
+        bInsertar.activo = popoverTipo == "insertar" || e.colocando != null
+        bEditar.visibility = if (esElem && e.elem != "simbolo") VISIBLE else GONE
+        bEditar.contentDescription = when (e.elem) { "nota" -> "Editar la nota"; "eje" -> "Nombre del eje"; else -> "Valor del nivel" }
+        bFoto.visibility = if (esElem && e.elemFoto) VISIBLE else GONE
+        bGirar.visibility = if (esElem && e.elem == "simbolo") VISIBLE else GONE
+        bOtro.visibility = if (esElem && e.elem == "simbolo") VISIBLE else GONE
+        bCara.visibility = if (e.puedeCambiarCara && e.modoSel != "punto" && !esVano && !nada) VISIBLE else GONE
+        alcance.visibility = if (e.modoSel == "punto" || esVano || nada) GONE else VISIBLE
         bVano.visibility = if (e.puedeVano) VISIBLE else GONE
         bLocal.visibility = if (e.esLocal) VISIBLE else GONE
         bMedidas.visibility = if (esVano) VISIBLE else GONE
@@ -211,9 +237,10 @@ class PantallaPlano(
         alcance.elegido = if (e.modoSel == "uno") "uno" else "todo"
         alcance.fijarOpciones(if (celular) listOf("todo" to "Todo", "uno" to "Este muro") else listOf("todo" to "Todo el trazo", "uno" to "Solo este muro"))
         alcance.anchoFijo = if (celular) 168 else 236
-        selTxt.visibility = if (celular && e.modoSel != "punto" && !esVano) GONE else VISIBLE
-        bBorrar.visibility = if (e.modoSel == "punto" && !e.puedeBorrarPunto) GONE else VISIBLE
-        bBorrar.contentDescription = when (e.modoSel) { "punto" -> "Borrar punto"; "vano" -> "Borrar puerta o ventana"; else -> "Borrar trazo" }
+        selTxt.visibility = if (celular && e.modoSel != "punto" && !esVano && !nada) GONE else VISIBLE
+        bBorrar.visibility = if ((e.modoSel == "punto" && !e.puedeBorrarPunto) || poniendo) GONE else VISIBLE
+        bBorrar.contentDescription = when (e.modoSel) { "punto" -> "Borrar punto"; "vano" -> "Borrar puerta o ventana"; "elem" -> "Borrar"; else -> "Borrar trazo" }
+        bQuitar.contentDescription = if (poniendo) "Cancelar" else "Quitar selección"
         val ic = if (pl.prefs.cotas) "cotas" else "cotasNo"
         if (bCotas.icono != ic) { bCotas.icono = ic; bCotas.contentDescription = if (pl.prefs.cotas) "Ocultar cotas" else "Mostrar cotas"; bCotas.invalidate() }
         bAjustes.activo = popoverTipo == "ajustes"; bExportar.activo = popoverTipo == "exportar"
@@ -257,7 +284,8 @@ class PantallaPlano(
                 alHojaNueva = { cerrarPopover(); pl.hojaNueva(); actualizar() },
                 alCotas = { pl.alternarCotas() },
                 alCotas2 = { pl.render() },
-                alRegistro = { cerrarPopover(); actualizar(); acciones.compartirRegistro() }).also { panelAjustes = it }
+                alRegistro = { cerrarPopover(); actualizar(); acciones.compartirRegistro() },
+                calco = nombreCalco(), alCalco = { cerrarPopover(); alternarPopover("calco") }).also { panelAjustes = it }
             "exportar" -> {
                 val n = "${libreta.nombre} - ${hoja.nombre}"
                 val ops = ArrayList<Triple<String, String?, () -> Unit>>()
@@ -266,12 +294,21 @@ class PantallaPlano(
                     ops.add(Triple("Guardar $F", "dxf", { cerrarPopover(); actualizar(); acciones.exportar(pl, n, f, false) }))
                     ops.add(Triple("Compartir $F", "share", { cerrarPopover(); actualizar(); acciones.exportar(pl, n, f, true) }))
                 }
+                if (pl.elems.any { it.tipo == "nota" && it.foto.isNotEmpty() }) ops.add(Triple("Compartir fotos de las notas", "foto", { cerrarPopover(); actualizar(); compartirFotos(n) }))
                 Menu(context, "Exportar · 1 unidad = 1 m", ops)
             }
             "grosor" -> PanelMuro(context, grosores, null)
             "vanos" -> Menu(context, "Poner en este muro", Vano.TIPOS.map { (t, n, _) ->
                 Triple(n, if (Vano.esVentana(t)) "ventana" else "puerta", { cerrarPopover(); pl.agregarVano(t); actualizar() }) })
             "local" -> menuLocal()
+            "insertar" -> PanelInsertar(context) { que -> cerrarPopover(); pl.prepararColocar(que); actualizar() }
+            "calco" -> {
+                val otras = libretas.info(libreta.id)?.hojas?.filter { it.id != hoja.id } ?: emptyList()
+                val ops = ArrayList<Triple<String, String?, () -> Unit>>()
+                ops.add(Triple("Sin calco" + (if (hoja.calco == null) "  ✓" else ""), "x", { cerrarPopover(); fijarCalco(null) }))
+                for (o in otras) ops.add(Triple(o.nombre + (if (hoja.calco == o.id) "  ✓" else ""), "calco", { cerrarPopover(); fijarCalco(o.id) }))
+                Menu(context, if (otras.isEmpty()) "Agrega otra hoja a la libreta para calcarla" else "Ver otra planta en gris debajo", ops)
+            }
             else -> PanelMuro(context, grosores, refs)
         }
         popover = v; popoverTipo = tipo; pl.popVisible = true
@@ -294,10 +331,55 @@ class PantallaPlano(
         return m
     }
 
-    private fun pedirNombre(inicial: String) {
+    private fun pedirNombre(inicial: String) = pedirTexto("Nombre del local", inicial) { pl.nombrarLocal(it); actualizar() }
+
+    private fun pedirTexto(titulo: String, inicial: String, listo: (String) -> Unit) {
         cerrarCapa()
-        val d = DialogoNombre(context, "Nombre del local", inicial, { pl.nombrarLocal(it); actualizar() }) { cerrarCapa() }
+        val d = DialogoNombre(context, titulo, inicial, listo) { cerrarCapa() }
         capa = d; addView(d, childCount - 1); requestLayout()
+    }
+
+    // ---------- notas con foto ----------
+    private val carpetaFotos get() = libretas.fotos(libreta.id)
+
+    private fun abrirNota(id: Int) {
+        val e = pl.elems.firstOrNull { it.id == id } ?: return
+        cerrarCapa()
+        val d = DialogoNota(context, "Nota ${pl.numeroNota(e)}", e.texto, e.foto, carpetaFotos, acciones.hayCamara(),
+            pedirFoto = { cam, listo -> acciones.pedirFoto(carpetaFotos, cam, listo) },
+            verFoto = { verFoto(it) },
+            alAceptar = { t, f -> pl.cambiarNota(id, t, f); actualizar() }) { cerrarCapa() }
+        capa = d; addView(d, childCount - 1); requestLayout()
+    }
+
+    /** La foto a pantalla completa, encima de todo (también del diálogo de la nota). */
+    private var visor: View? = null
+    private fun verFoto(nombre: String) {
+        cerrarVisor()
+        val v = VisorFoto(context, java.io.File(carpetaFotos, nombre)) { cerrarVisor() }
+        visor = v; addView(v); requestLayout()
+    }
+    private fun cerrarVisor() { visor?.let { removeView(it) }; visor = null }
+
+    private fun compartirFotos(nombre: String) {
+        val notas = pl.elems.filter { it.tipo == "nota" }.sortedBy { it.id }
+        val arch = notas.mapIndexedNotNull { i, e ->
+            val f = java.io.File(carpetaFotos, e.foto); if (e.foto.isEmpty() || !f.isFile) null
+            else try { Exportar.temporal(context, Exportar.nombreArchivo("$nombre - Nota ${i + 1}", "jpg"), f.readBytes()) } catch (_: Exception) { null }
+        }
+        if (arch.isEmpty()) { aviso.mostrar("No hay fotos"); return }
+        Exportar.compartir(context, arch, "image/jpeg")
+    }
+
+    // ---------- calco de otra planta ----------
+    private fun nombreCalco(): String = hoja.calco?.let { c -> libretas.info(libreta.id)?.hojas?.firstOrNull { it.id == c }?.nombre } ?: "Ninguna"
+    private fun cargarCalco() {
+        val c = hoja.calco
+        pl.calco = if (c == null || c == hoja.id) emptyList() else try { libretas.cargarHoja(libreta.id, c).shapes } catch (_: Exception) { emptyList() }
+    }
+    private fun fijarCalco(id: String?) {
+        hoja.calco = id; cargarCalco(); pl.render(); guardarPronto(); actualizar()
+        aviso.mostrar(if (id == null) "Sin calco" else "Calco: ${nombreCalco()} en gris")
     }
     private fun cerrarCapa() { capa?.let { removeView(it) }; capa = null }
 
@@ -317,12 +399,13 @@ class PantallaPlano(
         for (v in listOf(pHist, pTop, pDoc, pZoom, pSel)) v.measure(0, 0)
         teclado.measure(0, 0)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos" -> 300; "local" -> 340; else -> 380 }
+            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos", "calco" -> 300; "local", "insertar" -> 340; else -> 380 }
             val alMinimo = popoverTipo == "muro" || popoverTipo == "grosor"
             p.measure(MeasureSpec.makeMeasureSpec(Math.min(dp(ancho), W - dp(24)), if (alMinimo) MeasureSpec.AT_MOST else MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(H - dp(140), MeasureSpec.AT_MOST))
         }
         capa?.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(H, MeasureSpec.EXACTLY))
+        visor?.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(H, MeasureSpec.EXACTLY))
         aviso.maxWidth = (W * .9f).toInt(); aviso.measure(MeasureSpec.makeMeasureSpec((W * .9f).toInt(), MeasureSpec.AT_MOST), 0)
     }
 
@@ -344,15 +427,17 @@ class PantallaPlano(
                 // los menús de la selección salen arriba de su pastilla
                 "vanos", "local" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), (pSel.top - dp(8) - p.measuredHeight).coerceAtLeast(dp(12)))
                 "grosor" -> pon(p, (pTop.left + bGrosor.left + bGrosor.width / 2 - p.measuredWidth / 2).coerceIn(dp(12), W - dp(12) - p.measuredWidth), pTop.bottom + dp(8))
+                "insertar" -> pon(p, (pTop.left + bInsertar.left + bInsertar.width / 2 - p.measuredWidth / 2).coerceIn(dp(12), W - dp(12) - p.measuredWidth), pTop.bottom + dp(8))
                 else -> pon(p, W - dp(12) - p.measuredWidth, if (angosta) dp(124) else dp(68))
             }
         }
         pon(aviso, (W - aviso.measuredWidth) / 2, H - dp(76) - aviso.measuredHeight)
         capa?.layout(0, 0, W, H)
+        visor?.layout(0, 0, W, H)
     }
 
     /** Rectángulos de los controles visibles (px locales del lienzo), para la entrada directa del lápiz. */
-    private fun zonas(): List<Rect> = listOfNotNull(pHist, pTop, pDoc, pZoom, pSel, teclado, popover, capa).filter { it.visibility == VISIBLE && it.width > 0 }
+    private fun zonas(): List<Rect> = listOfNotNull(pHist, pTop, pDoc, pZoom, pSel, teclado, popover, capa, visor).filter { it.visibility == VISIBLE && it.width > 0 }
         .map { Rect(it.left, it.top, it.right, it.bottom) }
 
     // ---------- guardar ----------
@@ -363,7 +448,8 @@ class PantallaPlano(
         h.removeCallbacks(tareaGuardar)
         if (!plano.listo) { despues?.invoke(); return }
         val copia = Formato.Hoja(hoja.id, hoja.nombre, deepCopy(pl.shapes), pl.nextId, Vista(pl.view.x, pl.view.y, pl.view.z),
-            ArrayList(pl.undoS.takeLast(Formato.HISTORIAL)), ArrayList(pl.redoS.takeLast(Formato.HISTORIAL)), hoja.creada)
+            ArrayList(pl.undoS.takeLast(Formato.HISTORIAL)), ArrayList(pl.redoS.takeLast(Formato.HISTORIAL)), hoja.creada,
+            elems = pl.elems.toMutableList(), calco = hoja.calco)
         guardador.execute {
             try { libretas.guardarHoja(libreta.id, copia) } catch (e: Exception) { Registro.log("Guardar falló: $e") }
             if (despues != null) h.post(despues)
@@ -375,6 +461,7 @@ class PantallaPlano(
     /** Atrás del sistema: cierra lo que esté abierto, y si no hay nada, vuelve a la libreta. */
     fun atras(): Boolean {
         when {
+            visor != null -> cerrarVisor()
             capa != null -> cerrarCapa()
             pl.padVisible -> { pl.closePad(false); actualizar() }
             popover != null -> { cerrarPopover(); actualizar() }

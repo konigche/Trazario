@@ -60,6 +60,8 @@ class ProveedorArchivos : ContentProvider() {
         val base = when (seg[0]) {
             "exportar" -> File(ctx.cacheDir, "exportar")
             "registro" -> ctx.getExternalFilesDir(null) ?: ctx.filesDir
+            // la cámara escribe aquí la foto de una nota (luego se comprime a la carpeta de la libreta)
+            "camara" -> File(ctx.cacheDir, "camara")
             else -> return null
         }
         val f = File(base, seg[1])
@@ -68,6 +70,8 @@ class ProveedorArchivos : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         val f = archivo(uri) ?: throw java.io.FileNotFoundException(uri.toString())
+        // solo la foto de la cámara se puede escribir
+        if (mode.contains('w') && uri.pathSegments[0] == "camara") return ParcelFileDescriptor.open(f, ParcelFileDescriptor.parseMode(mode))
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
@@ -80,7 +84,7 @@ class ProveedorArchivos : ContentProvider() {
     }
 
     override fun getType(uri: Uri): String = when (uri.lastPathSegment?.substringAfterLast('.')?.lowercase()) {
-        "dxf" -> "image/vnd.dxf"; "dwg" -> "image/vnd.dwg"; "txt" -> "text/plain"; else -> "application/octet-stream"
+        "dxf" -> "image/vnd.dxf"; "dwg" -> "image/vnd.dwg"; "txt" -> "text/plain"; "jpg" -> "image/jpeg"; else -> "application/octet-stream"
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null

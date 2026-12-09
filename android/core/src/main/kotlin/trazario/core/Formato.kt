@@ -19,6 +19,10 @@ object Formato {
         var redo: MutableList<List<Forma>> = mutableListOf(),
         var creada: Long = System.currentTimeMillis(),
         var modificada: Long = creada,
+        /** Notas, símbolos, ejes y niveles. */
+        var elems: MutableList<Elemento> = mutableListOf(),
+        /** Hoja de la misma libreta que se ve en gris debajo (calco de la otra planta); null = ninguna. */
+        var calco: String? = null,
     )
 
     // ---------- escribir ----------
@@ -37,12 +41,24 @@ object Formato {
 
     fun formas(l: List<Forma>) = l.map { forma(it) }
 
+    fun elemento(e: Elemento): Map<String, Any?> = linkedMapOf<String, Any?>("id" to e.id, "tipo" to e.tipo, "x" to e.x, "y" to e.y).also { m ->
+        if (e.tipo == "eje") { m["x2"] = e.x2; m["y2"] = e.y2 }
+        if (e.rot != 0.0) m["rot"] = e.rot
+        if (e.clave.isNotEmpty()) m["clave"] = e.clave
+        if (e.texto.isNotEmpty()) m["texto"] = e.texto
+        if (e.foto.isNotEmpty()) m["foto"] = e.foto
+        if (e.tipo == "nivel") m["valor"] = e.valor
+    }
+
+    /** Un paso de deshacer: la lista de formas de siempre o, si tiene elementos, {"f": formas, "e": elementos}. */
+    private fun paso(l: List<Forma>): Any = elemsDe(l).let { el -> if (el.isEmpty()) formas(l) else linkedMapOf("f" to formas(l), "e" to el.map { elemento(it) }) }
+
     fun hojaJson(h: Hoja): String = JsonMin.write(linkedMapOf(
         "v" to VERSION, "nombre" to h.nombre, "shapes" to formas(h.shapes), "nextId" to h.nextId,
         "vista" to h.vista?.let { linkedMapOf("x" to it.x, "y" to it.y, "z" to it.z) },
-        "undo" to h.undo.takeLast(HISTORIAL).map { formas(it) }, "redo" to h.redo.takeLast(HISTORIAL).map { formas(it) },
+        "undo" to h.undo.takeLast(HISTORIAL).map { paso(it) }, "redo" to h.redo.takeLast(HISTORIAL).map { paso(it) },
         "creada" to h.creada, "modificada" to h.modificada,
-    ))
+    ).also { m -> if (h.elems.isNotEmpty()) m["elems"] = h.elems.map { elemento(it) }; if (h.calco != null) m["calco"] = h.calco })
 
     fun prefsJson(p: Prefs): String = JsonMin.write(linkedMapOf(
         "k" to p.k, "orto" to p.orto, "finger" to p.finger, "anc" to p.anc, "ref" to p.ref, "ajuste" to p.ajuste, "tinta" to p.tinta,
@@ -87,6 +103,28 @@ object Formato {
         return Forma(id, closed, pts, bulge, ths, fixed, seed, mutableListOf(), refs, if (closed) 0 else cara, nombre, altura, vanos)
     }
 
+    /** Un elemento guardado, validado; null si no se puede salvar. */
+    fun leerElemento(o: Any?): Elemento? {
+        val m = o as? Map<*, *> ?: return null
+        val tipo = (m["tipo"] as? String)?.takeIf { it in Elemento.TIPOS } ?: return null
+        fun c(k: String) = num(m[k])?.takeIf { Math.abs(it) <= 1e6 }
+        val x = c("x") ?: return null; val y = c("y") ?: return null
+        val clave = (m["clave"] as? String) ?: ""
+        if (tipo == "simbolo" && Simbolos.de(clave) == null) return null
+        val x2 = if (tipo == "eje") c("x2") ?: x else 0.0; val y2 = if (tipo == "eje") c("y2") ?: y else 0.0
+        if (tipo == "eje" && D(Pt(x, y), Pt(x2, y2)) < 1e-6) return null
+        val foto = ((m["foto"] as? String) ?: "").takeIf { Regex("[A-Za-z0-9._-]{1,80}").matches(it) && !it.startsWith(".") } ?: ""
+        return Elemento(num(m["id"])?.toInt() ?: 0, tipo, x, y, x2, y2, ((num(m["rot"]) ?: 0.0) % 360 + 360) % 360, clave,
+            ((m["texto"] as? String) ?: "").take(2000), foto, (c("valor") ?: 0.0).coerceIn(-10000.0, 10000.0))
+    }
+
+    /** Lista de elementos con ids únicos y positivos. */
+    fun leerElementos(o: Any?): MutableList<Elemento> {
+        val l = (o as? List<*>)?.mapNotNull { leerElemento(it) } ?: return mutableListOf()
+        val usados = HashSet<Int>(); var max = l.maxOfOrNull { it.id } ?: 0
+        return l.map { e -> if (e.id > 0 && usados.add(e.id)) e else e.copy(id = ++max).also { usados.add(it.id) } }.toMutableList()
+    }
+
     /** Lista de formas con ids únicos y positivos; devuelve también el siguiente id. */
     fun leerFormas(o: Any?, nextId: Int? = null): Pair<MutableList<Forma>, Int> {
         val l = (o as? List<*>)?.mapNotNull { leerForma(it) }?.toMutableList() ?: mutableListOf()
@@ -102,11 +140,13 @@ object Formato {
         val (shapes, sig) = leerFormas(o["shapes"], num(o["nextId"])?.toInt())
         val vista = (o["vista"] as? Map<*, *>)?.let { v -> val x = num(v["x"]); val y = num(v["y"]); val z = num(v["z"])
             if (x != null && y != null && z != null && z > 0) Vista(x, y, z.coerceIn(3.0, 2000.0)) else null }
-        fun hist(k: String) = (o[k] as? List<*>)?.map { leerFormas(it).first as List<Forma> }?.takeLast(HISTORIAL)?.toMutableList() ?: mutableListOf()
+        fun hist(k: String) = (o[k] as? List<*>)?.map { p ->
+            if (p is Map<*, *>) Snap(leerFormas(p["f"]).first, leerElementos(p["e"])) as List<Forma> else leerFormas(p).first as List<Forma>
+        }?.takeLast(HISTORIAL)?.toMutableList() ?: mutableListOf()
         val ahora = System.currentTimeMillis()
         val creada = num(o["creada"])?.toLong() ?: ahora
         return Hoja(id, (o["nombre"] as? String)?.takeIf { it.isNotBlank() } ?: nombre, shapes, sig, vista, hist("undo"), hist("redo"),
-            creada, num(o["modificada"])?.toLong() ?: creada)
+            creada, num(o["modificada"])?.toLong() ?: creada, leerElementos(o["elems"]), (o["calco"] as? String)?.takeIf { it.isNotBlank() })
     }
 
     fun leerPrefs(texto: String?): Prefs {

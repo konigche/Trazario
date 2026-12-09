@@ -195,6 +195,10 @@ fun buildDXFNuevo(pl: Plano): String {
         }
     }
 
+    // cuadros (áreas y notas) a la derecha de todo lo dibujado
+    val todos = shapes.flatMap { it.pts } + pl.elems.flatMap { if (it.tipo == "eje") listOf(it.p, it.p2) else listOf(it.p) }
+    val tx = (todos.maxOfOrNull { it.x } ?: 0.0) + 2.0; var ty = todos.minOfOrNull { it.y } ?: 0.0
+
     // locales: nombre, área y altura dentro del cuarto, y el cuadro de áreas a la derecha del plano
     val locales = shapes.filter { it.closed }
     if (locales.isNotEmpty()) {
@@ -206,16 +210,46 @@ fun buildDXFNuevo(pl: Plano): String {
             if (s.altura > 0) txt(q.x, q.y + .28, .1, "h = ${Js.toFixed(s.altura, 2)} m", "LOCALES")
             filas.add(nombre to ar)
         }
-        val todos = shapes.flatMap { it.pts }
-        val tx = todos.maxOf { it.x } + 2.0; var ty = todos.minOf { it.y }
         txt(tx, ty, .18, "CUADRO DE ÁREAS", "LOCALES", 0); ty += .45
         for ((n, a) in filas) { txt(tx, ty, .13, n, "LOCALES", 0); txt(tx + 4.0, ty, .13, "${Js.toFixed(a, 2)} m²", "LOCALES", 2); ty += .3 }
         lineTo(E, Pt(tx, ty - .15), Pt(tx + 4.0, ty - .15), "LOCALES", 256); ty += .15
         txt(tx, ty, .14, "TOTAL", "LOCALES", 0); txt(tx + 4.0, ty, .14, "${Js.toFixed(filas.sumOf { it.second }, 2)} m²", "LOCALES", 2)
+        ty += .8
+    }
+
+    // notas, símbolos, ejes y niveles
+    fun circulo(c: Pt, r: Double, layer: String, col: Int = 256) =
+        polyTo(E, Poli(mutableListOf(Pt(c.x - r, c.y), Pt(c.x + r, c.y)), mutableListOf(1.0, 1.0), true), layer, col)
+    val notas = pl.elems.filter { it.tipo == "nota" }.sortedBy { it.id }
+    for (e in pl.elems) when (e.tipo) {
+        "nota" -> { val n = notas.indexOf(e) + 1; circulo(e.p, .14, "NOTAS"); txt(e.x, e.y + .05, .13, "$n", "NOTAS") }
+        "simbolo" -> { val sb = Simbolos.de(e.clave) ?: continue
+            for (t in sb.trazos) when (t) {
+                is Simbolos.L -> polyTo(E, Poli(t.p.map { Simbolos.mundo(it, e.p, e.rot) }.toMutableList(), MutableList(t.p.size) { 0.0 }, t.cerrada), "SIMBOLOS", 256)
+                is Simbolos.C -> circulo(Simbolos.mundo(t.c, e.p, e.rot), t.r, "SIMBOLOS")
+                is Simbolos.T -> { val q = Simbolos.mundo(t.p, e.p, e.rot); txt(q.x, q.y + t.h / 2, t.h, t.t, "SIMBOLOS") }
+            } }
+        "eje" -> { val L = D(e.p, e.p2); val u = Pt((e.x2 - e.x) / L, (e.y2 - e.y) / L); val r = .3
+            lineTo(E, e.p, e.p2, "EJES", 1); val g = Pt(e.x - u.x * r, e.y - u.y * r)
+            circulo(g, r, "EJES", 1); txt(g.x, g.y + .125, .25, e.texto, "EJES") }
+        "nivel" -> { val r = .1; circulo(e.p, r, "NIVELES")
+            lineTo(E, Pt(e.x - r, e.y), Pt(e.x + r + 1.2, e.y), "NIVELES", 256); lineTo(E, Pt(e.x, e.y - r), Pt(e.x, e.y + r), "NIVELES", 256)
+            txt(e.x + r + .05, e.y - .05, .12, Elemento.textoNivel(e.valor).replace('−', '-'), "NIVELES", 0) }
+    }
+    for (k in Ejes.cotas(pl.elems, .9)) { val L = D(k.a, k.b); val u = Pt((k.b.x - k.a.x) / L, (k.b.y - k.a.y) / L); dim(k.a, k.b, -u.y, u.x, 0.0) }
+    if (notas.isNotEmpty()) {
+        txt(tx, ty, .18, "NOTAS", "NOTAS", 0); ty += .45
+        for ((i, e) in notas.withIndex()) {
+            val lineas = (e.texto.ifEmpty { "(sin texto)" }.lines() + (if (e.foto.isNotEmpty()) listOf("Foto: ${e.foto}") else emptyList())).flatMap { l -> l.chunked(60).ifEmpty { listOf("") } }
+            txt(tx, ty, .13, "${i + 1}.", "NOTAS", 0)
+            for (l in lineas) { txt(tx + .35, ty, .13, l, "NOTAS", 0); ty += .25 }
+            ty += .1
+        }
     }
     val H = ArrayList<String>()
     g(H, 0, "SECTION", 2, "HEADER", 9, "\$ACADVER", 1, "AC1009", 9, "\$DIMSCALE", 40, 1, 9, "\$DIMTXT", 40, .1, 9, "\$DIMTSZ", 40, .04, 9, "\$DIMRND", 40, .01, 9, "\$DIMZIN", 70, 8, 9, "\$DIMTAD", 70, 1, 0, "ENDSEC")
-    val T = ArrayList<String>(); val layers = listOf("0" to 7, "MUROS" to 7, "EJES" to 8, "LINEAS" to 7, "COTAS" to 3, "PUERTAS" to 30, "VENTANAS" to 4, "LOCALES" to 2)
+    val T = ArrayList<String>(); val layers = listOf("0" to 7, "MUROS" to 7, "EJES" to 8, "LINEAS" to 7, "COTAS" to 3, "PUERTAS" to 30, "VENTANAS" to 4, "LOCALES" to 2,
+        "NOTAS" to 6, "SIMBOLOS" to 7, "NIVELES" to 5)
     g(T, 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 70, 1, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, 0, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "LAYER", 70, layers.size); for ((n, c) in layers) g(T, 0, "LAYER", 2, n, 70, 0, 62, c, 6, "CONTINUOUS"); g(T, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "STYLE", 70, 1, 0, "STYLE", 2, "STANDARD", 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, .1, 3, "txt", 4, "", 0, "ENDTAB")

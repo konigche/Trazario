@@ -281,7 +281,7 @@ object Miniaturas {
     fun pintar(L: Libretas, lid: String, hid: String, w: Int, h: Int): Bitmap {
         val hoja = L.cargarHoja(lid, hid)
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        val pl = Plano(compat = false); pl.shapes = hoja.shapes; pl.nextId = hoja.nextId; pl.computeAtt()
+        val pl = Plano(compat = false); pl.shapes = hoja.shapes; pl.nextId = hoja.nextId; pl.elems = hoja.elems; pl.computeAtt()
         pl.W = w.toDouble(); pl.H = h.toDouble()
         if (hoja.shapes.isEmpty()) {
             c.drawColor(Color.WHITE); val p = Paint(); p.color = 0xFFCFCFCF.toInt()

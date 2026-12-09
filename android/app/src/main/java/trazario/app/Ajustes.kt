@@ -84,7 +84,7 @@ object Ui {
  */
 class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean, estadoTinta: String,
                    val alCambiar: (Prefs) -> Unit, val alHojaNueva: () -> Unit, val alCotas: () -> Unit, val alRegistro: () -> Unit,
-                   val alCotas2: () -> Unit = {}) : Tarjeta(ctx) {
+                   val alCotas2: () -> Unit = {}, calco: String? = null, val alCalco: () -> Unit = {}) : Tarjeta(ctx) {
     private val kOut = Ui.texto(ctx, "${prefs.k.toInt()}%", 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
     private var detalleTinta: TextView? = null
 
@@ -121,6 +121,7 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
         col.addView(Ui.fila(ctx, "Mostrar cotas", "Ocultas: tocar un trazo muestra solo las suyas", cotas, false))
         val totales = Interruptor(ctx, "Cotas totales").apply { encendido = prefs.totales; alCambiar = { prefs.totales = it; this@PanelAjustes.alCambiar(prefs); this@PanelAjustes.alCotas2() } }
         col.addView(Ui.fila(ctx, "Cotas totales", "Ancho y alto completos de los locales que no son rectángulos", totales, true))
+        if (calco != null) col.addView(Ui.boton(ctx, "Calco de otra planta: $calco", "calco", Estilo.INK, alCalco))
 
         if (mostrarTintaViwoods) {
             col.addView(Ui.titulo(ctx, "Pantalla de tinta"))

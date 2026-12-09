@@ -37,6 +37,8 @@ class Libretas(val raiz: File, val ahora: () -> Long = { System.currentTimeMilli
     }
 
     private fun dir(lid: String) = File(dirLibretas, lid)
+    /** Carpeta de las fotos de las notas de una libreta (las comparten todas sus hojas). */
+    fun fotos(lid: String) = File(dir(lid), "fotos")
     private fun archivoHoja(lid: String, hid: String) = File(dir(lid), "hoja-$hid.json")
 
     private fun meta(lid: String): MutableMap<String, Any?>? =
@@ -89,7 +91,12 @@ class Libretas(val raiz: File, val ahora: () -> Long = { System.currentTimeMilli
 
     fun duplicarLibreta(lid: String): InfoLibreta? {
         val i = info(lid) ?: return null; val nuevo = nuevoId(); val t = ahora()
-        val ids = i.hojas.map { h -> val c = cargarHoja(lid, h.id); c.id = nuevoId(); c.undo.clear(); c.redo.clear(); guardarHoja(nuevo, c); c.id }
+        val hojas = i.hojas.map { h -> val c = cargarHoja(lid, h.id); val viejo = c.id; c.id = nuevoId(); c.undo.clear(); c.redo.clear(); viejo to c }
+        // el calco apunta a la hoja copiada, no a la de la libreta original
+        val mapa = hojas.associate { (v, c) -> v to c.id }
+        for ((_, c) in hojas) { c.calco = c.calco?.let { mapa[it] }; guardarHoja(nuevo, c) }
+        val ids = hojas.map { it.second.id }
+        fotos(lid).takeIf { it.isDirectory }?.copyRecursively(fotos(nuevo), true)
         guardarMeta(nuevo, linkedMapOf("v" to 1, "nombre" to "${i.nombre} (copia)", "creada" to t, "modificada" to t, "hojas" to ids))
         return info(nuevo)
     }

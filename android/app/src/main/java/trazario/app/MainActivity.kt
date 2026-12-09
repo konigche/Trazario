@@ -27,7 +27,9 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
     private val io = Executors.newSingleThreadExecutor()
     private var pendiente: Pair<ByteArray, String>? = null
 
-    companion object { private const val GUARDAR = 41 }
+    companion object { private const val GUARDAR = 41; private const val FOTO = 42 }
+    /** Foto pedida para una nota: carpeta de la libreta, si es de la cámara, y a quién avisar con el nombre del archivo. */
+    private var fotoPendiente: Triple<File, Boolean, (String?) -> Unit>? = null
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -112,7 +114,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
 
     // ---------- exportar ----------
     override fun exportar(pl: Plano, nombre: String, formato: String, compartir: Boolean) {
-        if (pl.shapes.isEmpty()) { avisar("Aún no hay trazos"); return }
+        if (pl.shapes.isEmpty() && pl.elems.isEmpty()) { avisar("Aún no hay trazos"); return }
         val datos = try { Exportar.bytes(pl, formato) } catch (e: Throwable) { Registro.log("Exportar $formato falló: $e"); avisar("No se pudo exportar"); return }
         entregar(datos, Exportar.nombreArchivo(nombre, formato), formato, compartir)
     }
@@ -124,14 +126,14 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
 
     override fun exportarLibreta(l: Libretas.InfoLibreta, formato: String) {
         val archivos = l.hojas.mapNotNull { hj ->
-            val h = L.cargarHoja(l.id, hj.id); if (h.shapes.isEmpty()) return@mapNotNull null
+            val h = L.cargarHoja(l.id, hj.id); if (h.shapes.isEmpty() && h.elems.isEmpty()) return@mapNotNull null
             try { Exportar.temporal(this, Exportar.nombreArchivo("${l.nombre} - ${h.nombre}", formato), Exportar.bytes(planoDe(h), formato)) } catch (e: Throwable) { Registro.log("Exportar falló: $e"); null }
         }
         if (archivos.isEmpty()) { avisar("Aún no hay trazos"); return }
         Exportar.compartir(this, archivos, Exportar.mime(formato))
     }
 
-    private fun planoDe(h: trazario.core.Formato.Hoja): Plano = Plano(compat = false).also { it.shapes = h.shapes; it.nextId = h.nextId; it.computeAtt() }
+    private fun planoDe(h: trazario.core.Formato.Hoja): Plano = Plano(compat = false).also { it.shapes = h.shapes; it.nextId = h.nextId; it.elems = h.elems; it.computeAtt() }
 
     private fun entregar(datos: ByteArray, archivo: String, formato: String, compartir: Boolean) {
         if (compartir) { Exportar.compartir(this, listOf(Exportar.temporal(this, archivo, datos)), Exportar.mime(formato)); return }
@@ -141,9 +143,46 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         catch (e: Exception) { Registro.log("Sin selector de archivos: $e"); Exportar.compartir(this, listOf(Exportar.temporal(this, archivo, datos)), Exportar.mime(formato)) }
     }
 
+    // ---------- fotos de las notas ----------
+    override fun hayCamara(): Boolean = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY) &&
+        Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(packageManager) != null
+
+    private fun archivoCamara() = File(File(cacheDir, "camara").apply { mkdirs() }, "foto.jpg")
+
+    override fun pedirFoto(carpeta: File, camara: Boolean, listo: (String?) -> Unit) {
+        fotoPendiente = Triple(carpeta, camara, listo)
+        val i = if (camara) {
+            val f = archivoCamara(); f.delete(); f.createNewFile()
+            val uri = Exportar.uri(this, f)
+            Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .also { it.clipData = android.content.ClipData.newRawUri("", uri) }
+        } else Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        try { @Suppress("DEPRECATION") startActivityForResult(i, FOTO) }
+        catch (e: Exception) { Registro.log("Sin app de fotos: $e"); fotoPendiente = null; avisar(if (camara) "No hay cámara disponible" else "No hay galería disponible"); listo(null) }
+    }
+
+    private fun fotoLista(res: Int, data: Intent?) {
+        val (carpeta, camara, listo) = fotoPendiente ?: return; fotoPendiente = null
+        if (res != RESULT_OK) { listo(null); return }
+        val origen = data?.data
+        val nombre = "foto-" + java.lang.Long.toString(System.currentTimeMillis(), 36) + ".jpg"
+        val destino = File(carpeta, nombre)
+        avisar("Guardando la foto…")
+        io.execute {
+            val ok = try {
+                if (camara) Fotos.guardar({ archivoCamara().takeIf { it.length() > 0 }?.inputStream() }, destino)
+                else origen != null && Fotos.guardar({ contentResolver.openInputStream(origen) }, destino)
+            } catch (e: Throwable) { Registro.log("Foto falló: $e"); false }
+            if (camara) archivoCamara().delete()
+            runOnUiThread { if (ok) listo(nombre) else { avisar("No se pudo leer la foto"); listo(null) } }
+        }
+    }
+
     @Deprecated("Resultado del selector de archivos")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(req, res, data)
+        if (req == FOTO) { fotoLista(res, data); return }
         if (req != GUARDAR) return
         val (datos, formato) = pendiente ?: return; pendiente = null
         val uri = data?.data ?: return
