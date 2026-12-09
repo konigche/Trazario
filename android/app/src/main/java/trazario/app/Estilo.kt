@@ -146,6 +146,11 @@ object Iconos {
         "cortehoja" to p("M3.5 20h17", "M5.5 20V10.2L12 5l6.5 5.2V20", "M5.5 13.5h13", "M8 13.5 5.5 16M11 13.5 8 17M14 13.5l-3 3.5M17 13.5l-3 3.5"),
         "duplicar" to listOf(El.Rect(8.5f, 8.5f, 11.5f, 11.5f, 2f), El.P("M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5")),
         "voltear" to p("M5 8.5h14", "M15.5 5 19 8.5 15.5 12", "M19 15.5H5", "M8.5 12 5 15.5 8.5 19"),
+        // 2.7: alargar hasta el muro, redondear esquina, unir en esquina y diagonal del cuarto
+        "alargar" to p("M4 12h12", "M12.5 8.5 16 12l-3.5 3.5", "M19.5 4.5v15"),
+        "redondear" to p("M5 19.5v-6a8.5 8.5 0 0 1 8.5-8.5h6"),
+        "esquina" to listOf(El.P("M5 19.5V5h14.5"), El.Circ(5f, 5f, 1.8f)),
+        "diagonal" to p("M5 5h14v14H5z", "M5 19 19 5"),
         "chevronDer" to p("M9.5 5.5 16 12l-6.5 6.5"),
         "ajustes" to listOf(El.Circ(12f, 12f, 3f), El.P("M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"), El.Circ(12f, 12f, 6.3f)),
         "foto2" to listOf(El.Rect(3.5f, 5.5f, 17f, 13f, 2f), El.Circ(9f, 10.5f, 1.6f), El.P("M20.5 15.5l-4.5-4.5-8 8")),

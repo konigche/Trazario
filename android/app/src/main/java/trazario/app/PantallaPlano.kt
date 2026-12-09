@@ -106,6 +106,10 @@ class PantallaPlano(
     private val aFoto = BotonAccion(ctx, "foto", "Foto")
     private val aGirar = BotonAccion(ctx, "girar", "Girar")
     private val aDuplicar = BotonAccion(ctx, "duplicar", "Duplicar")
+    private val aAlargar = BotonAccion(ctx, "alargar", "Alargar")
+    private val aRedondear = BotonAccion(ctx, "redondear", "Redondear")
+    private val aEsquina = BotonAccion(ctx, "esquina", "Esquina")
+    private val aDiagonal = BotonAccion(ctx, "diagonal", "Diagonal")
     private val aBorrar = BotonAccion(ctx, "trash", "Borrar", peligro = true)
     /** Capa a pantalla completa (diálogo de nombre); el lápiz no dibuja debajo. */
     private var capa: View? = null
@@ -154,6 +158,7 @@ class PantallaPlano(
         barra.agregar(alcance, 40); barra.agregar(aVano, 90); barra.agregar(aLocal, 85); barra.agregar(aCara, 50)
         barra.agregar(aMedidas, 95); barra.agregar(aAbatir, 60); barra.agregar(aMano, 55)
         barra.agregar(aEditar, 95); barra.agregar(aFoto, 70); barra.agregar(aGirar, 60); barra.agregar(aDuplicar, 65)
+        barra.agregar(aAlargar, 80); barra.agregar(aRedondear, 80); barra.agregar(aEsquina, 82); barra.agregar(aDiagonal, 75)
         barra.agregar(aBorrar, 100)
         barra.mas.alTocar = { alternarPopover("mas") }
         barra.cerrar.alTocar = { cerrarPopover(); pl.quitarSeleccion(); actualizar() }
@@ -166,6 +171,10 @@ class PantallaPlano(
         aFoto.alTocar = { pl.selElemento()?.foto?.takeIf { it.isNotEmpty() }?.let { verFoto(it) } }
         aGirar.alTocar = { pl.girarElem(); actualizar() }
         aDuplicar.alTocar = { pl.otroIgual(); actualizar() }
+        aAlargar.alTocar = { pl.alargar(); actualizar() }
+        aRedondear.alTocar = { pl.pedirRadio(); actualizar() }
+        aEsquina.alTocar = { pl.unirEsquina(); actualizar() }
+        aDiagonal.alTocar = { pl.pedirDiagonal(); actualizar() }
         pl.alNota = { e -> h.post { abrirNota(e.id) } }
         aVano.alTocar = { alternarPopover("vanos") }
         aLocal.alTocar = { alternarPopover("local") }
@@ -187,8 +196,6 @@ class PantallaPlano(
         pl.alGuardar = { guardarPronto() }
         pl.alPrefs = { acciones.prefsCambiadas(it) }
         plano.zonasExcluidas = { zonas() }
-        // M16: la pasada de calidad repinta solo los menús visibles (y lo que llevan dentro)
-        plano.alMenusNitidos = { for (v in listOfNotNull(pHist, pTop, pMenu, pZoom, barra, teclado, popover, capa, visor, aviso)) if (v.visibility == VISIBLE) invalidarTodo(v) }
         plano.permitirViwoods = prefs.tinta != "basica"
         plano.alListo = { arrancar() }
         plano.alClicBoton = { acc -> clicBoton(acc) }
@@ -256,11 +263,7 @@ class PantallaPlano(
     var esEjemplo = false
 
     // ---------- estado → controles (ui() de la web) ----------
-    /** M16: invalida una vista y todo lo que lleva dentro. */
-    private fun invalidarTodo(v: View) { v.invalidate(); if (v is ViewGroup) for (i in 0 until v.childCount) invalidarTodo(v.getChildAt(i)) }
-
     fun actualizar() {
-        plano.nitidezPronto()
         val e = pl.estadoUi()
         for ((t, b) in herramientas) b.activo = e.tool == t
         for (b in grosores) b.activo = Js.abs(b.th - e.grosorActivo) < 1e-6
@@ -285,6 +288,7 @@ class PantallaPlano(
         val gira = esElem && (el == "simbolo" || el == "corte" || (el == "mueble" && Muebles.gira(e.elemClave)))
         ver(aEditar, esElem && el != "simbolo" && el != "terreno"); ver(aFoto, esElem && e.elemFoto)
         ver(aGirar, gira); ver(aDuplicar, esElem && (el == "simbolo" || el == "mueble"))
+        ver(aAlargar, e.puedeAlargar); ver(aRedondear, e.puedeRedondear); ver(aEsquina, e.puedeEsquina); ver(aDiagonal, e.puedeDiagonal)
         ver(aBorrar, !((e.modoSel == "punto" && !e.puedeBorrarPunto) || poniendo || esCuarto))
         val (icE, txE) = when (el) { "eje" -> "lapiz" to "Nombre"; "corte" -> "lapiz" to "Letra"; "nivel", "nivelz" -> "regla" to "Valor"; "mueble" -> "regla" to "Medidas"; else -> "lapiz" to "Editar" }
         if (aEditar.icono != icE) { aEditar.icono = icE; aEditar.invalidate() }; aEditar.etiqueta = txE
@@ -408,6 +412,10 @@ class PantallaPlano(
             aFoto -> ops.add(Triple("Ver la foto", "foto", { cerrarYActualizar(); aFoto.alTocar?.invoke() }))
             aGirar -> ops.add(Triple(if (e.elem == "corte") "Voltear hacia dónde mira" else "Girar 90°", aGirar.icono, { cerrarYActualizar(); pl.girarElem() }))
             aDuplicar -> ops.add(Triple("Poner otro igual", "duplicar", { cerrarYActualizar(); pl.otroIgual() }))
+            aAlargar -> ops.add(Triple("Alargar hasta el muro", "alargar", { cerrarYActualizar(); pl.alargar() }))
+            aRedondear -> ops.add(Triple("Redondear la esquina", "redondear", { cerrarPopover(); pl.pedirRadio(); actualizar() }))
+            aEsquina -> ops.add(Triple("Unir en esquina con la punta cercana", "esquina", { cerrarYActualizar(); pl.unirEsquina() }))
+            aDiagonal -> ops.add(Triple("Corregir con la diagonal", "diagonal", { cerrarPopover(); pl.pedirDiagonal(); actualizar() }))
             aMedidas -> ops.add(Triple("Medidas", "regla", { cerrarYActualizar(); aMedidas.alTocar?.invoke() }))
             aEditar -> ops.add(Triple(aEditar.etiqueta, aEditar.icono, { cerrarYActualizar(); aEditar.alTocar?.invoke() }))
             aBorrar -> ops.add(Triple("Borrar", "trash", { aBorrar.alTocar?.invoke() }))

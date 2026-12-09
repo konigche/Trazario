@@ -53,6 +53,14 @@ data class EstadoUi(
     val elemClave: String = "",
     /** Lo que se va a poner con el siguiente toque o trazo (ver [Plano.colocando]). */
     val colocando: String? = null,
+    /** 2.7: alargar las puntas sueltas hasta el muro de enfrente (extend). */
+    val puedeAlargar: Boolean = false,
+    /** 2.7: el punto elegido es una esquina de dos lados rectos: se puede redondear (fillet con radio). */
+    val puedeRedondear: Boolean = false,
+    /** 2.7: el punto elegido es una punta suelta con otra punta suelta cerca: se pueden unir en esquina (fillet 0). */
+    val puedeEsquina: Boolean = false,
+    /** 2.7: el punto elegido es de un cuarto de 4 lados: se puede corregir con la diagonal medida. */
+    val puedeDiagonal: Boolean = false,
 )
 
 /** Lo que muestra el teclado flotante (setupPad/showVal). */
@@ -1651,6 +1659,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (e.tipo == "mueble") return elems.firstOrNull { it.id == e.vano }?.let { if (f == "fon") it.fondo else it.ancho } ?: 0.0
         val s = edS()
         if (e.tipo == "local") return s.altura.takeIf { it > 0 } ?: 2.50
+        if (e.tipo == "radio") return 0.0
+        if (e.tipo == "diag") { val B = e.base.firstOrNull { it.id == e.id } ?: s; return D(B.pts[e.i], B.pts[(e.i + 2) % 4]) }
         if (e.tipo == "vano") {
             val v = s.vanos.getOrNull(e.vano) ?: return 0.0; val g = vanoGeo(s, v)
             return when (f) {
@@ -1666,6 +1676,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     /** Campos del teclado según lo que se mide. */
     private fun camposEd(e: Edicion, s: Forma): List<Pair<String, String>> = when (e.tipo) {
         "local" -> listOf("alt" to "Altura")
+        "radio" -> listOf("rad" to "Radio")
+        "diag" -> listOf("dia" to "Diagonal")
         "vano" -> { val t = s.vanos.getOrNull(e.vano)?.tipo ?: "vano"
             listOf("anc" to "Ancho", "pos" to "Posición") + (if (Vano.esVentana(t)) listOf("alf" to "Alféizar", "din" to "Dintel") else listOf("din" to "Altura")) }
         else -> camposDe(s, e.i)
@@ -1694,6 +1706,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val s = byId(e.id) ?: return null; val i = e.i
         if (e.tipo == "local") return EstadoTeclado((s.nombre.ifEmpty { "Local" }) + " · altura de piso a plafón", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
             prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
+        if (e.tipo == "radio") return EstadoTeclado("Redondear la esquina · punto ${i + 1}", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
+            prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
+        if (e.tipo == "diag") return EstadoTeclado("Diagonal del punto ${i + 1} al ${(i + 2) % 4 + 1} · los lados no cambian", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
+            prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
         if (e.tipo == "vano") { val v = s.vanos.getOrNull(e.vano)
             return EstadoTeclado("${Vano.nombre(v?.tipo ?: "vano")} · lado ${i + 1}", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
                 prefs.ajuste, null, false, e.aviso, filaAncla = "Medir desde", filaAjuste = false, curva = false) }
@@ -1719,6 +1735,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 // lo que se apoya en el piso (alzado) crece hacia arriba: la base no se mueve
                 elems[k] = if (f == "fon") (if (Muebles.seApoya(m.clave)) m.copy(fondo = v, y = m.y + m.fondo / 2 - v / 2) else m.copy(fondo = v)) else m.copy(ancho = v) }
             render(); return }
+        if (e.tipo == "radio") { shapes = deepCopy(e.base); val f = edS(); e.aviso = null
+            e.vals["rad"]?.let { r -> if (r > 0) conVanos { e.aviso = redondear(f, e.i, r) } }; follow(setOf(f.id)); render(); return }
+        if (e.tipo == "diag") { shapes = deepCopy(e.base); val f = edS()
+            e.aviso = e.vals["dia"]?.let { d -> aplicarDiagonal(f, e.i, d) }; follow(setOf(f.id)); render(); return }
         if (e.tipo != "lado") { shapes = deepCopy(e.base); aplicarMedidaExtra(e, edS()); render(); return }
         shapes = deepCopy(e.base); val s = edS(); val i = e.i; val V = e.vals
         if (compat) {
@@ -1781,6 +1801,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val e = ed ?: return
         if (!ok) { restaurar(e.start); if (e.guardado && undoS.isNotEmpty()) undoS.removeAt(undoS.size - 1) }
         else if (e.guardado && undoS.isNotEmpty() && snap() == undoS[undoS.size - 1]) undoS.removeAt(undoS.size - 1)
+        // 2.7: al redondear, los vértices se recorren: el punto elegido ya no es el mismo
+        if (e.tipo == "radio") { selPunto = null; selLado = null }
         ed = null; padVisible = false; changed()
     }
 
@@ -1798,7 +1820,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val e = ed ?: return
         if (compat) { e.anc = a; prefs.anc = a; alPrefs(prefs); applyPad(); alUi(); return }
         if (e.tipo == "vano") { if (e.vals.isNotEmpty()) bake(); e.anc = a; setupPad(); render(); alUi(); return }
-        if (e.tipo == "local" || e.tipo == "nivel" || e.tipo == "mueble" || e.tipo == "cuarto") return
+        if (e.tipo == "local" || e.tipo == "nivel" || e.tipo == "mueble" || e.tipo == "cuarto" || e.tipo == "radio" || e.tipo == "diag") return
         if (e.anclaForzada != null || e.bloqueado) return // #28: el extremo pegado manda
         e.anc = a; if (e.vals.isNotEmpty()) { marcarCambio(); applyPad() } else render(); alUi()
     }
@@ -1891,7 +1913,11 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             puedeBorrarPunto = punto != null && s != null && s.pts.size > (if (s.closed) 3 else 2),
             puedeVano = !compat && esPlanta && s != null && vano == null && punto == null && ladoParaVano(s) != null,
             esLocal = !compat && esPlanta && s != null && s.closed && vano == null && punto == null,
-            vanoAbatible = vano != null && (vano.tipo == "puerta" || vano.tipo == "doble"), colocando = colocando)
+            vanoAbatible = vano != null && (vano.tipo == "puerta" || vano.tipo == "doble"), colocando = colocando,
+            puedeAlargar = !compat && s != null && vano == null && e == null && puntasAlargables(s, punto).isNotEmpty(),
+            puedeRedondear = !compat && s != null && punto != null && e == null && esEsquinaRecta(s, punto),
+            puedeEsquina = !compat && s != null && punto != null && e == null && parejaEsquina(s, punto) != null,
+            puedeDiagonal = !compat && s != null && punto != null && e == null && s.closed && s.pts.size == 4)
     }
 
     fun elegirHerramienta(t: String) { tool = t; if (t != "pen") { selId = null; selElem = null; colocando = null; render() }; ui() }
@@ -2409,6 +2435,172 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** Quita el punto elegido: los dos lados que llegaban a él se vuelven uno recto. */
+    // ---------- 2.7: alargar, empalme (redondear y esquina) y diagonal ----------
+
+    /** Punta [end] (0 inicio, 1 final) de un trazo abierto: su punto, el anterior y si el lado de la punta es recto. */
+    private fun punta(s: Forma, end: Int): Triple<Pt, Pt, Boolean> {
+        val n = s.pts.size
+        return if (end == 0) Triple(s.pts[0], s.pts[1], Js.o0(s.bulge.getOrNull(0)) == 0.0)
+        else Triple(s.pts[n - 1], s.pts[n - 2], Js.o0(s.bulge.getOrNull(segN(s) - 1)) == 0.0)
+    }
+
+    /** Hasta dónde llega la punta [end] siguiendo su dirección: el primer muro o línea que encuentra (máx. 30 m). */
+    private fun destinoAlargar(s: Forma, end: Int): Pt? {
+        if (s.closed || s.pts.size < 2) return null
+        val (E, Q, recto) = punta(s, end); if (!recto) return null
+        val L = D(Q, E); if (L < 1e-6) return null
+        val F = Pt(E.x + (E.x - Q.x) / L * 30, E.y + (E.y - Q.y) / L * 30)
+        var mejor: Pt? = null; var md = Double.MAX_VALUE
+        fun probar(o: Forma, j: Int) { val (a, b, bu) = segAB(o, j)
+            val S = segPts(a, b, bu, .02)
+            for (k in 0 until S.size - 1) { val X = cruceSegmentos(E, F, S[k], S[k + 1]) ?: continue
+                val d = D(E, X); if (d > 1e-4 && d < md) { md = d; mejor = X } } }
+        for (o in shapes) { if (o === s) continue; for (j in 0 until segN(o)) probar(o, j) }
+        // también un lado del mismo trazo que no sea el de la punta
+        val m = segN(s); for (j in 0 until m) if (j != (if (end == 0) 0 else m - 1)) probar(s, j)
+        return mejor
+    }
+
+    /** Las puntas sueltas que se pueden alargar: la del punto elegido, o las dos del trazo si no hay punto. */
+    fun puntasAlargables(s: Forma, punto: Int? = null): List<Int> {
+        if (s.closed) return emptyList()
+        val ends = when (punto) { null -> listOf(0, 1); 0 -> listOf(0); s.pts.size - 1 -> listOf(1); else -> emptyList() }
+        return ends.filter { end -> !tocaOtro(s, punta(s, end).first) && destinoAlargar(s, end) != null }
+    }
+
+    /** Alarga (extend) las puntas sueltas del trazo elegido hasta el muro de enfrente; quedan unidas en T. */
+    fun alargar() {
+        val s = sel() ?: return
+        val ends = puntasAlargables(s, selPunto?.takeIf { it < s.pts.size }); if (ends.isEmpty()) { alAviso("No hay un muro enfrente de la punta"); return }
+        commit()
+        conVanos {
+            for (end in ends) { val X = destinoAlargar(s, end) ?: continue
+                val n = s.pts.size; val j = if (end == 0) 0 else segN(s) - 1
+                if (end == 0) s.pts[0] = X else s.pts[n - 1] = X
+                if (j < s.fixed.size) s.fixed[j] = false }
+            partirEnUniones(s)
+        }
+        selPunto = null; selLado = null
+        alAviso(if (ends.size == 1) "Alargado hasta el muro" else "Puntas alargadas hasta los muros")
+        changed()
+    }
+
+    /** ¿El vértice k de s es una esquina entre dos lados rectos (no una punta)? */
+    fun esEsquinaRecta(s: Forma, k: Int): Boolean {
+        val n = s.pts.size; if (k >= n) return false
+        if (!s.closed && (k == 0 || k == n - 1)) return false
+        if (s.closed && n < 3) return false
+        val m = segN(s); val ji = (k - 1 + m) % m; val jo = k % m
+        if (Js.o0(s.bulge.getOrNull(ji)) != 0.0 || Js.o0(s.bulge.getOrNull(jo)) != 0.0) return false
+        val A = s.pts[(k - 1 + n) % n]; val P = s.pts[k]; val B = s.pts[(k + 1) % n]
+        val cr = (A.x - P.x) * (B.y - P.y) - (A.y - P.y) * (B.x - P.x)
+        return abs(cr) > 1e-9 * D(A, P) * D(B, P)
+    }
+
+    /** Abre el teclado flotante para redondear la esquina elegida con un radio (fillet). */
+    fun pedirRadio() {
+        val s = sel() ?: return; val k = selPunto ?: return; if (!esEsquinaRecta(s, k)) return
+        if (ed != null) closePad(true)
+        ed = Edicion(s.id, k, snap(), snap(), "rad", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "radio" }
+        setupPad(); padVisible = true; render(); placePad(); ui()
+    }
+
+    /**
+     * Redondea (fillet) la esquina k de s con radio r: los dos lados rectos se acortan hasta las tangentes y entre ellas
+     * va un arco (bulge). Devuelve un aviso si no cabe.
+     */
+    fun redondear(s: Forma, k: Int, r: Double): String? {
+        if (!esEsquinaRecta(s, k)) return "Solo en una esquina de dos lados rectos"
+        val n = s.pts.size; val m = segN(s)
+        val A = s.pts[(k - 1 + n) % n]; val P = s.pts[k]; val B = s.pts[(k + 1) % n]
+        val la = D(A, P); val lb = D(P, B)
+        val u1 = Pt((A.x - P.x) / la, (A.y - P.y) / la); val u2 = Pt((B.x - P.x) / lb, (B.y - P.y) / lb)
+        val th = Math.acos((u1.x * u2.x + u1.y * u2.y).coerceIn(-1.0, 1.0))
+        val t = r / Math.tan(th / 2)
+        val tMax = Js.min(la, lb) - 1e-3
+        if (t > tMax) return "No cabe: el radio máximo es ${Js.toFixed(tMax * Math.tan(th / 2), 2)} m"
+        val T1 = Pt(P.x + u1.x * t, P.y + u1.y * t); val T2 = Pt(P.x + u2.x * t, P.y + u2.y * t)
+        val ji = (k - 1 + m) % m
+        insertarVertice(s, ji, T1)
+        val iT1 = ji + 1; val iP = (iT1 + 1) % s.pts.size
+        s.pts[iP] = T2
+        // el arco se abre hacia la esquina: signo según la normal izquierda del lado T1→T2
+        val c = D(T1, T2); val nx = -(T2.y - T1.y) / c; val ny = (T2.x - T1.x) / c
+        val mx = (T1.x + T2.x) / 2; val my = (T1.y + T2.y) / 2
+        val sg = if ((P.x - mx) * nx + (P.y - my) * ny >= 0) 1.0 else -1.0
+        s.bulge[iT1] = sg * Math.tan((Math.PI - th) / 4)
+        // los lados vecinos cambiaron de medida
+        s.fixed[ji] = false; s.fixed[iT1] = false; s.fixed[iT1 % segN(s)] = false; s.fixed[(iT1 + 1) % segN(s)] = false
+        return null
+    }
+
+    /** Para unir en esquina: otra punta suelta a menos de 2 m cuyo lado recto corta al de la punta k (y dónde). */
+    fun parejaEsquina(s: Forma, k: Int): Pair<Pair<Forma, Int>, Pt>? {
+        if (s.closed) return null
+        val end = when (k) { 0 -> 0; s.pts.size - 1 -> 1; else -> return null }
+        val (E, Q, recto) = punta(s, end); if (!recto || tocaOtro(s, E)) return null
+        var mejor: Pair<Pair<Forma, Int>, Pt>? = null; var md = 2.0
+        for (o in shapes) { if (o === s || o.closed) continue
+            for (oe in listOf(0, 1)) { val (F, R, ok) = punta(o, oe); if (!ok || D(E, F) >= md || tocaOtro(o, F)) continue
+                val X = interLines(E, Pt(E.x - Q.x, E.y - Q.y), F, Pt(F.x - R.x, F.y - R.y)) ?: continue
+                if (D(X, E) > 5 || D(X, F) > 5) continue
+                // la esquina no puede comerse el lado entero
+                if (D(X, Q) < 1e-3 || D(X, R) < 1e-3) continue
+                md = D(E, F); mejor = (o to oe) to X } }
+        return mejor
+    }
+
+    /** Une en esquina (fillet 0) la punta elegida con la punta suelta más cercana: las dos llegan al cruce y se sueldan. */
+    fun unirEsquina() {
+        val s = sel() ?: return; val k = selPunto ?: return
+        val (par, X) = parejaEsquina(s, k) ?: run { alAviso("No hay otra punta suelta cerca"); return }
+        val (o, oe) = par
+        commit()
+        conVanos {
+            if (k == 0) s.pts[0] = X else s.pts[s.pts.size - 1] = X
+            if (oe == 0) o.pts[0] = X else o.pts[o.pts.size - 1] = X
+            val js = if (k == 0) 0 else segN(s) - 1; s.fixed[js] = false
+            val jo = if (oe == 0) 0 else segN(o) - 1; o.fixed[jo] = false
+            val i = shapes.indexOf(s); shapes.removeAt(i)
+            val u = weld(s); shapes.add(Js.min(i.toDouble(), shapes.size.toDouble()).toInt(), u); selId = u.id
+        }
+        selPunto = null; selLado = null
+        alAviso("Esquina unida")
+        changed()
+    }
+
+    /** Abre el teclado flotante para escribir (o medir con el láser) la diagonal del cuarto de 4 lados. */
+    fun pedirDiagonal() {
+        val s = sel() ?: return; val k = selPunto ?: return; if (!s.closed || s.pts.size != 4) return
+        if (ed != null) closePad(true)
+        ed = Edicion(s.id, k, snap(), snap(), "dia", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "diag" }
+        setupPad(); padVisible = true; render(); placePad(); ui()
+    }
+
+    /**
+     * Corrige un cuarto de 4 lados con su diagonal medida (del punto k al k+2): los cuatro lados conservan su medida y
+     * cambian los ángulos. Quedan fijos el punto k y la dirección de su lado. Devuelve un aviso si no cierra.
+     */
+    fun aplicarDiagonal(s: Forma, k: Int, d: Double): String? {
+        if (!s.closed || s.pts.size != 4) return "Solo en cuartos de 4 lados"
+        val P = (0 until 4).map { s.pts[(k + it) % 4] }
+        val a = D(P[0], P[1]); val b = D(P[1], P[2]); val c = D(P[2], P[3]); val e = D(P[3], P[0])
+        val min = Js.max(abs(a - b), abs(c - e)); val max = Js.min(a + b, c + e)
+        if (d <= min + 1e-6 || d >= max - 1e-6) return "No cierra: la diagonal debe medir entre ${Js.toFixed(min, 2)} y ${Js.toFixed(max, 2)} m"
+        fun cruz(o: Pt, p: Pt, q: Pt) = (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)
+        val s1 = Js.sign(cruz(P[0], P[2], P[1])); val s3 = Js.sign(cruz(P[0], P[2], P[3]))
+        fun girar(v: Pt, g: Double) = Pt(v.x * Math.cos(g) - v.y * Math.sin(g), v.x * Math.sin(g) + v.y * Math.cos(g))
+        val u = Pt((P[1].x - P[0].x) / a, (P[1].y - P[0].y) / a)
+        val al = Math.acos(((a * a + d * d - b * b) / (2 * a * d)).coerceIn(-1.0, 1.0))
+        var w = girar(u, al); var N2 = Pt(P[0].x + w.x * d, P[0].y + w.y * d)
+        if (Js.sign(cruz(P[0], N2, P[1])) != s1) { w = girar(u, -al); N2 = Pt(P[0].x + w.x * d, P[0].y + w.y * d) }
+        val be = Math.acos(((d * d + e * e - c * c) / (2 * d * e)).coerceIn(-1.0, 1.0))
+        var v = girar(w, be); var N3 = Pt(P[0].x + v.x * e, P[0].y + v.y * e)
+        if (Js.sign(cruz(P[0], N2, N3)) != s3) { v = girar(w, -be); N3 = Pt(P[0].x + v.x * e, P[0].y + v.y * e) }
+        s.pts[(k + 2) % 4] = N2; s.pts[(k + 3) % 4] = N3
+        return null
+    }
+
     fun borrarPunto() {
         val s = sel() ?: return; val v = selPunto ?: return; val n = s.pts.size
         if (v >= n || n <= (if (s.closed) 3 else 2)) return

@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **2.6** (versionCode 18, rama `claude/project-thread-iiub2f`) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **2.7** (versionCode 19, rama `claude/project-thread-iiub2f`) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
 > (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
@@ -90,16 +90,19 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **2.5, interfaz:** menú ☰, Biblioteca única, barra de lo elegido con nombres, vegetación, hojas de alzado y corte
   (§3.4).
 - **2.6:** recortar con la goma como TRIM (si el gesto empieza en una punta que se pasa, solo quita puntas; la L
-  recortada se suelda), áreas ocultables (☰ → Vista → Áreas), M16 menús nítidos, cotas ~19 % más rápidas al soltar
-  con el mismo dibujo exacto.
+  recortada se suelda), áreas ocultables (☰ → Vista → Áreas), cotas ~19 % más rápidas al soltar con el mismo dibujo
+  exacto. (M16 menús nítidos se quitó en 2.7: parpadeaba.)
+- **2.7:** en la barra de lo elegido: **Alargar** (punta suelta hasta el muro de enfrente), **Redondear** (esquina con
+  radio en el teclado), **Esquina** (dos puntas sueltas cercanas al cruce, soldadas) y **Diagonal** (cuarto de 4
+  lados corregido con su diagonal; los lados no cambian).
 
 ### 1.4 Lo que falta confirmar en el dispositivo
 
 Rafael probó en la Viwoods hasta 2.3/2.4: el trazo «se siente nativo» (2.2) y «casi instantáneo» (2.3). Lo siguiente
 **no se ha confirmado** en el dispositivo real; pregúntale antes de darlo por bueno:
 
-- 2.4.1, 2.5 y 2.6 completas (menús nuevos, Biblioteca, alzados y cortes, recorte con la goma, M16 menús nítidos):
-  falta que diga si le gustan.
+- 2.4.1, 2.5, 2.6 y 2.7 (menús nuevos, Biblioteca, alzados y cortes, recorte con la goma, alargar, redondear,
+  esquina, diagonal): falta que diga si le gustan.
 - M11/M12 (plano en 1 bit, quedarse en FAST) y M13–M15: si el refresco o el soltar se ven raros, apagar en el orden de
   `MEJORAS_TINTA_2.1.md`.
 - **Distanciómetro láser (Leica/Bosch): nunca probado con un equipo real.**
@@ -172,6 +175,7 @@ Pruebas que importan y por qué:
 - `RendimientoTest` / `SoltarTest` / `PerfilTest`: render ≈2 ms y soltar ≈1.5 ms en JVM. Si suben, algo se rompió.
 - `SeleccionTest`: lado, punto, dedo sobre cota, cotas ocultas.
 - `RecorteTest` (2.6): la goma como TRIM; mira los PNG en `/tmp/recorte`.
+- `EmpalmeTest` (2.7): alargar, redondear, esquina y diagonal; PNG en `/tmp/empalme`.
 - `HuellaPintadoTest` (2.6): huella de todo lo que pinta el núcleo. **Si optimizas el pintado sin querer cambiar el
   dibujo, la huella debe salir igual antes y después.** `BancoSoltarTest` da la mediana de soltar para comparar.
 
@@ -236,6 +240,8 @@ Rafael pide "nivel Apple o superior" y "que todo se vea hermoso". En tinta elect
 
 1. **Objetivos táctiles ≥ 44 dp** (en obra se usa de pie, con una mano).
 2. **Sin animaciones** ni transiciones; la tinta electrónica las vuelve fantasmas.
+2b. **Nunca cambies el modo del panel (FAST/GL16) para que la interfaz se vea mejor**: en 2.6 (M16) eso parpadeaba
+   al acercar y alejar el lápiz y Rafael lo rechazó.
 3. Estado activo con **forma** (fondo negro, icono distinto, tachado), nunca solo con color o sombra.
 4. Nada tapa el dibujo sin necesidad: popovers al costado, teclado junto a la cota, barra recogible.
 5. Textos cortos, en español natural, sin jerga de programación ("Solo este muro", no "Alcance: segmento").
@@ -436,9 +442,8 @@ Hace el levantamiento más rápido y más completo.
 
 ### 6.1 Siguiente trabajo
 
-1. Que Rafael pruebe 2.5 y 2.6 en la Viwoods (menús nítidos M16, recorte con la goma) y ajustar según lo que diga.
-2. Alargar (extend) y empalme (fillet): Rafael los pidió sin saber la forma; se le propusieron gestos (bitácora 2.6).
-   Implementar según lo que elija.
+1. Que Rafael pruebe 2.7 en la Viwoods (recorte con la goma, alargar, redondear, esquina, diagonal) y ajustar.
+2. Diagonal en cuartos de más de 4 lados y la diagonal medida como cota visible.
 3. Probar el distanciómetro con el láser real de Rafael (pedir modelo exacto y el registro).
 4. Recuperar una libreta desde el respaldo (`datos/` con `ACTION_OPEN_DOCUMENT_TREE`).
 5. `INSERT` (bloques con nombre) en el escritor DWG para puertas, ventanas, muebles y símbolos.

@@ -6,9 +6,9 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.6** (versionCode 18, rama `claude/project-thread-iiub2f`, 2026-12-09).
-Última probada por Rafael en la Viwoods: **2.4** (dijo «casi instantáneo» de 2.3; 2.4.1, 2.5 y 2.6 sin opinión aún).
-`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 está en su rama con PR abierto.
+**Última versión: 2.7** (versionCode 19, rama `claude/project-thread-iiub2f`, 2026-12-09).
+Última probada por Rafael en la Viwoods: **2.6** (M16 «Menús nítidos» parpadeaba al acercar y alejar el lápiz: se quitó en 2.7).
+`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 y 2.7 están en su rama con el PR #4 abierto.
 
 ## Ramas
 
@@ -19,7 +19,7 @@
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 (recorte, áreas ocultables, M16, cotas más rápidas) | PR contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 y 2.7 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,40 @@ Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Entradas (lo más nuevo arriba)
 
+### 2.7 · 2026-12-09 · versionCode 19 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Se quitó M16 «Menús nítidos»** por completo: `PlanoView.kt` y `Lapiz.kt` quedaron idénticos a 2.5. El panel se
+     porta como en 2.5 (los botones siguen viéndose como en modo rápido).
+  2. **Alargar (extend):** con un trazo elegido (o la punta elegida), «Alargar» lleva cada punta suelta, en su dirección,
+     hasta el primer muro o línea de enfrente (máx. 30 m) y la deja unida en T (el muro de enfrente se parte ahí).
+  3. **Redondear (fillet con radio):** con un punto elegido que es esquina de dos lados rectos, «Redondear» abre el
+     teclado flotante con «Radio»; los lados se acortan hasta las tangentes y entre ellas va un arco (bulge). Si no
+     cabe, avisa con el radio máximo. Funciona en trazos abiertos y cuartos cerrados.
+  4. **Esquina (fillet 0):** con la punta suelta de un trazo elegida, si hay otra punta suelta a menos de 2 m, «Esquina»
+     lleva las dos al cruce de sus lados (alarga o recorta) y las suelda en un solo trazo.
+  5. **Diagonal:** con un punto de un cuarto de 4 lados elegido, «Diagonal» abre el teclado (o recibe el láser) con la
+     diagonal de ese punto al opuesto; los 4 lados conservan su medida, cambian los ángulos. Quedan fijos ese punto y
+     la dirección de su lado. Si es imposible, avisa entre qué medidas debe estar.
+- **Dónde:** `Plano.alargar`, `puntasAlargables`, `destinoAlargar`, `esEsquinaRecta`, `pedirRadio`, `redondear`,
+  `parejaEsquina`, `unirEsquina`, `pedirDiagonal`, `aplicarDiagonal`; teclado tipos `"radio"` y `"diag"`; `EstadoUi`
+  (`puedeAlargar`, `puedeRedondear`, `puedeEsquina`, `puedeDiagonal`); botones en la barra de lo elegido
+  (`PantallaPlano`) e iconos `alargar`, `redondear`, `esquina`, `diagonal` (`Estilo`).
+- **Decisiones de Rafael:** de M16: «Es justo lo que no quería, que cuando se acerque haya parpadeo y cuando se aleje
+  también, por eso te dije que solo afecte al lienzo. Si no se puede déjalo como estaba.» → se quitó. De lo propuesto:
+  «implementa lo que me dices» (alargar, redondear/esquina y diagonal, con los gestos propuestos en 2.6).
+- **Interpretaciones mías sin confirmar:** diagonal solo en cuartos de 4 lados (con más lados una diagonal no basta);
+  la esquina busca pareja a menos de 2 m y cruce a menos de 5 m.
+- **Lecciones:** M16 (pasar a GL16 y volver a FAST) hace parpadear el panel cada vez que el lápiz se acerca y se
+  aleja. **No cambiar el modo del panel para la interfaz.** Si se vuelve a intentar que los botones se vean mejor,
+  que sea sin tocar el modo (por ejemplo, botones dibujados ya en blanco y negro puros), con interruptor.
+- **Pruebas:** 115 pruebas de `:core` pasan. Nueva `EmpalmeTest` (alargar con deshacer, redondear en L con línea y
+  muro, radio que no cabe, redondear esquina de cuarto, esquina con puntas cortas y pasadas, diagonal que deja a
+  escuadra un rombo y diagonal imposible); PNG en `/tmp/empalme`.
+- **APK:** `/mnt/project-files/apk/Trazario-viwoods-2.7.apk` y `Trazario-general-2.7.apk` (misma firma). **No usar
+  la 2.6** (trae M16).
+- **Pendiente para quien siga:** que Rafael pruebe alargar, redondear, esquina y diagonal; diagonal en cuartos de
+  más lados (pediría elegir el segundo punto); mostrar la diagonal medida como cota.
+
 ### 2.6 · 2026-12-09 · versionCode 18 · rama claude/project-thread-iiub2f
 - **Qué cambió:**
   1. **Recortar con la goma (como TRIM de AutoCAD).** Si la goma empieza sobre una «colita» (la punta de un trazo que
@@ -50,7 +84,7 @@ Cuando crees una rama nueva, agrégala a la tabla.
      limpia. Si la goma empieza sobre un muro normal, borra por partes como siempre. Aviso la primera vez.
   2. **Áreas ocultables** como las cotas: ☰ → Vista → «Áreas». Ocultas, al tocar un trazo o un cuarto se ve la suya.
      El nombre y la altura del local siempre se ven. El DXF, DWG y PDF no cambian (llevan sus áreas siempre).
-  3. **M16 «Menús nítidos»** (Ajustes → Lápiz y pantalla, encendida de fábrica, solo Viwoods): con M12 el panel se
+  3. **M16 «Menús nítidos»** (quitada en 2.7: parpadeaba) (Ajustes → Lápiz y pantalla, encendida de fábrica, solo Viwoods): con M12 el panel se
      quedaba en modo rápido y los botones se veían grises. Ahora, 900 ms quieto, pasa a GL16, repinta **solo los
      menús** y a los 450 ms vuelve a modo rápido. El lienzo no se invalida. Apagada = 2.5 exacto.
   4. **Cotas más rápidas:** `chocaEtiqueta` (dónde poner cada cota sin encimarla) descarta por distancia antes de
