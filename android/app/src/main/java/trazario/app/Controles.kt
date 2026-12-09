@@ -155,6 +155,8 @@ class Pastilla(ctx: Context, private val relleno: Int = 4, private val hueco: In
 
 /** .seg de la web: control segmentado gris con la opción elegida en blanco. `chico` = .seg.sm. */
 class Segmentado(ctx: Context, var opciones: List<Pair<String, String>>, val chico: Boolean = false) : View(ctx) {
+    /** Ancho fijo en dp (dentro de una pastilla, que mide sin límite); null = el ancho que le den. */
+    var anchoFijo: Int? = null; set(v) { if (field != v) { field = v; requestLayout() } }
     var elegido: String? = null; set(v) { if (field != v) { field = v; invalidate() } }
     var habilitado = true; set(v) { if (field != v) { field = v; invalidate() } }
     var alElegir: ((String) -> Unit)? = null
@@ -165,7 +167,7 @@ class Segmentado(ctx: Context, var opciones: List<Pair<String, String>>, val chi
 
     fun fijarOpciones(o: List<Pair<String, String>>) { if (o != opciones) { opciones = o; invalidate() } }
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), dp(if (chico) 32 else 36))
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(anchoFijo?.let { dp(it) } ?: MeasureSpec.getSize(w), dp(if (chico) 32 else 36))
 
     override fun onDraw(c: Canvas) {
         r.set(0f, 0f, width.toFloat(), height.toFloat()); p.color = Estilo.G3; p.style = Paint.Style.FILL

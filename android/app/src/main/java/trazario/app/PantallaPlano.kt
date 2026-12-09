@@ -71,6 +71,10 @@ class PantallaPlano(
     private val selTxt = Etiqueta(ctx)
     private val bCara = BotonIcono(ctx, "cara", "Cambiar cara del muro")
     private val pSel = Pastilla(ctx, relleno = 14, hueco = 6)
+    /** A qué se aplican el grosor y la referencia del trazo elegido: a todo el trazo o solo al muro tocado. */
+    private val alcance = Segmentado(ctx, listOf("todo" to "Todo el trazo", "uno" to "Solo este muro"), chico = true).apply { anchoFijo = 236 }
+    private val bBorrar = BotonIcono(ctx, "trash", "Borrar trazo")
+    private val bQuitar = BotonIcono(ctx, "x", "Quitar selección")
     // teclado, popovers, aviso
     private val teclado = Teclado(ctx) { k -> tecla(k) }
     private var popover: View? = null
@@ -94,10 +98,11 @@ class PantallaPlano(
         val zOut = BotonIcono(ctx, "minus", "Alejar"); val fit = BotonIcono(ctx, "fit", "Encuadrar"); val zIn = BotonIcono(ctx, "plus", "Acercar")
         pZoom.addView(zOut); pZoom.addView(fit); pZoom.addView(zIn)
         zOut.alTocar = { pl.alejar() }; zIn.alTocar = { pl.acercar() }; fit.alTocar = { pl.fit() }
-        pSel.addView(selTxt); pSel.addView(bCara)
-        val bBorrar = BotonIcono(ctx, "trash", "Borrar trazo"); val bQuitar = BotonIcono(ctx, "x", "Quitar selección")
+        pSel.addView(selTxt); pSel.addView(alcance); pSel.addView(bCara)
         pSel.addView(bBorrar); pSel.addView(bQuitar)
-        bBorrar.alTocar = { pl.borrarSeleccion() }; bQuitar.alTocar = { pl.quitarSeleccion() }; bCara.alTocar = { pl.cambiarCara() }
+        alcance.alElegir = { pl.elegirAlcance(it); actualizar() }
+        bBorrar.alTocar = { if (pl.estadoUi().modoSel == "punto") pl.borrarPunto() else pl.borrarSeleccion(); actualizar() }
+        bQuitar.alTocar = { pl.quitarSeleccion() }; bCara.alTocar = { pl.cambiarCara() }
         bLibreta.alTocar = { salir() }
         bDeshacer.alTocar = { pl.deshacer() }; bRehacer.alTocar = { pl.rehacer() }
         bAjustes.alTocar = { alternarPopover("ajustes") }
@@ -151,7 +156,14 @@ class PantallaPlano(
         bDeshacer.habilitado = e.puedeDeshacer; bRehacer.habilitado = e.puedeRehacer
         pSel.visibility = if (e.selVisible) VISIBLE else GONE
         selTxt.texto = e.selTexto ?: ""
-        bCara.visibility = if (e.puedeCambiarCara) VISIBLE else GONE
+        bCara.visibility = if (e.puedeCambiarCara && e.modoSel != "punto") VISIBLE else GONE
+        alcance.visibility = if (e.modoSel == "punto") GONE else VISIBLE
+        alcance.elegido = if (e.modoSel == "uno") "uno" else "todo"
+        alcance.fijarOpciones(if (celular) listOf("todo" to "Todo", "uno" to "Este muro") else listOf("todo" to "Todo el trazo", "uno" to "Solo este muro"))
+        alcance.anchoFijo = if (celular) 168 else 236
+        selTxt.visibility = if (celular && e.modoSel != "punto") GONE else VISIBLE
+        bBorrar.visibility = if (e.modoSel == "punto" && !e.puedeBorrarPunto) GONE else VISIBLE
+        bBorrar.contentDescription = when (e.modoSel) { "punto" -> "Borrar punto"; else -> "Borrar trazo" }
         bAjustes.activo = popoverTipo == "ajustes"; bExportar.activo = popoverTipo == "exportar"
         val t = pl.teclado()
         if (pl.padVisible && t != null) {
