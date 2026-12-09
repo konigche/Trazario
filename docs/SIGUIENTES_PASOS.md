@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **1.5** (versionCode 6) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **1.6** (versionCode 7) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela junto con `HANDOFF.md` (modelo de datos y decisiones de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
 
@@ -49,7 +49,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - `PantallaPlano.kt`: pastillas flotantes (historial, herramientas, documento, zoom, selección), popovers, teclado, aviso, maquetación.
 - `Controles.kt`, `Estilo.kt` (colores, iconos SVG propios), `Ajustes.kt` (tarjetas, filas, Ajustes), `Teclado.kt`, `PantallaLibretas.kt` (inicio tipo libreta), `Tinta.kt` (puente por reflexión a `ENoteSetting` y `Registro`), `Medidor.kt` (tiempos por trazo al registro), `Exportar.kt`.
 
-### 1.3 Lo que ya funciona (1.5)
+### 1.3 Lo que ya funciona (1.6)
 
 - Trazo a mano alzada → rectas y curvas, orto, corrección ajustable.
 - Muros 10–30 cm, línea de referencia interior/eje/exterior (por defecto interior), por trazo o **solo un muro**.
@@ -67,7 +67,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 
 Nada de lo siguiente se ha visto en la Viwoods real, solo en pruebas de JVM y revisión de código. Pregúntale a Rafael antes de darlo por bueno:
 
-- Que ya no haya toques fantasma (1.3) y que arrastrar un vértice no cierre la app (1.4).
+- Que la tinta rápida dibuje trazos largos completos (1.6 deshizo la regresión de 1.5, ver §4.2), que no vuelvan los toques fantasma y que arrastrar un vértice no cierre la app (1.4).
 - Icono con fondo blanco en el lanzador de Viwoods.
 - Que el muro y las cotas aparezcan "al instante" al soltar (1.4) y que la barra recogida y las cotas ocultas (1.5) se sientan bien.
 - El registro (`Ajustes → Registro de diagnóstico`) ahora guarda los **cierres de la app** con su traza: pídeselo si algo falla.
@@ -191,19 +191,29 @@ Secuencia al bajar el lápiz (`PlanoView.empezarEscritura`):
 
 - **Nunca** `renderWriting` de pantalla completa ni sobre los controles flotantes: parpadea todo. Recorta con `Region.Op.DIFFERENCE` alrededor de las pastillas (`zonasExcluidas`).
 - **Sin `invalidate` durante el trazo.** La capa rápida conserva la tinta provisional.
-- Al soltar, se reenvían por la capa rápida **solo** los rectángulos que tuvieron tinta más la zona que cambió (`zonaCambio`: caja de las formas modificadas + 64 dp). Así el muro con grosor y las cotas aparecen al instante sin refresco completo.
+- Al soltar, se reenvían por la capa rápida **solo** los rectángulos que tuvieron tinta más la zona que cambió (`zonaCambio`: caja de las formas modificadas + 64 dp), y esa zona solo si ocupa menos de un tercio de la pantalla. Así el muro con grosor y las cotas aparecen al instante sin refresco completo.
+- Orden al soltar (el de 1.2, probado): `finEscritura()` (onWritingEnd), luego `pl.up` y el plano final por la capa rápida.
 - Un `invalidate` 900 ms después de soltar deja el plano firme (la capa rápida termina su refresco antes).
 - Al arrastrar un vértice, el render se **agrupa una vez por cuadro** (`alPedirPintar` → `postOnAnimation` → `pintarPedido`) y en modo ligero (`rapido`: trazos simples, cotas solo del trazo elegido). Un render completo por cada punto del digitalizador era lo que cerraba la app.
 
-### 4.2 Toques fantasma
+### 4.2 Toques fantasma y la regresión de 1.5 (lección importante)
 
-Síntoma (1.2): la Viwoods trazaba sin que el lápiz tocara, y seguía así al reabrir la app. Defensa actual en `PlanoView`:
+Síntoma (1.2): la Viwoods trazaba sin que el lápiz tocara, y seguía así al reabrir la app.
 
-- Un trazo nativo empieza en **"espera"** y solo se confirma cuando Android también reporta `ACTION_DOWN` del lápiz.
-- Si Android dice que el lápiz está en el aire (`onHoverEvent`), el trazo en espera se descarta y uno abierto se cierra.
-- Se piden 2 eventos con presión ≥ 6 para empezar y 6 sin presión para terminar.
-- Si Android no manda nada del aire en 500 ms (`androidMudo`), se confirma a los 250 ms.
+**Lo que salió mal (1.3 a 1.5):** para frenar los fantasmas, el trazo rápido esperaba a que Android confirmara el toque (`ACTION_DOWN`) y se cerraba si Android decía "lápiz en el aire" (`onHoverEvent`) o si el digitalizador mandaba `HOVER_ENTER/EXIT`. En la Viwoods eso **cortaba los trazos reales**: Rafael solo dibujaba un momento y la tinta se detenía. La causa es que la Viwoods reporta el lápiz que escribe como **HOVER con presión**, tanto al oyente de `ENoteSetting` como a Android. Para Android, "hover" no quiere decir "en el aire".
+
+**Defensa actual (1.6), que no corta trazos:**
+
+- Para empezar se piden 2 eventos seguidos con presión > 6 (de 1024). Esto frena el ruido de presión del lápiz que se acerca.
+- El trazo termina con `ACTION_UP` del digitalizador o con 10 eventos seguidos sin presión.
+- `HOVER_ENTER/EXIT` y los eventos de Android **no** cortan ni descartan trazos. Solo se registran los primeros hovers de Android durante un trazo, para diagnóstico.
 - Al pausar la app se apaga la escritura; al volver se reconfigura.
+
+**Reglas que salen de esto:**
+
+1. Nunca uses los eventos de Android para decidir si el lápiz toca en la Viwoods. Usa solo la presión del digitalizador.
+2. Si cambias algo de la entrada del lápiz, sube primero una APK **solo con ese cambio** y pide a Rafael que dibuje varios trazos largos y suaves antes de juntarlo con otras cosas. Las pruebas de JVM no ven este tipo de fallas.
+3. Si Rafael dice "antes funcionaba bien", compara con el último commit que él probó (1.2 = `985d5e7`) y vuelve a ese comportamiento antes de inventar otra cosa.
 
 Si reaparece: pide el registro (cada trazo anota puntos, retraso y si fue fantasma) y como paliativo apagar **Tinta rápida** en Ajustes y reiniciar la tableta.
 

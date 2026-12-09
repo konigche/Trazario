@@ -267,7 +267,11 @@ class PantallaPlano(
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val W = r - l; val H = b - t; val angosta = W / Estilo.densidad <= 820
+        val W = r - l; val H = b - t
+        // las pastillas de los lados bajan a la segunda fila si la barra de arriba no cabe entre ellas
+        // (la barra desplegada con el botón de recoger se encimaba con la de la derecha)
+        val lados = maxOf(pHist.measuredWidth, pDoc.measuredWidth) + dp(12) + dp(8)
+        val angosta = W / Estilo.densidad <= 820 || (W - pTop.measuredWidth) / 2 < lados
         plano.layout(0, 0, W, H)
         fun pon(v: View, x: Int, y: Int) = v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight)
         val arriba = dp(if (angosta) 68 else 12)

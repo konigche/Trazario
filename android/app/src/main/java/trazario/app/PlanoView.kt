@@ -227,7 +227,9 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         // alrededor de los menús. El refresco normal de Android llega después y deja los grises finos.
         pl.zonaCambio?.let { z ->
             val r = Rect((z[0] * k).toInt(), (z[1] * k).toInt(), (z[2] * k).toInt() + 1, (z[3] * k).toInt() + 1)
-            if (r.intersect(0, 0, width, height)) {
+            // si la zona es grande (más de un tercio de la pantalla) se deja al refresco normal: mandar casi toda la
+            // pantalla por la capa rápida es lo que la regla de la Viwoods prohíbe
+            if (r.intersect(0, 0, width, height) && r.width().toLong() * r.height() <= width.toLong() * height / 3) {
                 val reg = android.graphics.Region(r)
                 for (zz in zonas) reg.op(zz, android.graphics.Region.Op.DIFFERENCE)
                 val it = android.graphics.RegionIterator(reg); val q = Rect()
@@ -302,12 +304,13 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                     if (++conPresion < 2) return
                     accion = MotionEvent.ACTION_DOWN
                 } else {
-                    // sin presión: no se dibuja; 6 seguidos terminan el trazo aunque no llegue ACTION_UP
-                    if (presion <= 0) { if (++sinPresion >= 6) soltarDigital(rx, ry, herr, botones, t); return }
+                    // sin presión: no se dibuja; 10 seguidos terminan el trazo aunque no llegue ACTION_UP
+                    if (presion <= 0) { if (++sinPresion >= 10) soltarDigital(rx, ry, herr, botones, t); return }
                     sinPresion = 0; accion = MotionEvent.ACTION_MOVE
                 }
             }
-            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_EXIT -> { conPresion = 0; if (trazoDigital) soltarDigital(rx, ry, herr, botones, t); return }
+            // como en 1.2: entrar o salir del aire no corta un trazo (cortarlo dejaba la tinta a medias)
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_EXIT -> { if (!trazoDigital) conPresion = 0; return }
         }
         val lx = (rx - origenX).toFloat(); val ly = (ry - origenY).toFloat()
         when (accion) {
@@ -381,8 +384,11 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         leerOrigen(); zonasCopia = zonasExcluidas()
         val lx = rx - origenX; val ly = ry - origenY
         if (lx < 0 || ly < 0 || lx >= width || ly >= height || zonasCopia.any { it.contains(lx, ly) }) { estadoNativo = "ignorado"; return }
+        // 1.6: se confirma al instante, como en 1.2. Esperar a Android (1.3–1.5) cortaba los trazos en la Viwoods,
+        // porque ahí Android ve el lápiz apoyado como "en el aire con presión". El umbral de presión del
+        // digitalizador (UMBRAL_PRESION, 2 eventos) es la defensa contra los toques fantasma.
         estadoNativo = "espera"
-        if (androidMudo || toqueAndroidMs >= inicioDigitalMs - 40) confirmar() else { h.removeCallbacks(confirmarTarde); h.postDelayed(confirmarTarde, 250) }
+        confirmar()
     }
 
     /** Android confirmó el lápiz apoyado (o no hay forma de saberlo): empieza el trazo en el núcleo. */
@@ -443,10 +449,10 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         nativoAvanzar(t)
         estadoNativo = null; finPendiente = false
         synchronized(candado) { vaciarLote() }
+        // orden de 1.2 (probado en la Viwoods): onWritingEnd primero, luego el plano final por la capa rápida
+        enote.finEscritura()
         soltadoEn = System.nanoTime(); Medidor.finTrazo()
         pl.up(ID_NATIVO); duenoLapiz = null; synchronized(candado) { dibujaDirecto = false }
-        // después de mandar el plano final por la capa rápida: onWritingEnd hace el refresco de calidad
-        enote.finEscritura()
         soltadoEn = 0L // por si no hubo repintado (p. ej. un toque del borrador sin cambios)
         gomaTemporal?.let { pl.tool = it; gomaTemporal = null }
     }
@@ -456,15 +462,15 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         val lapiz = e.getToolType(0).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
         if (lapiz) {
             aireAndroidMs = e.eventTime
-            if (e.eventTime > inicioDigitalMs + 30) when (estadoNativo) {
-                "espera" -> { descartar("Android: lápiz en el aire"); soltarSiAbierto() }
-                "dibuja" -> if (e.eventTime > inicioDigitalMs + 60) { Registro.log("Trazo cerrado por Android: el lápiz estaba en el aire"); Medidor.fantasmas++; soltarSiAbierto() }
-            }
+            // Solo diagnóstico: en la Viwoods Android manda HOVER con presión mientras el lápiz escribe, así que
+            // esto NO sirve para saber si el lápiz está en el aire (cerrar trazos aquí los cortaba en 1.3–1.5).
+            if (estadoNativo == "dibuja" && hoverRegistrados < 6) { hoverRegistrados++; Registro.log("Android hover durante trazo: acc=${e.actionMasked} p=${e.getPressure(0)}") }
         }
         return super.onHoverEvent(e)
     }
 
     /** Cierra el trazo del digitalizador si sigue abierto (su fin llega por nativoFin). */
+    private var hoverRegistrados = 0
     private fun soltarSiAbierto() { if (trazoDigital) soltarDigital(0, 0, 0, 0, System.nanoTime()) }
 
     /** Secuencia de la guía al bajar el lápiz: el bitmap con el origen de la vista y onWritingStart(). */
@@ -521,10 +527,12 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                val finAndroid = a == MotionEvent.ACTION_UP && viwoods && duenoLapiz == "android"
-                if (a == MotionEvent.ACTION_UP) { synchronized(candado) { vaciarLote() }; Medidor.finTrazo(); soltadoEn = System.nanoTime() }
+                if (a == MotionEvent.ACTION_UP) {
+                    synchronized(candado) { vaciarLote() }
+                    if (viwoods && duenoLapiz == "android") enote.finEscritura()
+                    Medidor.finTrazo(); soltadoEn = System.nanoTime()
+                }
                 pl.up(e.getPointerId(e.actionIndex)); soltadoEn = 0L
-                if (finAndroid) enote.finEscritura()
                 if (a == MotionEvent.ACTION_UP) terminarGestoAndroid()
             }
             MotionEvent.ACTION_CANCEL -> { for (i in 0 until e.pointerCount) pl.up(e.getPointerId(i)); terminarGestoAndroid() }
