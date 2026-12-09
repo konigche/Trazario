@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **1.6** (versionCode 7) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **1.7** (versionCode 8) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela junto con `HANDOFF.md` (modelo de datos y decisiones de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
 
@@ -49,7 +49,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - `PantallaPlano.kt`: pastillas flotantes (historial, herramientas, documento, zoom, selección), popovers, teclado, aviso, maquetación.
 - `Controles.kt`, `Estilo.kt` (colores, iconos SVG propios), `Ajustes.kt` (tarjetas, filas, Ajustes), `Teclado.kt`, `PantallaLibretas.kt` (inicio tipo libreta), `Tinta.kt` (puente por reflexión a `ENoteSetting` y `Registro`), `Medidor.kt` (tiempos por trazo al registro), `Exportar.kt`.
 
-### 1.3 Lo que ya funciona (1.6)
+### 1.3 Lo que ya funciona (1.7)
 
 - Trazo a mano alzada → rectas y curvas, orto, corrección ajustable.
 - Muros 10–30 cm, línea de referencia interior/eje/exterior (por defecto interior), por trazo o **solo un muro**.
@@ -58,7 +58,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - Elegir y borrar vértices sin romper el polígono; borrador por partes.
 - **Ocultar cotas** (botón en la pastilla de documento y en Ajustes): ocultas, al tocar un trazo se ven solo las suyas.
 - **Tocar una cota con el dedo** abre el teclado (el dedo no dibuja salvo que se active en Ajustes).
-- **Barra que se recoge** en tableta (queda como la del celular, con el botón de muro).
+- **Barra que se recoge** en tableta (queda como la del celular, con el botón de muro). Desplegada, los 7 grosores van agrupados en un botón con lista.
 - Libretas con hojas, papelera, miniaturas.
 - Exportar DXF y DWG (guardar o compartir).
 - Tinta rápida de Viwoods, sin parpadeos, con defensa contra toques fantasma.
@@ -164,6 +164,8 @@ Rafael pide "nivel Apple o superior" y "que todo se vea hermoso". En tinta elect
 
 ### 3.3 Reglas
 
+0. **La barra de arriba no empuja a las de los lados.** Si algo no cabe, se agrupa (como los grosores en un botón con lista desplegable), nunca se mueven las pastillas de los lados. Rafael lo rechazó en 1.6.
+
 1. **Objetivos táctiles ≥ 44 dp** (en obra se usa de pie, con una mano).
 2. **Sin animaciones** ni transiciones; la tinta electrónica las vuelve fantasmas.
 3. Estado activo con **forma** (fondo negro, icono distinto, tachado), nunca solo con color o sombra.
@@ -191,8 +193,10 @@ Secuencia al bajar el lápiz (`PlanoView.empezarEscritura`):
 
 - **Nunca** `renderWriting` de pantalla completa ni sobre los controles flotantes: parpadea todo. Recorta con `Region.Op.DIFFERENCE` alrededor de las pastillas (`zonasExcluidas`).
 - **Sin `invalidate` durante el trazo.** La capa rápida conserva la tinta provisional.
-- Al soltar, se reenvían por la capa rápida **solo** los rectángulos que tuvieron tinta más la zona que cambió (`zonaCambio`: caja de las formas modificadas + 64 dp), y esa zona solo si ocupa menos de un tercio de la pantalla. Así el muro con grosor y las cotas aparecen al instante sin refresco completo.
-- Orden al soltar (el de 1.2, probado): `finEscritura()` (onWritingEnd), luego `pl.up` y el plano final por la capa rápida.
+- Al soltar, se reenvían por la capa rápida **solo** los rectángulos que tuvieron tinta más la zona que cambió (`zonaCambio`: caja de las formas modificadas + 64 dp, recortada alrededor de los menús). Así el muro con grosor y las cotas aparecen al instante sin refresco completo.
+- **Orden al soltar:** primero `pl.up` (el núcleo pinta el muro y se manda por la capa rápida) y **después** `finEscritura()` (onWritingEnd). En 1.6 se probó al revés y el muro tardaba: onWritingEnd apaga la capa rápida y el muro esperaba al refresco lento de Android. Rafael lo notó de inmediato.
+- **Modo de refresco del panel** (`ENoteSetting.setPictureMode`): FAST = 4 (1 bit, ~12 ms), GL16 = 3 (16 grises, ~300 ms, el de fábrica), GC = 17 (completo, con destello). Desde 1.7 la app pone FAST al bajar el lápiz, al arrastrar y al mover el plano, y vuelve a GL16 900 ms después de quedar quieta, con un refresco que devuelve los grises. Al pausar se deja en GL16 para no afectar a otras apps. Fuentes: guía de la API de AiPaper y `ViwoodsBackend` de ForestNote, y el SDK no oficial `vw_ink_sdk_unofficial` (todo en GitHub, usuario jdkruzr).
+- Investigación de referencia (Onyx Boox, documentación no oficial de su SDK): trazo en vivo en modo A2/rápido, nunca `invalidate` por cada punto, al soltar pintar el trazo final en la vista y hacer el refresco completo (GC) solo al cambiar de página o a petición, nunca por trazo.
 - Un `invalidate` 900 ms después de soltar deja el plano firme (la capa rápida termina su refresco antes).
 - Al arrastrar un vértice, el render se **agrupa una vez por cuadro** (`alPedirPintar` → `postOnAnimation` → `pintarPedido`) y en modo ligero (`rapido`: trazos simples, cotas solo del trazo elegido). Un render completo por cada punto del digitalizador era lo que cerraba la app.
 

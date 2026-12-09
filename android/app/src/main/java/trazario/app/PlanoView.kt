@@ -67,7 +67,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         pl.lienzo = lienzo
         pl.alPintar = { alPintar() }
         pl.alGesto = { gesto() }
-        pl.alPedirPintar = { if (!pintarPendiente) { pintarPendiente = true; postOnAnimation { pintarPendiente = false; pl.pintarPedido() } } }
+        pl.alPedirPintar = { modoRapido(); calidadPronto(); if (!pintarPendiente) { pintarPendiente = true; postOnAnimation { pintarPendiente = false; pl.pintarPedido() } } }
         pl.alTinta = { a, q -> tintaA(a, q) }
         pl.alCancelarTinta = { dibujaDirecto = false; synchronized(candado) { nTinta = 0 }; invalidate() }
     }
@@ -112,7 +112,21 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
 
     // ---------- pintar ----------
     private var soltadoEn = 0L
-    private val invalidarTarde = Runnable { invalidate() }
+    private val invalidarTarde = Runnable { calidad() }
+
+    /**
+     * Modo de refresco del panel (ENoteSetting.setPictureMode, como ForestNote y la guía de la API de AiPaper):
+     * FAST (4, 1 bit, ~12 ms) mientras se dibuja, se arrastra o se mueve el plano, para que el muro y el plano
+     * aparezcan sin esperar; GL16 (3, 16 grises, ~300 ms) al quedar quieto, para que los grises (cuadrícula,
+     * bordes, bandas) se vean bien. Al pausar la app se deja en GL16 para no afectar a otras apps.
+     */
+    private var modoPanel = 0
+    private fun modoRapido() { if (viwoods && modoPanel != 4) { if (enote.modo(4)) modoPanel = 4 } }
+    private fun calidad() {
+        if (viwoods && modoPanel == 4 && pl.punteros == 0 && estadoNativo == null) { if (enote.modo(3)) modoPanel = 3 }
+        invalidate()
+    }
+    private fun calidadPronto() { h.removeCallbacks(invalidarTarde); h.postDelayed(invalidarTarde, 900) }
 
     /** El núcleo terminó de pintar el plano: se copia a `pantalla` y se muestra con un solo invalidate. */
     private fun alPintar() {
@@ -126,14 +140,15 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         if (soltadoEn != 0L) {
             Medidor.alSoltar((System.nanoTime() - soltadoEn) / 1e6); soltadoEn = 0L
             // la capa rápida termina su propio refresco al soltar; un segundo invalidate deja el plano firme
-            if (viwoods) { h.removeCallbacks(invalidarTarde); h.postDelayed(invalidarTarde, 900) }
+            if (viwoods) calidadPronto()
         }
     }
 
-    private val renderTardio = Runnable { if (pl.punteros == 0) pl.render() }
+    private val renderTardio = Runnable { if (pl.punteros == 0) { pl.render(); if (viwoods) calidadPronto() } }
 
     /** blit() de la web: el búfer ya pintado se desplaza y escala; el plano se vuelve a pintar 180 ms después. */
     private fun gesto() {
+        modoRapido()
         invalidate()
         h.removeCallbacks(renderTardio); h.postDelayed(renderTardio, 180)
     }
@@ -227,9 +242,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         // alrededor de los menús. El refresco normal de Android llega después y deja los grises finos.
         pl.zonaCambio?.let { z ->
             val r = Rect((z[0] * k).toInt(), (z[1] * k).toInt(), (z[2] * k).toInt() + 1, (z[3] * k).toInt() + 1)
-            // si la zona es grande (más de un tercio de la pantalla) se deja al refresco normal: mandar casi toda la
-            // pantalla por la capa rápida es lo que la regla de la Viwoods prohíbe
-            if (r.intersect(0, 0, width, height) && r.width().toLong() * r.height() <= width.toLong() * height / 3) {
+            if (r.intersect(0, 0, width, height)) {
                 val reg = android.graphics.Region(r)
                 for (zz in zonas) reg.op(zz, android.graphics.Region.Op.DIFFERENCE)
                 val it = android.graphics.RegionIterator(reg); val q = Rect()
@@ -265,7 +278,8 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     }
 
     fun detenerTinta() {
-        if (viwoods) { enote.liberar(); Registro.log("Viwoods detenida") }
+        h.removeCallbacks(invalidarTarde)
+        if (viwoods) { if (modoPanel == 4) enote.modo(3); modoPanel = 0; enote.liberar(); Registro.log("Viwoods detenida") }
         viwoods = false; entradaNativa = false; estadoNativo = null; dibujaDirecto = false; synchronized(candado) { trazoDigital = false }
         synchronized(candado) { enLote = 0 }
     }
@@ -449,10 +463,11 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         nativoAvanzar(t)
         estadoNativo = null; finPendiente = false
         synchronized(candado) { vaciarLote() }
-        // orden de 1.2 (probado en la Viwoods): onWritingEnd primero, luego el plano final por la capa rápida
-        enote.finEscritura()
         soltadoEn = System.nanoTime(); Medidor.finTrazo()
         pl.up(ID_NATIVO); duenoLapiz = null; synchronized(candado) { dibujaDirecto = false }
+        // El plano final (muro con grosor y cotas) ya salió por la capa rápida; onWritingEnd va después.
+        // Al revés (1.6) la capa se apagaba antes y el muro esperaba al refresco lento de Android.
+        enote.finEscritura()
         soltadoEn = 0L // por si no hubo repintado (p. ej. un toque del borrador sin cambios)
         gomaTemporal?.let { pl.tool = it; gomaTemporal = null }
     }
@@ -479,6 +494,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         pl.rv?.let { rv -> if (rv.x != pl.view.x || rv.y != pl.view.y || rv.z != pl.view.z) { h.removeCallbacks(renderTardio); pl.render() } }
         synchronized(candado) { enPanel.clear() }
         pantallaBmp?.let { enote.configurarEscritura(it, resources.configuration.orientation, origenX, origenY) }
+        modoRapido()
         enote.inicioEscritura()
     }
 
@@ -527,12 +543,10 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                if (a == MotionEvent.ACTION_UP) {
-                    synchronized(candado) { vaciarLote() }
-                    if (viwoods && duenoLapiz == "android") enote.finEscritura()
-                    Medidor.finTrazo(); soltadoEn = System.nanoTime()
-                }
+                val finAndroid = a == MotionEvent.ACTION_UP && viwoods && duenoLapiz == "android"
+                if (a == MotionEvent.ACTION_UP) { synchronized(candado) { vaciarLote() }; Medidor.finTrazo(); soltadoEn = System.nanoTime() }
                 pl.up(e.getPointerId(e.actionIndex)); soltadoEn = 0L
+                if (finAndroid) enote.finEscritura()
                 if (a == MotionEvent.ACTION_UP) terminarGestoAndroid()
             }
             MotionEvent.ACTION_CANCEL -> { for (i in 0 until e.pointerCount) pl.up(e.getPointerId(i)); terminarGestoAndroid() }

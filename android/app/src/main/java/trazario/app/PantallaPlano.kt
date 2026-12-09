@@ -61,6 +61,8 @@ class PantallaPlano(
         .map { (t, e) -> BotonGrosor(ctx, t, e.first, e.second) }
     private val refs = listOf(BotonRef(ctx, "i", "Int", "Referencia en la cara interior"), BotonRef(ctx, "c", "Eje", "Referencia en el eje"), BotonRef(ctx, "e", "Ext", "Referencia en la cara exterior"))
     private val bMuro = BotonMuro(ctx)
+    /** Los 7 grosores agrupados en un botón (muestra el actual y abre la lista), para que la barra quepa. */
+    private val bGrosor = BotonGrosorGrupo(ctx)
     /** Recoge o despliega la barra (en tableta): recogida queda como la del celular, con el botón de muro. */
     private val bBarra = BotonIcono(ctx, "recoger", "Recoger la barra")
     private val pTop = Pastilla(ctx)
@@ -93,11 +95,17 @@ class PantallaPlano(
         addView(plano)
         pHist.addView(bLibreta); pHist.addView(bDeshacer); pHist.addView(bRehacer)
         for ((t, b) in herramientas) { b.alTocar = { pl.elegirHerramienta(t); actualizar() } }
-        for (b in grosores) b.alTocar = { pl.elegirGrosor(b.th); grosorSesion = pl.curTh; actualizar() }
+        for (b in grosores) b.alTocar = {
+            pl.elegirGrosor(b.th); grosorSesion = pl.curTh
+            // en la lista agrupada, elegir cierra la lista (como un menú)
+            if (popoverTipo == "grosor") cerrarPopover()
+            actualizar()
+        }
         for (b in refs) b.alTocar = { pl.elegirRef(b.ref); if (pl.sel() == null && pl.ed == null) { pl.prefs.ref = b.ref; acciones.prefsCambiadas(pl.prefs) }; actualizar() }
         bMuro.alTocar = { alternarPopover("muro") }
+        bGrosor.alTocar = { alternarPopover("grosor") }
         bBarra.alTocar = {
-            if (popoverTipo == "muro") cerrarPopover()
+            if (popoverTipo == "muro" || popoverTipo == "grosor") cerrarPopover()
             pl.prefs.barra = !pl.prefs.barra; acciones.prefsCambiadas(pl.prefs); armarHerramientas(celular); actualizar()
         }
         armarHerramientas(false)
@@ -142,7 +150,7 @@ class PantallaPlano(
         pTop.addView(Divisor(context))
         if (compacta) pTop.addView(bMuro)
         else {
-            for (b in grosores) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
+            pTop.addView(bGrosor)
             pTop.addView(Divisor(context))
             for (b in refs) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
         }
@@ -172,6 +180,7 @@ class PantallaPlano(
         for (b in grosores) b.activo = Js.abs(b.th - e.grosorActivo) < 1e-6
         for (b in refs) b.activo = b.ref == e.refActiva
         bMuro.fijar(e.grosorActivo, e.refActiva); bMuro.activo = popoverTipo == "muro"
+        bGrosor.fijar(e.grosorActivo); bGrosor.activo = popoverTipo == "grosor"
         bDeshacer.habilitado = e.puedeDeshacer; bRehacer.habilitado = e.puedeRehacer
         pSel.visibility = if (e.selVisible) VISIBLE else GONE
         selTxt.texto = e.selTexto ?: ""
@@ -236,6 +245,7 @@ class PantallaPlano(
                 }
                 Menu(context, "Exportar · 1 unidad = 1 m", ops)
             }
+            "grosor" -> PanelMuro(context, grosores, null)
             else -> PanelMuro(context, grosores, refs)
         }
         popover = v; popoverTipo = tipo; pl.popVisible = true
@@ -254,24 +264,21 @@ class PantallaPlano(
         val W = MeasureSpec.getSize(w); val H = MeasureSpec.getSize(hh)
         setMeasuredDimension(W, H)
         val cel = W / Estilo.densidad < 600
-        if (cel != celular && popoverTipo != "muro") armarHerramientas(cel)
+        if (cel != celular && popoverTipo != "muro" && popoverTipo != "grosor") armarHerramientas(cel)
         plano.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(H, MeasureSpec.EXACTLY))
         for (v in listOf(pHist, pTop, pDoc, pZoom, pSel)) v.measure(0, 0)
         teclado.measure(0, 0)
         popover?.let { p ->
             val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar" -> 300; else -> 380 }
-            p.measure(MeasureSpec.makeMeasureSpec(Math.min(dp(ancho), W - dp(24)), if (popoverTipo == "muro") MeasureSpec.AT_MOST else MeasureSpec.EXACTLY),
+            val alMinimo = popoverTipo == "muro" || popoverTipo == "grosor"
+            p.measure(MeasureSpec.makeMeasureSpec(Math.min(dp(ancho), W - dp(24)), if (alMinimo) MeasureSpec.AT_MOST else MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(H - dp(140), MeasureSpec.AT_MOST))
         }
         aviso.maxWidth = (W * .9f).toInt(); aviso.measure(MeasureSpec.makeMeasureSpec((W * .9f).toInt(), MeasureSpec.AT_MOST), 0)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val W = r - l; val H = b - t
-        // las pastillas de los lados bajan a la segunda fila si la barra de arriba no cabe entre ellas
-        // (la barra desplegada con el botón de recoger se encimaba con la de la derecha)
-        val lados = maxOf(pHist.measuredWidth, pDoc.measuredWidth) + dp(12) + dp(8)
-        val angosta = W / Estilo.densidad <= 820 || (W - pTop.measuredWidth) / 2 < lados
+        val W = r - l; val H = b - t; val angosta = W / Estilo.densidad <= 820
         plano.layout(0, 0, W, H)
         fun pon(v: View, x: Int, y: Int) = v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight)
         val arriba = dp(if (angosta) 68 else 12)
@@ -284,6 +291,8 @@ class PantallaPlano(
         popover?.let { p ->
             when (popoverTipo) {
                 "muro" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), pTop.bottom + dp(8))
+                // la lista de grosores cuelga de su botón
+                "grosor" -> pon(p, (pTop.left + bGrosor.left + bGrosor.width / 2 - p.measuredWidth / 2).coerceIn(dp(12), W - dp(12) - p.measuredWidth), pTop.bottom + dp(8))
                 else -> pon(p, W - dp(12) - p.measuredWidth, if (angosta) dp(124) else dp(68))
             }
         }
@@ -342,6 +351,37 @@ class PantallaPlano(
 
     fun pausar() { guardarAhora(); plano.detenerTinta() }
     fun reanudar() { if (plano.listo) plano.iniciarTinta() }
+
+    /** Botón con el grosor actual (muestra achurada y medida) y una flecha: abre la lista de grosores. */
+    private class BotonGrosorGrupo(ctx: Context) : Control(ctx, "Grosor del muro") {
+        private var th = 0.0
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val txt = Estilo.texto(10.5f, Estilo.INK, Estilo.sistemaSemi).apply { textAlign = Paint.Align.CENTER }
+        fun fijar(t: Double) { if (t != th) { th = t; invalidate() } }
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(dp(60), dp(44))
+        override fun onDraw(c: Canvas) {
+            val r = android.graphics.RectF(0f, 0f, width.toFloat(), height.toFloat())
+            if (activo || apretado) { p.style = Paint.Style.FILL; p.color = if (activo) Estilo.INK else Estilo.G3; c.drawRoundRect(r, dp(10f), dp(10f), p) }
+            val col = if (activo) Estilo.BLANCO else Estilo.INK
+            val cx = width / 2f - dp(5f)
+            val baseTxt = height - dp(5f) - txt.descent()
+            val cy = (dp(7f) + baseTxt + txt.ascent()) / 2
+            val w = dp(26f); val hh = if (th <= 0.0) dp(2f) else dp((4 + (th - .10) * 40).toFloat().coerceIn(4f, 12f))
+            val m = android.graphics.RectF(cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2)
+            p.color = col
+            if (th <= 0.0) { p.style = Paint.Style.FILL; c.drawRect(m, p) }
+            else {
+                c.save(); c.clipRect(m); p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f)
+                val paso = dp(3.2f) * 1.4142f; var t = m.left - m.height()
+                while (t < m.right + m.height()) { c.drawLine(t, m.bottom, t + m.height(), m.top, p); t += paso }
+                c.restore(); val q = android.graphics.RectF(m); q.inset(dp(.5f), dp(.5f)); c.drawRect(q, p)
+            }
+            val et = when { th < 0 -> "Mixto"; th == 0.0 -> "Línea"; else -> "${Js.numToString(Js.round(th * 100))} cm" }
+            txt.color = col; c.drawText(et, cx, baseTxt, txt)
+            // flecha hacia abajo: hay más opciones
+            Iconos.dibujar(c, "abajo", width - dp(9f), height / 2f, dp(14f), col, 2f)
+        }
+    }
 
     /** Botón de muro del celular: muestra el grosor y la referencia actuales y abre su tarjeta. */
     private class BotonMuro(ctx: Context) : Control(ctx, "Grosor y referencia del muro") {

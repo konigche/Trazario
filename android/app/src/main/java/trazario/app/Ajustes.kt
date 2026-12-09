@@ -146,12 +146,15 @@ class Menu(ctx: Context, titulo: String?, opciones: List<Triple<String, String?,
 }
 
 /** En el celular, el grosor y la referencia del muro van en su propia tarjeta (plan §5.4). */
-class PanelMuro(ctx: Context, val botonesGrosor: List<BotonGrosor>, val botonesRef: List<BotonRef>) : Tarjeta(ctx) {
+class PanelMuro(ctx: Context, val botonesGrosor: List<BotonGrosor>, val botonesRef: List<BotonRef>?) : Tarjeta(ctx) {
     init {
         addView(Ui.titulo(ctx, "Grosor"))
         val g = Pastilla(ctx, relleno = 0, hueco = 2).apply { setWillNotDraw(true) }
         botonesGrosor.forEach { (it.parent as? ViewGroup)?.removeView(it); g.addView(it) }
-        addView(g, LayoutParams(-2, -2).apply { setMargins(dp(12), 0, dp(12), dp(6)) })
+        addView(g, LayoutParams(-2, -2).apply { setMargins(dp(12), 0, dp(12), dp(if (botonesRef == null) 8 else 6)) })
+        if (botonesRef != null) armarRefs(ctx, botonesRef)
+    }
+    private fun armarRefs(ctx: Context, botonesRef: List<BotonRef>) {
         addView(Ui.titulo(ctx, "Línea de referencia del muro"))
         val r = Pastilla(ctx, relleno = 0, hueco = 2).apply { setWillNotDraw(true) }
         botonesRef.forEach { (it.parent as? ViewGroup)?.removeView(it); r.addView(it) }
