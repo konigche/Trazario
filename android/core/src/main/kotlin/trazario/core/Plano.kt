@@ -1159,6 +1159,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             }
         }
         setupPad(); padVisible = true; render(); placePad(); ui()
+        if (!compat) usarMedidaSuelta()
     }
 
     /** Teclado para las medidas del vano elegido (ancho, posición, alturas). */
@@ -1699,6 +1700,39 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 c.textAlign("center"); c.textBaseline("middle"); c.fillText(t.t, q.x, q.y) }
         }
     }
+
+    // ---------- distanciómetro láser ----------
+    /** Última medida del láser que no tenía a dónde ir (se usa al abrir la siguiente cota). */
+    var medidaSuelta: Double? = null; private set
+    private var medidaSueltaT = 0L
+
+    /**
+     * Llega una medida del distanciómetro (m). Con una cota abierta en el teclado la escribe; en un lado, además,
+     * lo confirma y pasa al lado siguiente del trazo, para levantar un cuarto dando la vuelta. Sin teclado abierto
+     * se guarda y se avisa.
+     */
+    fun medidaLaser(m0: Double) {
+        if (!m0.isFinite() || m0 <= 0 || m0 > MAX_MEDIDA) return
+        val m = Js.round(m0 * 1000) / 1000
+        val e = ed
+        if (e == null) { medidaSuelta = m; medidaSueltaT = ahora(); alAviso("Láser ${Js.toFixed(m, 3)} m · toca una cota para usarla"); return }
+        medidaSuelta = null
+        if (e.tipo == "lado" && e.f != "len" && e.f != "sag") elegirCampo("len")
+        if (e.tipo == "nivel") return
+        if (!compat && e.bloqueado) { alAviso(e.aviso ?: "Esta medida no se puede cambiar"); return }
+        if (!compat) marcarCambio()
+        e.str = Js.toFixed(m, 3); e.fresh = false; e.vals[e.f] = m; applyPad()
+        if (e.aviso != null) { ui(); return }
+        if (e.tipo == "lado") {
+            val s = byId(e.id) ?: return; val sig = e.i + 1
+            closePad(true)
+            if (sig < segN(s) && byId(s.id) != null) openPad(s.id, sig) else alAviso("Listo · ${segN(s)} lados medidos")
+        } else ui()
+    }
+
+    /** Usa la medida del láser que llegó (hace menos de un minuto) antes de abrir esta cota. */
+    private fun usarMedidaSuelta() { val m = medidaSuelta ?: return; medidaSuelta = null
+        if (ed?.tipo == "lado" && ahora() - medidaSueltaT < 60_000) medidaLaser(m) }
 
     /** "Todo el trazo" o "Solo este muro": a qué se aplican el grosor y la referencia. */
     fun elegirAlcance(modo: String) {

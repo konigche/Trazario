@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **1.8** (versionCode 9) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **1.9** (versionCode 10) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela junto con `HANDOFF.md` (modelo de datos y decisiones de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
 
@@ -49,7 +49,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - `PantallaPlano.kt`: pastillas flotantes (historial, herramientas, documento, zoom, selección), popovers, teclado, aviso, maquetación.
 - `Controles.kt`, `Estilo.kt` (colores, iconos SVG propios), `Ajustes.kt` (tarjetas, filas, Ajustes), `Teclado.kt`, `PantallaLibretas.kt` (inicio tipo libreta), `Tinta.kt` (puente por reflexión a `ENoteSetting` y `Registro`), `Medidor.kt` (tiempos por trazo al registro), `Exportar.kt`.
 
-### 1.3 Lo que ya funciona (1.8)
+### 1.3 Lo que ya funciona (1.9)
 
 - Trazo a mano alzada → rectas y curvas, orto, corrección ajustable.
 - Muros 10–30 cm, línea de referencia interior/eje/exterior (por defecto interior), por trazo o **solo un muro**.
@@ -62,6 +62,9 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **Puertas y ventanas** (1.8): tocar un muro → botón de puerta en la pastilla → tipo (puerta, doble, corrediza, ventana, ventana corrediza, vano) → ancho y distancia a la esquina en el teclado flotante. Se arrastran a lo largo del muro, se voltean (abatir hacia dentro/fuera y mano izquierda/derecha) y se borran. Ventanas con alféizar y dintel.
 - **Locales** (1.8): tocar un trazo cerrado → botón de local → nombre de la lista rápida u otro, y altura de piso a plafón. El nombre, el área y la altura se ven aunque las cotas estén ocultas.
 - **Cotas encadenadas y totales** (1.8): los lados con puertas o ventanas llevan una cadena de cotas más afuera; las cotas totales salen solas cuando ningún lado da el ancho o el alto completos (se apagan en Ajustes).
+- **Insertar** (1.9, botón ⊕ junto al borrador): nota o foto (pin numerado; cámara o galería), eje con globo (se traza con el lápiz; letra o número solo; cotas entre ejes paralelos), nivel N.P.T. con el teclado flotante y 18 símbolos. Elegido, se arrastra con el lápiz, se gira 90°, se repite o se borra.
+- **Calco** (1.9, en Ajustes): otra hoja de la libreta en gris debajo, para levantar la planta alta sobre la baja.
+- **Distanciómetro láser** (1.9, en Ajustes): Leica DISTO o Bosch GLM por Bluetooth. Con una cota abierta, la medida se escribe sola y pasa al lado siguiente. **Sin probar con un láser real.**
 - Libretas con hojas, papelera, miniaturas.
 - Exportar DXF y DWG (guardar o compartir), con capas PUERTAS, VENTANAS y LOCALES y cuadro de áreas a la derecha del plano.
 - Tinta rápida de Viwoods, sin parpadeos, con defensa contra toques fantasma.
@@ -303,6 +306,14 @@ Lo mínimo para que un levantamiento salga de la obra listo para CAD.
 ### Bloque 2 · Velocidad y contexto en campo (prioridad media)
 
 Hace el levantamiento más rápido y más completo.
+
+> **Hecho en 1.9.** Cómo quedó:
+> - Notas, símbolos, ejes y niveles son `Elemento` (inmutables) en `Plano.elems` y `Hoja.elems` (`Elementos.kt`). El paso de deshacer es `Snap`: una lista de trazos (como siempre) que además lleva los elementos; en el archivo, un paso con elementos se guarda como `{"f": trazos, "e": elementos}` y uno sin ellos queda igual que antes.
+> - `Plano.colocando` dice qué pone el siguiente toque ("nota", "nivel", "simbolo:<clave>") o trazo ("eje"). Se hace en `elegirConToque` y en `up()`; **no se tocó la entrada del lápiz** de `PlanoView`.
+> - Símbolos: catálogo `Simbolos.TODOS` en metros (polilíneas, círculos y textos). La paleta de la app, el plano y el DXF lo dibujan del mismo catálogo. Para agregar uno basta con una entrada.
+> - Fotos: `Libretas.fotos(lid)` (carpeta `fotos/` de la libreta, la comparten sus hojas y se copia al duplicar la libreta). `Fotos.guardar` endereza (EXIF), reduce a 1600 px y guarda JPEG 80. La cámara escribe por `ProveedorArchivos` (ruta `camara`, la única escribible). La Viwoods no tiene cámara: ahí solo sale "Elegir foto".
+> - Distanciómetro (`Distanciometro.kt`), protocolos de la comunidad: Leica, servicio `3ab10100-f831-4395-b29d-570977d5bf94`, distancia float32 LE en metros por indicación en `…10101` (y `…1010d` en algunos modelos). Bosch GLM, servicio `02a6c0d0-0451-4000-b000-fb3210111989`, característica `02a6c0d1-…`, escribir `C0 55 02 01 00 1A` y leer `C0 55 10 06 …` con float32 LE en los bytes 7–10. Fuentes: gist ketan/054e9f4173aa53a04218fc545241f634 (Bosch) y el hilo de b4x.com 984849 (Leica). Se desconecta al pausar y se reconecta al volver. Permisos: en la variante Viwoods (targetSdk 30) ubicación precisa; en la general, BLUETOOTH_SCAN y BLUETOOTH_CONNECT. **Falta probarlo con el láser de Rafael**; el registro de diagnóstico anota cada medida ("Láser: …").
+> - DXF/DWG: NOTAS (pin y número, y cuadro de notas a la derecha), SIMBOLOS, NIVELES; los ejes van en EJES en rojo con globo y sus cotas en COTAS. Pruebas: `ElementosTest` (escribe `build/salidas/dwg/elementos.dxf/.dwg`).
 
 #### 5. Distanciómetro láser Bluetooth (Leica DISTO, Bosch GLM)
 - **Uso:** "Conectar distanciómetro" en Ajustes. Con una cota abierta en el teclado flotante, medir en el láser escribe la medida sola y pasa al siguiente lado.

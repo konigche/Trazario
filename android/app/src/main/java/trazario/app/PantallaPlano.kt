@@ -42,6 +42,10 @@ class PantallaPlano(
         fun hayCamara(): Boolean
         /** Toma (cámara) o elige (galería) una foto y la guarda en [carpeta]; devuelve el nombre del archivo, o null. */
         fun pedirFoto(carpeta: java.io.File, camara: Boolean, listo: (String?) -> Unit)
+        /** Distanciómetro láser: conectar (busca) o desconectar, y su estado. */
+        fun alternarLaser()
+        fun laserConectado(): Boolean
+        fun estadoLaser(): String
     }
 
     companion object {
@@ -285,7 +289,9 @@ class PantallaPlano(
                 alCotas = { pl.alternarCotas() },
                 alCotas2 = { pl.render() },
                 alRegistro = { cerrarPopover(); actualizar(); acciones.compartirRegistro() },
-                calco = nombreCalco(), alCalco = { cerrarPopover(); alternarPopover("calco") }).also { panelAjustes = it }
+                calco = nombreCalco(), alCalco = { cerrarPopover(); alternarPopover("calco") },
+                laser = acciones.estadoLaser(), laserConectado = acciones.laserConectado(),
+                alLaser = { acciones.alternarLaser(); panelAjustes?.estadoLaser(acciones.estadoLaser(), acciones.laserConectado()) }).also { panelAjustes = it }
             "exportar" -> {
                 val n = "${libreta.nombre} - ${hoja.nombre}"
                 val ops = ArrayList<Triple<String, String?, () -> Unit>>()
@@ -490,6 +496,13 @@ class PantallaPlano(
     }
 
     fun pausar() { guardarAhora(); plano.detenerTinta() }
+
+    /** El distanciómetro cambió de estado: se ve en Ajustes y, si se conecta o se pierde, en un aviso. */
+    fun estadoLaser(e: String) {
+        panelAjustes?.estadoLaser(e, acciones.laserConectado())
+        if (e.startsWith("Conectado")) aviso.mostrar("$e · toca una cota y mide")
+        else if (e.startsWith("No se") || e.startsWith("Enciende")) aviso.mostrar(e)
+    }
     fun reanudar() { if (plano.listo) plano.iniciarTinta() }
 
     /** Cuadrícula de nombres de local: botones de texto de 44 dp, tres por fila. */

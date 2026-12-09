@@ -27,7 +27,11 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
     private val io = Executors.newSingleThreadExecutor()
     private var pendiente: Pair<ByteArray, String>? = null
 
-    companion object { private const val GUARDAR = 41; private const val FOTO = 42 }
+    companion object { private const val GUARDAR = 41; private const val FOTO = 42; private const val PERMISOS_LASER = 43 }
+    private val laser by lazy { Distanciometro(this).apply {
+        alMedir = { m -> plano?.let { p -> p.pl.medidaLaser(m); p.actualizar() } }
+        alEstado = { e -> plano?.estadoLaser(e) }
+    } }
     /** Foto pedida para una nota: carpeta de la libreta, si es de la cámara, y a quién avisar con el nombre del archivo. */
     private var fotoPendiente: Triple<File, Boolean, (String?) -> Unit>? = null
 
@@ -107,8 +111,35 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         return super.onKeyDown(code, e)
     }
 
-    override fun onPause() { super.onPause(); plano?.pausar() }
-    override fun onResume() { super.onResume(); plano?.reanudar() }
+    override fun onPause() { super.onPause(); plano?.pausar(); if (laser.conectado || laser.direccion != null) laser.desconectar(olvidar = false) }
+    override fun onResume() { super.onResume(); plano?.reanudar(); if (laser.direccion != null && permisosLaser().isEmpty()) laser.reconectar() }
+
+    // ---------- distanciómetro ----------
+    /** Permisos que faltan para buscar y conectar el láser (según la versión de Android y el targetSdk). */
+    private fun permisosLaser(): List<String> {
+        if (Build.VERSION.SDK_INT < 23) return emptyList()
+        val nuevos = Build.VERSION.SDK_INT >= 31 && applicationInfo.targetSdkVersion >= 31
+        val p = if (nuevos) listOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
+            else listOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        return p.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+    }
+
+    override fun laserConectado() = laser.conectado || laser.direccion != null
+    override fun estadoLaser() = laser.estado
+    override fun alternarLaser() {
+        if (laserConectado()) { laser.desconectar(); return }
+        if (!laser.hayBluetooth()) { avisar("Este equipo no tiene Bluetooth"); return }
+        val faltan = permisosLaser()
+        if (faltan.isNotEmpty()) { requestPermissions(faltan.toTypedArray(), PERMISOS_LASER); return }
+        laser.buscar()
+    }
+
+    override fun onRequestPermissionsResult(req: Int, permisos: Array<out String>, res: IntArray) {
+        super.onRequestPermissionsResult(req, permisos, res)
+        if (req != PERMISOS_LASER) return
+        if (permisosLaser().isEmpty()) laser.buscar()
+        else avisar("Sin el permiso de Bluetooth no se puede conectar el láser")
+    }
 
     override fun prefsCambiadas(p: Prefs) { prefs = p.copy(); val c = prefs; io.execute { L.guardarPrefs(c) } }
 

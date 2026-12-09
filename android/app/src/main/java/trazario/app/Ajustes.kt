@@ -84,7 +84,9 @@ object Ui {
  */
 class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean, estadoTinta: String,
                    val alCambiar: (Prefs) -> Unit, val alHojaNueva: () -> Unit, val alCotas: () -> Unit, val alRegistro: () -> Unit,
-                   val alCotas2: () -> Unit = {}, calco: String? = null, val alCalco: () -> Unit = {}) : Tarjeta(ctx) {
+                   val alCotas2: () -> Unit = {}, calco: String? = null, val alCalco: () -> Unit = {},
+                   laser: String? = null, laserConectado: Boolean = false, val alLaser: () -> Unit = {}) : Tarjeta(ctx) {
+    private var filaLaser: LinearLayout? = null
     private val kOut = Ui.texto(ctx, "${prefs.k.toInt()}%", 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
     private var detalleTinta: TextView? = null
 
@@ -123,6 +125,14 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
         col.addView(Ui.fila(ctx, "Cotas totales", "Ancho y alto completos de los locales que no son rectángulos", totales, true))
         if (calco != null) col.addView(Ui.boton(ctx, "Calco de otra planta: $calco", "calco", Estilo.INK, alCalco))
 
+        if (laser != null) {
+            col.addView(Ui.titulo(ctx, "Distanciómetro láser"))
+            val f = LinearLayout(ctx).apply { orientation = VERTICAL }
+            filaLaser = f; armarLaser(laser, laserConectado)
+            col.addView(f)
+            col.addView(nota("Leica DISTO o Bosch GLM con Bluetooth. Con una cota abierta, cada medida del láser se escribe sola y pasa al lado siguiente."))
+        }
+
         if (mostrarTintaViwoods) {
             col.addView(Ui.titulo(ctx, "Pantalla de tinta"))
             val sw = Interruptor(ctx, "Tinta rápida de Viwoods").apply { encendido = prefs.tinta != "basica"; alCambiar = { prefs.tinta = if (it) "auto" else "basica"; this@PanelAjustes.alCambiar(prefs) } }
@@ -139,6 +149,13 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
     }
 
     fun estadoTinta(t: String) { detalleTinta?.text = t }
+
+    private fun armarLaser(estado: String, conectado: Boolean) {
+        val f = filaLaser ?: return; f.removeAllViews()
+        f.addView(Ui.fila(context, if (conectado) "Distanciómetro" else "Sin distanciómetro", estado, null, false))
+        f.addView(Ui.boton(context, if (conectado) "Desconectar" else "Conectar distanciómetro", if (conectado) "x" else "plus", if (conectado) Estilo.PELIGRO else Estilo.INK, alLaser))
+    }
+    fun estadoLaser(e: String, conectado: Boolean) = armarLaser(e, conectado)
 }
 
 /** Menú en tarjeta: una lista de opciones con icono (exportar, opciones de hoja o libreta). */

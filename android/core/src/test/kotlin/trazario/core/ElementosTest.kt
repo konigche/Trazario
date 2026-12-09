@@ -108,4 +108,15 @@ class ElementosTest {
         assertTrue(capa("NOTAS") > 0); assertTrue(capa("SIMBOLOS") > 0); assertTrue(capa("NIVELES") > 0)
         assertTrue(dxf.contains("Grieta en el plafón")); assertTrue(dxf.contains("N.P.T. +0.00"))
     }
+
+    @Test fun distanciometroDaLaVuelta() {
+        val A = cuarto()
+        // una medida sin cota abierta espera: al tocar la cota se usa
+        A.medidaLaser(5.4321); assertEquals(5.432, A.medidaSuelta)
+        A.openPad(A.shapes[0].id, 0)
+        // el lado 0 quedó medido y el teclado pasó al lado 1
+        assertNull(A.medidaSuelta); assertEquals(5.432, segLen(A.shapes[0], 0), 1e-6); assertTrue(A.padVisible); assertEquals(1, A.ed!!.i)
+        A.medidaLaser(3.9); assertEquals(3.9, segLen(A.shapes[0], 1), 1e-6); assertEquals(2, A.ed!!.i)
+        A.key("ok"); A.deshacer(); assertEquals(5.432, segLen(A.shapes[0], 0), 1e-6)
+    }
 }
