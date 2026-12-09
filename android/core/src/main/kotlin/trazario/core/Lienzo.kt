@@ -33,6 +33,11 @@ interface Lienzo {
     fun fillText(t: String, x: Double, y: Double)
     fun setLineDash(d: List<Double>)
     fun measureText(t: String): Double
+    /** Recorta lo que sigue a un rectángulo (hasta el restore). Por defecto no hace nada (Grabador). */
+    fun clipRect(x: Double, y: Double, w: Double, h: Double) {}
+    /** Recorta a la unión de varios rectángulos (x0, y0, x1, y1). Por defecto, a la caja de todos. */
+    fun clipRects(R: List<DoubleArray>) { if (R.isEmpty()) return
+        val x0 = R.minOf { it[0] }; val y0 = R.minOf { it[1] }; clipRect(x0, y0, R.maxOf { it[2] } - x0, R.maxOf { it[3] } - y0) }
 
     companion object { const val PATRON = "patron" }
 }

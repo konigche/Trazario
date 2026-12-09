@@ -122,9 +122,12 @@ class Divisor(ctx: Context) : View(ctx) {
 /** Texto de la pastilla de selección (600 14px). */
 class Etiqueta(ctx: Context) : View(ctx) {
     var texto = ""; set(v) { if (field != v) { field = v; contentDescription = v; requestLayout(); invalidate() } }
+    /** Ancho máximo en px (0 = sin límite): lo que no cabe termina en «…» (2.4, para que la barra no crezca). */
+    var maxAncho = 0; set(v) { if (field != v) { field = v; requestLayout(); invalidate() } }
     private val p = Estilo.texto(14f, Estilo.INK, Estilo.sistemaSemi)
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(p.measureText(texto).toInt() + 1, dp(44))
-    override fun onDraw(c: Canvas) { val fm = p.fontMetrics; c.drawText(texto, 0f, height / 2f - (fm.ascent + fm.descent) / 2, p) }
+    private fun visible(): String = if (maxAncho <= 0) texto else android.text.TextUtils.ellipsize(texto, android.text.TextPaint(p), maxAncho.toFloat(), android.text.TextUtils.TruncateAt.END).toString()
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(p.measureText(visible()).toInt() + 1, dp(44))
+    override fun onDraw(c: Canvas) { val fm = p.fontMetrics; c.drawText(visible(), 0f, height / 2f - (fm.ascent + fm.descent) / 2, p) }
 }
 
 /**

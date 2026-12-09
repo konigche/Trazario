@@ -24,6 +24,11 @@ Sin probar aún en la Viwoods real: compila, las 82 pruebas del núcleo pasan (3
 | 10 (2.2) | Esperar presión firme | Arregla lo que vio Rafael en 2.1: al acercar el lápiz salía un punto que desaparecía y el plano parpadeaba (un trazo de presión breve en el aire que la app daba por toque, pintaba y luego repintaba con cambio de modo). Ahora la presión debe sostenerse 3 lecturas y 30 ms (`AjustesLapiz.FIRME_MS`); los puntos de la espera se guardan y el trazo empieza donde tocó. Si cae antes, se tira sin pintar ni avisar a la interfaz. Apagado = 2.1 (2 lecturas). | `PlanoView.candidatoDigital`, `descartarCandidato` | `[M10] punto fantasma evitado (…): N lecturas en X ms, presión máx P`, `[M10] trazo confirmado tras X ms` | Trazos que empiezan tarde o toques con el lápiz que no eligen: subir o bajar `FIRME_MS` según las presiones del registro. |
 | 11 (2.3) | Plano en blanco y negro | Lo que vio Rafael en 2.2: al corregir una línea a 90° se refrescaba todo el lienzo. Causa: el modo rápido (FAST, 1 bit) muestra los grises como negro/blanco y GL16 los repinta grises; al pasar de uno a otro cambiaban todos los grises del plano (cuadrícula, rayado, bordes suavizados). Ahora el bitmap de pantalla se trama a 1 bit (Bayer 4×4) después de cada repintado, y los dos modos muestran los mismos píxeles: solo cambia lo nuevo. El DXF, DWG y PDF no se tocan. | `Tramado.aplicar`, `PlanoView.tramar` (en `alPintar`, dentro del candado) | `[M11] plano tramado en X ms (W×H)` (5 primeras y las que pasen de 120 ms) | Lag al arrastrar vértices o mover el plano (ver los ms); grises que se ven punteados (es lo esperado). |
 | 12 (2.3) | Quedarse en modo rápido | Con M11 encendida, a los 900 ms quieto ya no se pasa a GL16: el panel se queda en FAST (el plano ya es 1 bit). Tras la limpieza GC (M7) vuelve a FAST. Al pausar la app sigue dejando GL16 para las demás. | `PlanoView.calidad`, `quedarseRapido`, `finGC` | `[M12] quieto: se queda en modo rápido` (3 primeras) | Sombras que se acumulan (Encuadrar limpia); si molesta, apagar M12 y dejar M11. |
+| 13 (2.4) | Redibujar solo lo que cambió | Al soltar, el núcleo calcula los rectángulos que cambiaron (cada lado nuevo o cambiado con su banda y sus cotas, las cotas que se movieron, las cotas totales si cambian y las etiquetas de los cuartos) y repinta solo ahí, en un recorrido con el recorte de su unión. Solo esas zonas se traman (M11) y se copian a la capa rápida; 1.5 s después, quieto, se repasa el plano completo (con 1 bit no cambia ningún píxel). Si cambió la selección o la vista, se pinta todo. `PinturaParcialTest` compara píxel por píxel con el pintado completo. | `Plano.zonasCambiadas`, `pintarZonas`, `LienzoAndroid.clipRects`, `PlanoView.alPintar`/`repaso`, `Tramado.aplicar(b, zonas)` | `…; al soltar X ms [M13] por zonas (N, P % de la pantalla)` | Restos de cotas o etiquetas viejas durante 1.5 s: apagarla y mandar el registro. |
+| 14 (2.4) | Mandar cada punto al instante | Cada segmento del trazo sale por `renderWriting` en cuanto llega (antes, de dos en dos). | `PlanoView.refrescarPanel` | `lápiz→panel X ms` en cada trazo | Trazo entrecortado o más lento: apagarla (vuelve a lotes de 2). |
+| 15 (2.4) | Guardar los trazos dibujados | El contorno a mano (ruido + PerfectFreehand) de cada lado se guarda por forma, zoom, grosor y semilla, y se dibuja desplazado; el centro de cada cuarto se guarda por contorno. La semilla de cada lado sale de su punto de inicio, no de su número, para que partir un muro no cambie el trazo del resto. En una casa de 9 cuartos el núcleo pasó de 10–25 ms a ~1–2 ms por soltar (JVM). | `Plano.inkPath`/`contornoTinta`/`semillaLado`, `Cuartos.centroDe` | — | Muros que se ven cortados o fuera de lugar al mover el plano: apagarla. |
+| — (2.4) | Espera de presión firme | Elegir 30 (de fábrica), 20 o 15 ms para M10. | `AjustesLapiz.firmeMs` | `[M10] trazo confirmado tras X ms` | Si vuelven los puntos al acercar el lápiz, regresar a 30. |
+| — (2.4) | Mover vértices con el lápiz | «Manteniendo el lápiz» (de fábrica): sobre un vértice del trazo elegido el lápiz dibuja; solo lo agarra si se queda quieto ½ s (aviso «Vértice agarrado»). «Nunca»: solo el dedo. «Siempre»: como antes. El dedo agarra el vértice del trazo elegido aunque no dibuje. | `Plano.down/move/up` (`vertPendiente`), `VerticesLapizTest` | — | — |
 | — | — | Nada: sin predicción de trazo (la tinta de Viwoods ya va a ~12 ms y la predicción falla en los quiebres). | — | — | — |
 
 Además: cada trazo en el registro trae `lápiz→panel X ms`, el tiempo desde el punto del digitalizador hasta que su
@@ -35,7 +40,7 @@ rectángulo sale por `renderWriting`.
 - La regla de 1.6 sigue: nada de `onHoverEvent` ni HOVER_ENTER/EXIT para cortar trazos. El hover de Android solo se usa
   para el clic del botón (M5) y para saber que el lápiz está cerca (M4).
 - Para probar con Rafael: instalar 2.1 encima, usar normal; si algo se siente peor, apagar una por una en este orden
-  2 → 7 → 6 → 4 → 3 → 8 → 10 → 5 y mandar el registro. En 2.3, si el refresco se siente raro, apagar primero 12 y luego 11.
+  2 → 7 → 6 → 4 → 3 → 8 → 10 → 5 y mandar el registro. En 2.3, si el refresco se siente raro, apagar primero 12 y luego 11. En 2.4, si algo se ve mal al soltar: 13, luego 15, luego 14.
 
 ## Cuartos y muros partidos en cada unión (2.3, núcleo)
 Rafael (2026-12-09) dibujó un rectángulo cerrado, luego una línea horizontal y una vertical que lo dividen: las líneas no
@@ -48,3 +53,10 @@ quedaban soldadas al rectángulo y no salían las áreas de los cuartos. Eligió
 - `Plano.locales()` alimenta la pantalla, el DXF/DWG (capa LOCALES y cuadro de áreas) y el PDF.
 - Pruebas: `CuartosTest` (el dibujo de Rafael da 4 cuartos de 3 m², vértices en uniones y cruce, nombrar y altura de un
   cuarto, y el DXF los lleva) y `UnionesRafaelTest`.
+
+## Barra de abajo agrupada (2.4)
+Rafael: la barra de la selección se encimaba con los demás menús. Ahora muestra solo lo principal (texto de la
+selección recortado con «…», puerta/ventana, local, medidas del vano, editar) más «Más» (⋯), que abre una lista con
+nombre escrito: grosor y referencia a todo el trazo o solo a este muro, cambiar cara, amueblar, abrir hacia el otro
+lado, bisagra, ver foto, girar 90°, poner otro igual. La barra nunca se encima con el zoom: se corre a la izquierda y,
+si no cabe, sube encima de él.

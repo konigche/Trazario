@@ -58,8 +58,11 @@ class LienzoJava2D(val w: Int, val h: Int, val escala: Double = 1.0) : Lienzo {
     }
     override fun rect(x: Double, y: Double, w: Double, h: Double) = path.append(Rectangle2D.Double(x, y, w, h), false)
     override fun roundRect(x: Double, y: Double, w: Double, h: Double, r: Double) = path.append(RoundRectangle2D.Double(x, y, w, h, 2 * r, 2 * r), false)
-    override fun save() { pila.add(g.transform) }
-    override fun restore() { if (pila.isNotEmpty()) g.transform = pila.removeAt(pila.size - 1) }
+    private val pilaClip = ArrayList<Shape?>()
+    override fun save() { pila.add(g.transform); pilaClip.add(g.clip) }
+    override fun restore() { if (pila.isNotEmpty()) g.transform = pila.removeAt(pila.size - 1); if (pilaClip.isNotEmpty()) g.clip = pilaClip.removeAt(pilaClip.size - 1) }
+    override fun clipRect(x: Double, y: Double, w: Double, h: Double) { g.clip(Rectangle2D.Double(x, y, w, h)) }
+    override fun clipRects(R: List<DoubleArray>) { val a = Area(); for (r in R) a.add(Area(Rectangle2D.Double(r[0], r[1], r[2] - r[0], r[3] - r[1]))); g.clip(a) }
     override fun translate(x: Double, y: Double) = g.translate(x, y)
     override fun rotate(a: Double) = g.rotate(a)
     override fun fillText(t: String, x: Double, y: Double) {

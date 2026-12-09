@@ -44,8 +44,18 @@ object AjustesLapiz {
     @Volatile var blancoNegro = true
     /** M12 (2.3): con el plano en blanco y negro, el panel se queda en modo rápido (sin la pasada de grises GL16). */
     @Volatile var soloRapido = true
-    /** M10: ms que la presión debe sostenerse (con al menos 3 lecturas). */
-    const val FIRME_MS = 30L
+    /** M13 (2.4): al soltar se repinta, se trama y se copia solo la zona que cambió; un repaso completo va después. */
+    @Volatile var porZonas = true
+    /** M14 (2.4): cada punto del lápiz se manda al panel en cuanto llega (antes de dos en dos). */
+    @Volatile var puntoAPunto = true
+    /** M15 (2.4): el trazo a mano de cada lado y el centro de cada cuarto se guardan y se reusan. */
+    @Volatile var guardarTrazos = true
+    /** M10: ms que la presión debe sostenerse (con al menos 3 lecturas). 30 de fábrica; 2.4 deja elegir 15 o 20. */
+    @Volatile var firmeMs = 30L
+    val OPCIONES_FIRME = listOf("30" to "30 ms (seguro)", "20" to "20 ms", "15" to "15 ms (más rápido)")
+    /** 2.4: si el lápiz agarra los vértices del trazo elegido: "mantener" (dejándolo quieto ½ s), "nunca" o "siempre". */
+    @Volatile var lapizVertices = "mantener"
+    val OPCIONES_VERTICES = listOf("mantener" to "Manteniendo el lápiz", "nunca" to "Nunca (solo el dedo)", "siempre" to "Siempre (como antes)")
 
     /** Presión mínima (de 1024) para que el digitalizador cuente el lápiz como apoyado. Nunca menos de 6 (1.6). */
     @Volatile var umbral = UMBRAL_BASE
@@ -73,24 +83,28 @@ object AjustesLapiz {
         botonConfig = s.getBoolean("m5", true); limpiarCapa = s.getBoolean("m6", true); limpiezaGC = s.getBoolean("m7", true)
         umbralCalibrado = s.getBoolean("m8", true); recuperar = s.getBoolean("m9", true); presionFirme = s.getBoolean("m10", true)
         blancoNegro = s.getBoolean("m11", true); soloRapido = s.getBoolean("m12", true)
+        porZonas = s.getBoolean("m13", true); puntoAPunto = s.getBoolean("m14", true); guardarTrazos = s.getBoolean("m15", true)
+        firmeMs = s.getLong("firmeMs", 30L); lapizVertices = s.getString("vertices", "mantener")!!
         umbral = Math.max(UMBRAL_BASE, s.getInt("umbral", UMBRAL_BASE))
         botonMantener = s.getString("mantener", "borrador")!!; botonClic = s.getString("clic", "nada")!!; goma = s.getString("goma", "borrador")!!
-        Registro.log("Lápiz 2.3: ${resumen()}")
+        Registro.log("Lápiz 2.4: ${resumen()}")
     }
 
     fun guardar() {
         sp?.edit()?.putBoolean("m2", modoPorApp)?.putBoolean("m3", cancelarGesto)?.putBoolean("m4", palmaCerca)?.putBoolean("m5", botonConfig)
             ?.putBoolean("m6", limpiarCapa)?.putBoolean("m7", limpiezaGC)?.putBoolean("m8", umbralCalibrado)?.putBoolean("m9", recuperar)?.putBoolean("m10", presionFirme)
             ?.putBoolean("m11", blancoNegro)?.putBoolean("m12", soloRapido)
+            ?.putBoolean("m13", porZonas)?.putBoolean("m14", puntoAPunto)?.putBoolean("m15", guardarTrazos)
+            ?.putLong("firmeMs", firmeMs)?.putString("vertices", lapizVertices)
             ?.putInt("umbral", umbral)?.putString("mantener", botonMantener)?.putString("clic", botonClic)?.putString("goma", goma)?.apply()
-        Registro.log("Lápiz 2.3 cambiado: ${resumen()}")
+        Registro.log("Lápiz 2.4 cambiado: ${resumen()}")
     }
 
     /** Presión mínima que usa el digitalizador ahora. */
     val umbralActivo: Int get() = if (umbralCalibrado) Math.max(UMBRAL_BASE, umbral) else UMBRAL_BASE
 
     fun resumen() = "M2=${b(modoPorApp)} M3=${b(cancelarGesto)} M4=${b(palmaCerca)} M5=${b(botonConfig)} M6=${b(limpiarCapa)} " +
-        "M7=${b(limpiezaGC)} M8=${b(umbralCalibrado)}(umbral $umbral) M9=${b(recuperar)} M10=${b(presionFirme)} M11=${b(blancoNegro)} M12=${b(soloRapido)} botón=$botonMantener clic=$botonClic goma=$goma"
+        "M7=${b(limpiezaGC)} M8=${b(umbralCalibrado)}(umbral $umbral) M9=${b(recuperar)} M10=${b(presionFirme)} M11=${b(blancoNegro)} M12=${b(soloRapido)} M13=${b(porZonas)} M14=${b(puntoAPunto)} M15=${b(guardarTrazos)} firme=${firmeMs}ms vértices=$lapizVertices botón=$botonMantener clic=$botonClic goma=$goma"
     private fun b(v: Boolean) = if (v) "sí" else "no"
 }
 
@@ -121,6 +135,9 @@ object SeccionLapiz {
         opcion("Botón apretado al dibujar", A.ACCIONES_MANTENER, { A.botonMantener }) { A.botonMantener = it }
         opcion("Clic del botón en el aire", A.ACCIONES_CLIC, { A.botonClic }) { A.botonClic = it }
         opcion("Punta de goma", A.ACCIONES_MANTENER, { A.goma }) { A.goma = it }
+        opcion("Mover vértices con el lápiz", A.OPCIONES_VERTICES, { A.lapizVertices }) { A.lapizVertices = it }
+        sw("Redibujar solo lo que cambió", "Al soltar se repinta solo el muro nuevo y sus cotas; el resto se repasa después", A.porZonas, true) { A.porZonas = it }
+        sw("Guardar los trazos dibujados", "Cada muro calcula su trazo a mano una vez y lo reusa", A.guardarTrazos, true) { A.guardarTrazos = it }
         if (viwoods) {
             sw("Refresco solo de Trazario", "El modo rápido no cambia el de otras apps", A.modoPorApp, true) { A.modoPorApp = it }
             sw("Limpiar la tinta al salir", "Sin restos del plano en Libretas, avisos o la cortina", A.limpiarCapa, true) { A.limpiarCapa = it }
@@ -128,11 +145,13 @@ object SeccionLapiz {
             sw("Plano en blanco y negro", "Grises tramados: al soltar el trazo solo cambia lo nuevo, sin refrescar todo el lienzo", A.blancoNegro, true) { A.blancoNegro = it }
             sw("Quedarse en modo rápido", "Sin la segunda pasada de grises al quedar quieto (solo con el plano en blanco y negro)", A.soloRapido, true) { A.soloRapido = it }
             sw("Esperar presión firme", "Sin puntos sueltos al acercar el lápiz; el trazo se ve unos ms después", A.presionFirme, true) { A.presionFirme = it }
+            opcion("Espera de presión firme", A.OPCIONES_FIRME, { A.firmeMs.toString() }) { A.firmeMs = it.toLong() }
+            sw("Mandar cada punto al instante", "El trazo sale punto por punto, sin esperar al siguiente", A.puntoAPunto, true) { A.puntoAPunto = it }
             sw("Presión calibrada", "Umbral de este lápiz: ${A.umbralActivo} (se mide en Probar lápiz)", A.umbralCalibrado, true) { A.umbralCalibrado = it }
             sw("Recuperar la tinta rápida", "Si la pantalla deja de responder al lápiz, se reinicia sola", A.recuperar, true) { A.recuperar = it }
         }
         col.addView(Ui.boton(ctx, "Probar lápiz", "pen", Estilo.INK, alProbar))
-        col.addView(nota("Si algo falla, apaga solo esa opción y manda el Registro de diagnóstico: cada una deja su marca (M2 a M12)."))
+        col.addView(nota("Si algo falla, apaga solo esa opción y manda el Registro de diagnóstico: cada una deja su marca (M2 a M15)."))
     }
 }
 

@@ -109,6 +109,8 @@ class PantallaPlano(
     private val bGirar = BotonIcono(ctx, "girar", "Girar 90°")
     private val bOtro = BotonIcono(ctx, "plus", "Poner otro igual")
     private val bAmueblar = BotonIcono(ctx, "mueble", "Amueblar este local")
+    /** 2.4: lo que no es principal de la selección va agrupado aquí, con su nombre escrito (la barra ya no se encima). */
+    private val bMas = BotonIcono(ctx, "mas", "Más opciones")
     // teclado, popovers, aviso
     private val teclado = Teclado(ctx) { k -> tecla(k) }
     private var popover: View? = null
@@ -149,7 +151,8 @@ class PantallaPlano(
         pSel.addView(selTxt); pSel.addView(alcance); pSel.addView(bCara)
         pSel.addView(bVano); pSel.addView(bLocal); pSel.addView(bAmueblar); pSel.addView(bMedidas); pSel.addView(bAbatir); pSel.addView(bMano)
         pSel.addView(bEditar); pSel.addView(bFoto); pSel.addView(bGirar); pSel.addView(bOtro)
-        pSel.addView(bBorrar); pSel.addView(bQuitar)
+        pSel.addView(bMas); pSel.addView(bBorrar); pSel.addView(bQuitar)
+        bMas.alTocar = { alternarPopover("mas") }
         bInsertar.alTocar = { alternarPopover("insertar") }
         bEditar.alTocar = { val el = pl.selElemento(); when (el?.tipo) { "nota" -> pl.editarNota(); "eje" -> pedirTexto("Nombre del eje", el.texto) { pl.nombrarEje(it); actualizar() }; "nivel" -> { pl.medirNivel(); actualizar() }; "mueble" -> { pl.medirMueble(); actualizar() } } }
         bFoto.alTocar = { pl.selElemento()?.foto?.takeIf { it.isNotEmpty() }?.let { verFoto(it) } }
@@ -263,6 +266,10 @@ class PantallaPlano(
         bOtro.visibility = if (esElem && (e.elem == "simbolo" || e.elem == "mueble")) VISIBLE else GONE
         bCara.visibility = if (e.puedeCambiarCara && e.modoSel != "punto" && !esVano && !nada) VISIBLE else GONE
         alcance.visibility = if (e.modoSel == "punto" || esVano || nada) GONE else VISIBLE
+        // 2.4: barra de abajo agrupada. A la vista solo lo principal (puerta/ventana, local, medidas, editar);
+        // el alcance, la cara, amueblar, abatir, bisagra, foto, girar y otro igual van en «Más».
+        val enMas = opcionesMas(e)
+        bMas.visibility = if (enMas.isNotEmpty()) VISIBLE else GONE; bMas.activo = popoverTipo == "mas"
         bVano.visibility = if (e.puedeVano) VISIBLE else GONE
         bLocal.visibility = if (e.esLocal) VISIBLE else GONE
         bMedidas.visibility = if (esVano) VISIBLE else GONE
@@ -272,7 +279,9 @@ class PantallaPlano(
         alcance.elegido = if (e.modoSel == "uno") "uno" else "todo"
         alcance.fijarOpciones(if (celular) listOf("todo" to "Todo", "uno" to "Este muro") else listOf("todo" to "Todo el trazo", "uno" to "Solo este muro"))
         alcance.anchoFijo = if (celular) 168 else 236
-        selTxt.visibility = if (celular && e.modoSel != "punto" && !esVano && !nada) GONE else VISIBLE
+        selTxt.visibility = if (celular && e.modoSel != "punto" && !esVano && !nada && e.modoSel != "cuarto") GONE else VISIBLE
+        for (v in listOf(bCara, alcance, bAmueblar, bAbatir, bMano, bFoto, bGirar, bOtro)) v.visibility = GONE
+        selTxt.maxAncho = dp(if (celular) 150 else 240)
         bBorrar.visibility = if ((e.modoSel == "punto" && !e.puedeBorrarPunto) || poniendo || esCuarto) GONE else VISIBLE
         bBorrar.contentDescription = when (e.modoSel) { "punto" -> "Borrar punto"; "vano" -> "Borrar puerta o ventana"; "elem" -> "Borrar"; else -> "Borrar trazo" }
         bQuitar.contentDescription = if (poniendo) "Cancelar" else "Quitar selección"
@@ -342,6 +351,7 @@ class PantallaPlano(
             "vanos" -> Menu(context, "Poner en este muro", Vano.TIPOS.map { (t, n, _) ->
                 Triple(n, if (Vano.esVentana(t)) "ventana" else "puerta", { cerrarPopover(); pl.agregarVano(t); actualizar() }) })
             "local" -> menuLocal()
+            "mas" -> Menu(context, null, opcionesMas())
             "pdf" -> PanelPdf(context, pl) { hj, esc, compartir ->
                 cerrarPopover(); actualizar()
                 if (pl.shapes.isEmpty() && pl.elems.isEmpty()) aviso.mostrar("Aún no hay trazos")
@@ -362,6 +372,29 @@ class PantallaPlano(
         popover = v; popoverTipo = tipo; pl.popVisible = true
         addView(v, childCount - 1)
         actualizar()
+    }
+
+    /** Opciones agrupadas en «Más» para la selección actual: (texto, icono, acción). */
+    private fun opcionesMas(e: trazario.core.EstadoUi = pl.estadoUi()): List<Triple<String, String?, () -> Unit>> {
+        val ops = ArrayList<Triple<String, String?, () -> Unit>>()
+        val esVano = e.modoSel == "vano"; val esElem = e.modoSel == "elem"
+        if (e.modoSel == "todo" || e.modoSel == "uno") {
+            val uno = e.modoSel == "uno"
+            ops.add(Triple("Grosor y referencia a todo el trazo" + (if (!uno) "  ✓" else ""), null, { cerrarPopover(); pl.elegirAlcance("todo"); actualizar() }))
+            ops.add(Triple("Grosor y referencia solo a este muro" + (if (uno) "  ✓" else ""), null, { cerrarPopover(); pl.elegirAlcance("uno"); actualizar() }))
+            if (e.puedeCambiarCara) ops.add(Triple("Cambiar cara del muro", "cara", { cerrarPopover(); pl.cambiarCara(); actualizar() }))
+        }
+        if (e.esLocal) ops.add(Triple("Amueblar este local", "mueble", { cerrarPopover(); alternarPopover("amueblar") }))
+        if (esVano && e.vanoAbatible) {
+            ops.add(Triple("Abrir hacia el otro lado", "abatir", { cerrarPopover(); pl.abatirVano(); actualizar() }))
+            ops.add(Triple("Bisagra del otro lado", "mano", { cerrarPopover(); pl.manoVano(); actualizar() }))
+        }
+        if (esElem && e.elemFoto) ops.add(Triple("Ver la foto", "foto", { cerrarPopover(); pl.selElemento()?.foto?.takeIf { it.isNotEmpty() }?.let { verFoto(it) } }))
+        if (esElem && (e.elem == "simbolo" || e.elem == "mueble")) {
+            ops.add(Triple("Girar 90°", "girar", { cerrarPopover(); pl.girarElem(); actualizar() }))
+            ops.add(Triple("Poner otro igual", "plus", { cerrarPopover(); pl.otroIgual(); actualizar() }))
+        }
+        return ops
     }
 
     /** Nombres de local frecuentes, otro nombre con el teclado del sistema (es texto, no medida) y la altura. */
@@ -446,7 +479,7 @@ class PantallaPlano(
         for (v in listOf(pHist, pTop, pDoc, pZoom, pSel)) v.measure(0, 0)
         teclado.measure(0, 0)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos", "calco" -> 300; "pdf" -> 360; "local", "insertar", "amueblar" -> 340; else -> 380 }
+            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos", "calco" -> 300; "mas" -> 340; "pdf" -> 360; "local", "insertar", "amueblar" -> 340; else -> 380 }
             val alMinimo = popoverTipo == "muro" || popoverTipo == "grosor"
             p.measure(MeasureSpec.makeMeasureSpec(Math.min(dp(ancho), W - dp(24)), if (alMinimo) MeasureSpec.AT_MOST else MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(H - dp(140), MeasureSpec.AT_MOST))
@@ -465,14 +498,21 @@ class PantallaPlano(
         pon(pHist, dp(12), arriba)
         pon(pDoc, W - dp(12) - pDoc.measuredWidth, arriba)
         pon(pZoom, W - dp(12) - pZoom.measuredWidth, H - dp(12) - pZoom.measuredHeight)
-        pon(pSel, (W - pSel.measuredWidth) / 2, H - dp(12) - pSel.measuredHeight)
+        // 2.4: la barra de abajo nunca se encima con el zoom: se corre a la izquierda y, si no cabe, sube sobre él
+        run {
+            var x = (W - pSel.measuredWidth) / 2; var y = H - dp(12) - pSel.measuredHeight
+            val limite = pZoom.left - dp(8)
+            if (x + pSel.measuredWidth > limite) x = limite - pSel.measuredWidth
+            if (x < dp(12)) { x = ((W - pSel.measuredWidth) / 2).coerceAtLeast(dp(12)); y = pZoom.top - dp(8) - pSel.measuredHeight }
+            pon(pSel, x, y)
+        }
         pl.padPos?.let { (x, y) -> pon(teclado, (x * Estilo.densidad).toInt(), (y * Estilo.densidad).toInt()) } ?: pon(teclado, -10000, 0)
         popover?.let { p ->
             when (popoverTipo) {
                 "muro" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), pTop.bottom + dp(8))
                 // la lista de grosores cuelga de su botón
                 // los menús de la selección salen arriba de su pastilla
-                "vanos", "local", "amueblar" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), (pSel.top - dp(8) - p.measuredHeight).coerceAtLeast(dp(12)))
+                "vanos", "local", "amueblar", "mas" -> pon(p, ((W - p.measuredWidth) / 2).coerceAtLeast(dp(12)), (pSel.top - dp(8) - p.measuredHeight).coerceAtLeast(dp(12)))
                 "grosor" -> pon(p, (pTop.left + bGrosor.left + bGrosor.width / 2 - p.measuredWidth / 2).coerceIn(dp(12), W - dp(12) - p.measuredWidth), pTop.bottom + dp(8))
                 "insertar" -> pon(p, (pTop.left + bInsertar.left + bInsertar.width / 2 - p.measuredWidth / 2).coerceIn(dp(12), W - dp(12) - p.measuredWidth), pTop.bottom + dp(8))
                 else -> pon(p, W - dp(12) - p.measuredWidth, if (angosta) dp(124) else dp(68))

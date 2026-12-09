@@ -128,6 +128,24 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun changed() { computeAtt(); save(); ui(); render() }
     /** Lo más que una punta a mano puede pasarse de un muro que cruza para recortarse a la unión (m). */
     private val SOBRANTE = .15
+    /** M13 (2.4): al soltar se repinta solo la zona que cambió; la interfaz repasa el plano completo después. */
+    var pinturaParcial = false
+    /** El último render() fue parcial (solo [zonaUltima], en px de la vista). */
+    var ultimoParcial = false; private set
+    var zonaUltima: DoubleArray? = null; private set
+    var zonasUltimas: List<DoubleArray> = emptyList(); private set
+    /** Lo elegido cuando se pintó por última vez: si cambió, su marca está en cualquier lado y se repinta todo. */
+    private var selPintada: List<Any?>? = null
+    private fun firmaSeleccion(): List<Any?> = listOf(selId, selPunto, selLado, selVano, selElem, selCuarto, ed?.id, ed?.i, ed?.tipo, colocando, prefs.cotas)
+    private var zonaPendiente: DoubleArray? = null
+    /** 2.4: si el lápiz agarra vértices del trazo elegido: "mantener" (quieto [MANTENER_NS]), "nunca" o "siempre". */
+    var lapizVertices = "siempre"
+    var reloj: () -> Long = { System.nanoTime() }
+    private var vertPendiente = -1
+    private var vertDesde = 0L
+    private val MANTENER_NS = 450_000_000L
+    /** M15 (2.4): guarda el trazo a mano de cada lado ya calculado y lo reusa mientras no cambie. */
+    var guardarTrazos = true
     fun byId(id: Int?): Forma? = shapes.firstOrNull { it.id == id }
     fun sel() = byId(selId)
 
@@ -343,6 +361,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     // ---------- dibujo ----------
+    private fun semillaLado(a: Pt): Double {
+        val h = (Math.round(a.x * 1000) * 73856093L) xor (Math.round(a.y * 1000) * 19349663L)
+        return ((h % 1000 + 1000) % 1000) / 1000.0 * 37.0
+    }
     fun noise(s: Double, seed: Double) = sin(s * 1.7 + seed) * .55 + sin(s * 4.3 + seed * 2.1) * .3 + sin(s * 9.1 + seed * .7) * .15
 
     private fun fillOutline(c: Lienzo, o: List<DoubleArray>) {
@@ -352,10 +374,37 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         c.closePath(); c.fill()
     }
 
+    /**
+     * Trazos a mano ya calculados (M15, 2.4): el contorno de PerfectFreehand de cada lado, relativo a su primer punto.
+     * No depende de dónde esté el lado en la pantalla, solo de su forma, del zoom, del grosor y de la semilla; así
+     * mover el plano o soltar otro muro no lo recalcula (el ruido y PerfectFreehand eran ~40 % del pintado).
+     */
+    private class TrazoGuardado(val rel: DoubleArray, val contorno: List<DoubleArray>)
+    private val trazos = HashMap<Long, TrazoGuardado>()
+    private var trazosZ = 0.0
+
     fun inkPath(c: Lienzo, P0: List<Pt>, size: Double, seed: Double, over: Boolean) {
+        if (P0.size < 2) return
+        if (rapido) { c.strokeStyle("#111"); c.lineWidth(size * .8); c.lineCap("round"); c.beginPath(); ringPath(c, P0); c.stroke(); return }
+        if (compat || !guardarTrazos) { fillOutline(c, contornoTinta(P0, size, seed, over)); return }
+        if (trazosZ != view.z || trazos.size > 4000) { trazos.clear(); trazosZ = view.z }
+        val o = P0[0]; val rel = DoubleArray(P0.size * 2 + 3)
+        for (i in P0.indices) { rel[2 * i] = P0[i].x - o.x; rel[2 * i + 1] = P0[i].y - o.y }
+        rel[rel.size - 3] = size; rel[rel.size - 2] = seed; rel[rel.size - 1] = if (over) 1.0 else 0.0
+        val k = rel.contentHashCode().toLong() * 31 + P0.size
+        val g = trazos[k]?.takeIf { it.rel.contentEquals(rel) } ?: run {
+            val q = contornoTinta(P0.map { Pt(it.x - o.x, it.y - o.y) }, size, seed, over)
+            TrazoGuardado(rel, q).also { trazos[k] = it }
+        }
+        val C = g.contorno
+        if (C.size < 3) return
+        c.beginPath(); c.moveTo(C[0][0] + o.x, C[0][1] + o.y)
+        for (i in 1 until C.size) c.quadraticCurveTo(C[i - 1][0] + o.x, C[i - 1][1] + o.y, (C[i - 1][0] + C[i][0]) / 2 + o.x, (C[i - 1][1] + C[i][1]) / 2 + o.y)
+        c.closePath(); c.fill()
+    }
+
+    private fun contornoTinta(P0: List<Pt>, size: Double, seed: Double, over: Boolean): List<DoubleArray> {
         var P = P0
-        if (P.size < 2) return
-        if (rapido) { c.strokeStyle("#111"); c.lineWidth(size * .8); c.lineCap("round"); c.beginPath(); ringPath(c, P); c.stroke(); return }
         if (over && P.size == 2) {
             val L = D(P[0], P[1]); val o = Js.min(5.0, L * .08); val d = if (L == 0.0 || L.isNaN()) 1.0 else L
             val ux = (P[1].x - P[0].x) / d; val uy = (P[1].y - P[0].y) / d
@@ -372,13 +421,17 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         }
         val tot = pts.size
         pts.forEachIndexed { i, q -> q[2] = .42 + .28 * sin(Math.PI * i / (if (tot - 1 == 0) 1 else tot - 1)) + noise(i * .3, seed) * .05 }
-        fillOutline(c, PerfectFreehand.getStroke(pts, PerfectFreehand.Opciones(size = size, thinning = .55, smoothing = .55, streamline = .15,
-            simulatePressure = false, last = true, startTaper = 0.0, startCap = true, endTaper = Js.min(14.0, acc * .15))))
+        return PerfectFreehand.getStroke(pts, PerfectFreehand.Opciones(size = size, thinning = .55, smoothing = .55, streamline = .15,
+            simulatePressure = false, last = true, startTaper = 0.0, startCap = true, endTaper = Js.min(14.0, acc * .15)))
     }
 
     fun inkPoly(c: Lienzo, p: Poli, size: Double, seed: Double) {
         val m = segN(p)
-        for (i in 0 until m) { val (a, b, bu) = segAB(p, i); inkPath(c, segPts(a, b, bu, 4 / view.z).map { toS(it) }, size, seed + i * 3.7, bu == 0.0) }
+        for (i in 0 until m) { val (a, b, bu) = segAB(p, i)
+            // 2.4: la semilla sale del punto donde empieza el lado, no de su número: al partir un muro en una unión, los
+            // demás lados conservan su trazo (antes todos se volvían a dibujar distinto y el muro entero parpadeaba)
+            val sd = if (compat) seed + i * 3.7 else seed + semillaLado(a)
+            inkPath(c, segPts(a, b, bu, 4 / view.z).map { toS(it) }, size, sd, bu == 0.0) }
     }
 
     fun hostTh(a: Union): Double {
@@ -709,7 +762,16 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         cacheCuartos = f to r; return r
     }
 
+    private var cacheLocales: Pair<List<Any>, List<Local>>? = null
     fun locales(): List<Local> {
+        if (compat) return localesCalc()
+        firmaGeo = calcularFirmaGeo()
+        val cs = cuartos()
+        val k = listOf(System.identityHashCode(cs), cs.size, elems.hashCode(), shapes.map { Triple(it.id, it.nombre, it.altura) }, firmaGeo)
+        cacheLocales?.let { if (it.first == k) return it.second }
+        val r = localesCalc(); cacheLocales = k to r; return r
+    }
+    private fun localesCalc(): List<Local> {
         if (compat) return shapes.filter { it.closed }.map { s -> Local(s.nombre, abs(areaOf(dense(s, .05))), s.altura, etiquetaArea(s), areaClosets(s), s, null, null) }
         val cs = cuartos(); val porDueno = cs.groupingBy { it.dueno }.eachCount()
         val r = ArrayList<Local>(cs.size)
@@ -825,7 +887,21 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     /** Pintar para imprimir (PDF): sin cuadrícula, sin escala gráfica de pantalla ni textos de ayuda. */
     var impresion = false
 
-    fun pintar(c: Lienzo, dpr: Double = 1.0) {
+    fun pintar(c: Lienzo, dpr: Double = 1.0, zona: DoubleArray? = null) {
+        if (zona == null) { pintarTodo(c, dpr); return }
+        c.setTransform(dpr, 0.0, 0.0, dpr, 0.0, 0.0)
+        c.save(); c.clipRect(zona[0], zona[1], zona[2] - zona[0], zona[3] - zona[1])
+        try { pintarTodo(c, dpr) } finally { c.restore() }
+    }
+
+    /** Pinta el plano completo pero solo dentro de los rectángulos [R] (un solo recorrido). */
+    fun pintarZonas(c: Lienzo, R: List<DoubleArray>, dpr: Double = 1.0) {
+        c.setTransform(dpr, 0.0, 0.0, dpr, 0.0, 0.0)
+        c.save(); c.clipRects(R)
+        try { pintarTodo(c, dpr) } finally { c.restore() }
+    }
+
+    private fun pintarTodo(c: Lienzo, dpr: Double) {
         c.setTransform(dpr, 0.0, 0.0, dpr, 0.0, 0.0); c.fillStyle("#fff"); c.fillRect(0.0, 0.0, W, H)
         val step = if (view.z >= 25) 1 else 5; val gp = step * view.z; c.fillStyle("#cfcfcf")
         var x = ((view.x % gp) + gp) % gp
@@ -889,7 +965,16 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Vista con la que se pintó el búfer por última vez (para mover el búfer en gestos). */
     var rv: Vista? = null
-    fun render() { rapido = false; pintar(lienzo); rv = view.copy(); alPintar() }
+    fun render() {
+        rapido = false
+        val z = zonaPendiente; zonaPendiente = null
+        val firmaSel = firmaSeleccion()
+        val parcial = z != null && pinturaParcial && !compat && rv == view && firmaSel == selPintada
+        selPintada = firmaSel
+        ultimoParcial = parcial; zonaUltima = if (parcial) z else null; zonasUltimas = if (parcial) zonasCambio else emptyList()
+        if (parcial) pintarZonas(lienzo, zonasCambio) else pintar(lienzo)
+        rv = view.copy(); alPintar()
+    }
 
     /**
      * La interfaz pide el repintado a su ritmo (una vez por cuadro). Sin esto, cada punto del lápiz al arrastrar un
@@ -910,19 +995,95 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
      */
     var zonaCambio: DoubleArray? = null
     private fun zonaCambiada(antes: List<Forma>): DoubleArray? {
+        val R = zonasCambiadas(antes); zonasCambio = R
+        if (R.isEmpty()) return null
+        return doubleArrayOf(R.minOf { it[0] }, R.minOf { it[1] }, R.maxOf { it[2] }, R.maxOf { it[3] })
+    }
+
+    /** Rectángulos de pantalla (dp) donde cambió el plano al soltar: [zonaCambio] es la caja de todos. */
+    var zonasCambio: List<DoubleArray> = emptyList(); private set
+
+    /**
+     * 2.4: rectángulos que cambian al soltar, por separado: cada lado nuevo o cambiado con sus cotas, las cotas totales de
+     * los trazos cerrados que cambiaron y las etiquetas de los cuartos que cambiaron. Así partir el muro de afuera no
+     * obliga a repintar toda la casa.
+     */
+    private fun zonasCambiadas(antes: List<Forma>): List<DoubleArray> {
         val previos = antes.associateBy { it.id }
-        var x0 = Double.MAX_VALUE; var y0 = Double.MAX_VALUE; var x1 = -Double.MAX_VALUE; var y1 = -Double.MAX_VALUE
-        fun abarcar(f: Forma) { val m = (thAt(f, 0).let { _ -> f.ths.maxOrNull() ?: 0.0 }) * view.z
-            for (p in dense(f, 4 / view.z)) { val q = toS(p); x0 = Js.min(x0, q.x - m); y0 = Js.min(y0, q.y - m); x1 = Js.max(x1, q.x + m); y1 = Js.max(y1, q.y + m) } }
-        for (f in shapes) { val a = previos[f.id]; if (a == null || a != f) { abarcar(f); a?.let { abarcar(it) } } }
-        for (a in antes) if (shapes.none { it.id == a.id }) abarcar(a)
-        if (x0 > x1) return null
-        val mg = 64.0 // cotas y área
-        return doubleArrayOf(x0 - mg, y0 - mg, x1 + mg, y1 + mg)
+        val localesAntes = cacheLocales?.second ?: emptyList()
+        val labelsAntes = labels
+        // una pasada sin pintar (solo el núcleo, <1 ms con los trazos guardados) da dónde quedan las cotas nuevas
+        computeAtt(); pintarTodo(Grabador(false), 1.0)
+        val R = ArrayList<DoubleArray>()
+        val mg = 44.0 // líneas de cota y banda del muro
+        fun caja(P: List<Pt>, m: Double) { if (P.isEmpty()) return
+            R.add(doubleArrayOf(P.minOf { it.x } - m, P.minOf { it.y } - m, P.maxOf { it.x } + m, P.maxOf { it.y } + m)) }
+        fun etiquetaCota(e: Etiqueta) { val r = Math.hypot(e.w, e.h) / 2 + 6; R.add(doubleArrayOf(e.cx - r, e.cy - r, e.cx + r, e.cy + r)) }
+        fun lado(f: Forma, j: Int, nuevas: Boolean) { val (a, b, bu) = segAB(f, j); val m = (f.ths.maxOrNull() ?: 0.0) * view.z
+            caja(segPts(a, b, bu, 4 / view.z).map { toS(it) }, m + mg)
+            for (e in (if (nuevas) labels else labelsAntes)) if (e.id == f.id && e.i == j) etiquetaCota(e) }
+        fun todo(f: Forma, nuevas: Boolean) { for (j in 0 until segN(f)) lado(f, j, nuevas) }
+        fun clave(f: Forma, j: Int): List<Any?> { val (a, b, bu) = segAB(f, j)
+            return listOf(a.x, a.y, b.x, b.y, bu, thAt(f, j), f.refs.getOrNull(j), f.fixed.getOrNull(j)) }
+        // cotas totales de un trazo cerrado (arriba y a la izquierda): cambian si cambian sus extremos o si un lado deja de cubrirlos
+        fun firmaTotales(f: Forma): List<Any> { if (!f.closed) return emptyList(); val P = dense(f, .05); if (P.size < 3) return emptyList()
+            val x0 = P.minOf { it.x }; val x1 = P.maxOf { it.x }; val y0 = P.minOf { it.y }; val y1 = P.maxOf { it.y }
+            fun cubre(ancho: Boolean) = (0 until segN(f)).any { j -> val (a, b, bu) = segAB(f, j)
+                bu == 0.0 && (if (ancho) abs(abs(b.x - a.x) - (x1 - x0)) < .01 && abs(b.y - a.y) < .01 else abs(abs(b.y - a.y) - (y1 - y0)) < .01 && abs(b.x - a.x) < .01) }
+            return listOf(x0, x1, y0, y1, cubre(true), cubre(false), f.ths.maxOrNull() ?: 0.0, f.vanos.isNotEmpty()) }
+        fun totales(f: Forma) { if (!f.closed) return; val P = dense(f, .05); if (P.size < 3) return
+            val sep = 86.0 + (f.ths.maxOrNull() ?: 0.0) * view.z + (if (f.vanos.isNotEmpty()) 30 else 0)
+            val A = toS(Pt(P.minOf { it.x }, P.minOf { it.y })); val B = toS(Pt(P.maxOf { it.x }, P.maxOf { it.y }))
+            R.add(doubleArrayOf(A.x - 20, A.y - sep - 34, B.x + 20, A.y - sep + 14))
+            R.add(doubleArrayOf(A.x - sep - 34, A.y - 20, A.x - sep + 14, B.y + 20)) }
+        var hubo = false
+        for (f in shapes) {
+            val a = previos[f.id]
+            if (a == null) { todo(f, true); totales(f); hubo = true; continue }
+            if (a == f) continue
+            hubo = true
+            if (firmaTotales(a) != firmaTotales(f)) { totales(f); totales(a) }
+            if (a.closed != f.closed || a.cara != f.cara || a.vanos != f.vanos) { todo(f, true); todo(a, false); continue }
+            val ka = (0 until segN(a)).map { clave(a, it) }.toHashSet(); val kf = (0 until segN(f)).map { clave(f, it) }.toHashSet()
+            for (j in 0 until segN(f)) if (clave(f, j) !in ka) lado(f, j, true)
+            for (j in 0 until segN(a)) if (clave(a, j) !in kf) lado(a, j, false)
+        }
+        for (a in antes) if (shapes.none { it.id == a.id }) { todo(a, false); totales(a); hubo = true }
+        if (!hubo) return emptyList()
+        // cotas de otros lados que se movieron (al acomodarse para no encimarse con lo nuevo)
+        fun claveE(e: Etiqueta) = listOf(e.cx, e.cy, e.ang, e.w)
+        val ea = labelsAntes.map { claveE(it) }.toHashSet(); val en = labels.map { claveE(it) }.toHashSet()
+        for (e in labels) if (claveE(e) !in ea) etiquetaCota(e)
+        for (e in labelsAntes) if (claveE(e) !in en) etiquetaCota(e)
+        // nombre y área de los cuartos que cambiaron (al partir un cuarto, su etiqueta se mueve)
+        fun claveL(L: Local) = listOf(L.punto, L.area, L.nombre, L.altura, L.closets)
+        val nuevos = locales(); val ka = localesAntes.map { claveL(it) }.toHashSet(); val kn = nuevos.map { claveL(it) }.toHashSet()
+        fun etiqueta(w: Pt) { val q = toS(w); R.add(doubleArrayOf(q.x - 110, q.y - 60, q.x + 110, q.y + 60)) }
+        for (L in nuevos) if (claveL(L) !in ka) etiqueta(L.punto)
+        for (L in localesAntes) if (claveL(L) !in kn) etiqueta(L.punto)
+        return unirCajas(R)
+    }
+
+    /**
+     * Quita las cajas que caben en otra y, si quedan más de 12, junta las dos que menos área agregan. Las que se enciman
+     * se dejan separadas: repintar dos veces lo mismo da los mismos píxeles, y juntarlas en una caja grande no.
+     */
+    private fun unirCajas(R0: List<DoubleArray>): List<DoubleArray> {
+        fun area(a: DoubleArray) = (a[2] - a[0]) * (a[3] - a[1])
+        fun dentro(a: DoubleArray, b: DoubleArray) = a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3]
+        fun union(a: DoubleArray, b: DoubleArray) = doubleArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
+        val R = ArrayList<DoubleArray>()
+        for (r in R0.sortedByDescending { area(it) }) if (R.none { dentro(r, it) }) R.add(r.copyOf())
+        while (R.size > 12) {
+            var bi = 0; var bj = 1; var mejor = Double.MAX_VALUE
+            for (i in R.indices) for (j in i + 1 until R.size) { val d = area(union(R[i], R[j])) - area(R[i]) - area(R[j]); if (d < mejor) { mejor = d; bi = i; bj = j } }
+            R[bi] = union(R[bi], R[bj]); R.removeAt(bj)
+        }
+        return R
     }
 
     /** Lo llama la interfaz en el siguiente cuadro tras alPedirPintar. */
-    fun pintarPedido() { if (mode != "drag" && mode != "vano" && mode != "elem") return; rapido = true; pintar(lienzo); rapido = false; rv = view.copy(); alPintar() }
+    fun pintarPedido() { if (mode != "drag" && mode != "vano" && mode != "elem") return; ultimoParcial = false; zonasUltimas = emptyList(); rapido = true; pintar(lienzo); rapido = false; rv = view.copy(); alPintar() }
 
     // ---------- entrada ----------
     private val ptrs = LinkedHashMap<Int, Pt>()
@@ -1025,6 +1186,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             mode = "pinch"; val (a, b) = ptrs.values.toList()
             pinchD = D(a, b); pinchM = Pt((a.x + b.x) / 2, (a.y + b.y) / 2); pinchV = view.copy(); return
         }
+        // 2.4: con el dedo (aunque no dibuje) se agarra el vértice del trazo elegido; sin moverse es elegirlo
+        if (!compat && touch && boton == 0 && ptrs.size == 1 && tool != "erase" && colocando == null && ed == null) sel()?.let { s0 ->
+            val w = toW(p); val vi = s0.pts.indexOfFirst { D(it, w) < 22 / view.z }
+            if (vi >= 0) { mode = "vert"; dragI = vi; downAt = p; return } }
         if (tool == "pan" || boton == 1 || boton == 2 || (touch && !prefs.finger)) {
             mode = "pan"; last = p
             // con el dedo, un toque sin arrastrar abre la cota tocada o elige el trazo (al levantar)
@@ -1042,10 +1207,14 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val s = sel()
         val sv = selVano
         if (s != null && sv != null) { val hv = hitVano(p.x, p.y); if (hv != null && hv.first === s && hv.second == sv) { mode = "vano"; downAt = p; vanoMovido = false; return } }
+        vertPendiente = -1
         if (s != null) { val w = toW(p); val vi = s.pts.indexOfFirst { D(it, w) < 16 / view.z }; if (vi >= 0) {
             // sin moverse es elegir el punto; al arrastrar más de 7 px empieza a mover el vértice
-            if (!compat) { mode = "vert"; dragI = vi; downAt = p; return }
-            commit(); mode = "drag"; dragI = vi; dragAntes = (0 until segN(s)).map { segLen(s, it) }; return } }
+            if (compat) { commit(); mode = "drag"; dragI = vi; dragAntes = (0 until segN(s)).map { segLen(s, it) }; return }
+            // 2.4: con el lápiz, salvo «Siempre», se dibuja: el vértice solo se agarra dejando el lápiz quieto (o nunca)
+            if (tipo != "pen" || lapizVertices == "siempre") { mode = "vert"; dragI = vi; downAt = p; return }
+            vertPendiente = vi; vertDesde = reloj()
+        } }
         mode = "draw"; penP = tipo == "pen"; downAt = p
         stroke = mutableListOf(Muestra(p.x, p.y, if (penP) Js.o0(presion).let { if (it == 0.0) .5 else it } else .5))
     }
@@ -1054,8 +1223,17 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun move(id: Int, x: Double, y: Double, presion: Double = .5, muestras: List<Muestra> = emptyList()) {
         if (!ptrs.containsKey(id)) return; val p = Pt(x, y); ptrs[id] = p
         when (mode) {
-            "draw" -> if (stroke != null) for (q in (if (muestras.isNotEmpty()) muestras else listOf(Muestra(x, y, presion))))
-                inkTo(Muestra(q.x, q.y, if (penP) (if (q.p == 0.0 || q.p.isNaN()) .5 else q.p) else .5))
+            "draw" -> if (stroke != null) {
+                if (vertPendiente >= 0) {
+                    if (D(p, downAt!!) > 7) vertPendiente = -1
+                    else if (lapizVertices == "mantener" && reloj() - vertDesde >= MANTENER_NS) {
+                        // el lápiz se quedó quieto sobre el vértice: se agarra y el punto que se pintó se borra
+                        stroke = null; alCancelarTinta(); mode = "vert"; dragI = vertPendiente; vertPendiente = -1
+                        alAviso("Vértice agarrado: arrástralo"); render(); return
+                    }
+                }
+                for (q in (if (muestras.isNotEmpty()) muestras else listOf(Muestra(x, y, presion))))
+                inkTo(Muestra(q.x, q.y, if (penP) (if (q.p == 0.0 || q.p.isNaN()) .5 else q.p) else .5)) }
             "pan" -> { val l = last!!; view.x += p.x - l.x; view.y += p.y - l.y; last = p; alGesto() }
             "pinch" -> if (ptrs.size >= 2) {
                 val (a, b) = ptrs.values.toList(); val d = D(a, b); val m = Pt((a.x + b.x) / 2, (a.y + b.y) / 2)
@@ -1088,12 +1266,17 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             val d0 = downAt!!
             val moved = st.fold(0.0) { m, q -> Js.max(m, D(Pt(q.x, q.y), d0)) }
             if (!compat && colocando == "eje" && moved >= 7) { stroke = null; mode = null; ponerEje(st); return }
+            if (moved < 7 && !compat && vertPendiente >= 0) {
+                // un toque del lápiz sobre un vértice lo elige, como antes
+                selPunto = if (selPunto == vertPendiente) null else vertPendiente; selLado = null; vertPendiente = -1
+                stroke = null; ui(); render(); mode = null; return }
+            vertPendiente = -1
             if (moved < 7) {
                 if (compat) { val s = hitShape(d0.x, d0.y); selId = if (s != null && s.id != selId) s.id else null }
                 else elegirConToque(d0)
                 stroke = null; ui(); render(); mode = null; return }
             val sh = recognize(st, view, prefs, mejorado = !compat); stroke = null
-            if (sh != null) { commit(); soltar(sh); selId = null; zonaCambio = if (compat) null else zonaCambiada(undoS[undoS.size - 1]); changed() } else render()
+            if (sh != null) { commit(); soltar(sh); selId = null; zonaCambio = if (compat) null else zonaCambiada(undoS[undoS.size - 1]); zonaPendiente = zonaCambio; changed() } else render()
         } else if (mode == "drag") { if (!compat) soltarVertice(); changed() }
         else if (mode == "vano") { if (vanoMovido) changed() else { selVano = null; ui(); render() } }
         else if (mode == "elem") { if (elemMovido) changed() else { selElem = null; ui(); render() } }
@@ -1734,7 +1917,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             que.startsWith("mueble:") -> Muebles.de(que.substringAfter(':'))?.let { pegarAMuro(Elemento(id, "mueble", w.x, w.y, clave = it.clave, ancho = it.ancho, fondo = it.fondo)) }
             else -> null
         } ?: return
-        commit(); elems.add(e); selId = null; selElem = id; zonaCambio = zonaElem(e); changed()
+        commit(); elems.add(e); selId = null; selElem = id; zonaCambio = zonaElem(e); zonasCambio = listOf(zonaCambio!!); changed()
         when (e.tipo) { "nota" -> alNota(e); "nivel" -> medirNivel() }
     }
 
@@ -1748,7 +1931,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (r < 4 || r > 86) { if (Js.abs(b.x - a.x) >= Js.abs(b.y - a.y)) b = Pt(b.x, a.y) else b = Pt(a.x, b.y) }
         var e = Ejes.normalizar(Elemento(nuevoIdElem(), "eje", a.x, a.y, b.x, b.y))
         e = e.copy(texto = Ejes.siguiente(elems, Ejes.esVertical(e)))
-        commit(); elems.add(e); selId = null; selElem = e.id; zonaCambio = zonaElem(e); changed()
+        commit(); elems.add(e); selId = null; selElem = e.id; zonaCambio = zonaElem(e); zonasCambio = listOf(zonaCambio!!); changed()
     }
 
     /** Zona de pantalla (dp) de un elemento recién puesto, para que la Viwoods lo muestre al instante. */

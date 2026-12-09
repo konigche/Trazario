@@ -41,9 +41,9 @@ object Medidor {
     }
 
     /** Milisegundos desde que se levantó el lápiz hasta que el plano quedó pintado (reconocer + pintar). */
-    fun alSoltar(ms: Double) {
+    fun alSoltar(ms: Double, extra: String = "") {
         if (trazos++ >= 300) return
-        Registro.log((pendiente ?: "Soltar") + "; al soltar ${"%.1f".format(ms)} ms")
+        Registro.log((pendiente ?: "Soltar") + "; al soltar ${"%.1f".format(ms)} ms$extra")
         pendiente = null
     }
 }

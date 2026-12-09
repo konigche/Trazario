@@ -10,10 +10,23 @@ import trazario.core.Js.abs
  */
 class Cuarto(val linea: List<Pt>, val libre: List<Pt>, val area: Double, val dueno: Int?) {
     /** Un punto dentro del cuarto, lejos de sus bordes (para la etiqueta y para tocarlo). */
-    val centro: Pt by lazy { polylabel(libre.ifEmpty { linea }, .02) }
+    val centro: Pt by lazy { Cuartos.centroDe(libre.ifEmpty { linea }) }
 }
 
 object Cuartos {
+    /**
+     * Centros ya calculados por contorno (2.4): al soltar un trazo los cuartos se recalculan todos, pero solo los que
+     * cambiaron de forma necesitan su polylabel (era ~20 % del tiempo de soltar en una casa de 9 cuartos).
+     */
+    private val centros = LinkedHashMap<List<Pt>, Pt>(64, .75f, true)
+    @Volatile var guardarCentros = true
+    fun centroDe(P: List<Pt>): Pt {
+        if (!guardarCentros) return polylabel(P, .02)
+        synchronized(centros) { centros[P]?.let { return it } }
+        val c = polylabel(P, .02)
+        synchronized(centros) { centros[P] = c; if (centros.size > 512) centros.remove(centros.keys.first()) }
+        return c
+    }
     private class Seg(val a: Pt, val b: Pt, val forma: Forma, val lado: Int)
     private class Arista(val u: Int, val v: Int, val seg: Seg)
 

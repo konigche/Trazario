@@ -22,24 +22,31 @@ object Tramado {
     private var buf: IntArray? = null
 
     /** Trama el bitmap en su lugar. Devuelve los ms que tardó. */
-    fun aplicar(b: Bitmap): Double {
+    fun aplicar(b: Bitmap): Double = aplicar(b, listOf(android.graphics.Rect(0, 0, b.width, b.height)))
+
+    /** M13 (2.4): trama solo los rectángulos [zonas] (px del bitmap), lo único que cambió al soltar. */
+    fun aplicar(b: Bitmap, zonas: List<android.graphics.Rect>): Double {
         val t0 = System.nanoTime()
-        val w = b.width; val h = b.height; val n = w * h
-        var px = buf; if (px == null || px.size < n) { px = IntArray(n); buf = px }
-        b.getPixels(px, 0, w, 0, 0, w, h)
-        var i = 0
-        for (y in 0 until h) {
-            val fila = (y and 3) shl 2
-            for (x in 0 until w) {
-                val c = px[i]
-                if (c != BLANCO && c != NEGRO) {
-                    val l = ((c shr 16 and 255) * 77 + (c shr 8 and 255) * 150 + (c and 255) * 29) shr 8
-                    px[i] = if (l * 16 > UMBRAL[fila + (x and 3)]) BLANCO else NEGRO
+        for (z0 in zonas) {
+            val z = android.graphics.Rect(z0)
+            if (!z.intersect(0, 0, b.width, b.height)) continue
+            val w = z.width(); val h = z.height(); val n = w * h
+            var px = buf; if (px == null || px.size < n) { px = IntArray(n); buf = px }
+            b.getPixels(px, 0, w, z.left, z.top, w, h)
+            var i = 0
+            for (y in z.top until z.bottom) {
+                val fila = (y and 3) shl 2
+                for (x in z.left until z.right) {
+                    val c = px[i]
+                    if (c != BLANCO && c != NEGRO) {
+                        val l = ((c shr 16 and 255) * 77 + (c shr 8 and 255) * 150 + (c and 255) * 29) shr 8
+                        px[i] = if (l * 16 > UMBRAL[fila + (x and 3)]) BLANCO else NEGRO
+                    }
+                    i++
                 }
-                i++
             }
+            b.setPixels(px, 0, w, z.left, z.top, w, h)
         }
-        b.setPixels(px, 0, w, 0, 0, w, h)
         return (System.nanoTime() - t0) / 1e6
     }
 }

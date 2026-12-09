@@ -13,8 +13,8 @@ class Rendimiento23Test {
         for (i in 1 until s.size) { val a = s[i - 1]; val b = s[i]; for (k in 1..25) { val t = k / 25.0; A.move(1, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, .5) } }
         val t0 = System.nanoTime(); A.up(1); return (System.nanoTime() - t0) / 1e6
     }
-    private fun casa(lienzo: Lienzo?, th: Double = .15): Pair<Plano, List<Double>> {
-        val A = Plano(rnd = mulberry32(1)); A.arrancar(1100.0, 820.0); A.shapes = mutableListOf(); A.curTh = th
+    private fun casa(lienzo: Lienzo?, th: Double = .15, parcial: Boolean = false): Pair<Plano, List<Double>> {
+        val A = Plano(rnd = mulberry32(1)); A.arrancar(1100.0, 820.0); A.shapes = mutableListOf(); A.curTh = th; A.pinturaParcial = parcial
         if (lienzo != null) A.lienzo = lienzo
         A.soltar(Reconocido(mutableListOf(Pt(0.0, 0.0), Pt(12.0, 0.0), Pt(12.0, 9.0), Pt(0.0, 9.0)), MutableList(4) { 0.0 }, true)); A.computeAtt(); A.fit()
         val t = ArrayList<Double>()
@@ -47,6 +47,8 @@ class Rendimiento23Test {
         // soltar con Java2D (incluye pintar el plano como en la tableta)
         val (_, s2) = casa(LienzoJava2D(1100, 820, 1.0))
         println("R23 soltar con Java2D: " + s2.joinToString { "%.1f".format(it) } + " ms")
+        val (P3, s3) = casa(LienzoJava2D(1100, 820, 1.0), parcial = true)
+        println("R23 soltar con Java2D solo la zona: " + s3.joinToString { "%.1f".format(it) } + " ms; última zona ${P3.zonaUltima?.joinToString { "%.0f".format(it) }}")
         // costo por punto del lápiz durante el trazo
         val q = A.toS(Pt(1.0, 1.0)); A.down(1, q.x, q.y, "pen", 0, .5)
         val tm = ms(400) { k -> A.move(1, q.x + k * .5, q.y + (k % 7), .5) }; A.cancelar(1)
@@ -68,5 +70,31 @@ class Rendimiento23Test {
         corre = false; t.join()
         println("R23 PERFIL inclusivo: " + cuenta.entries.sortedByDescending { it.value }.take(30).joinToString { "${it.key}=${it.value}" })
         println("R23 PERFIL propio: " + propio.entries.sortedByDescending { it.value }.take(15).joinToString { "${it.key}=${it.value}" })
+    }
+}
+
+/** La pintura por zonas y los trazos guardados dan el mismo plano que pintar todo desde cero. */
+class PinturaParcialTest {
+    @Test fun igualQueCompleto() {
+        fun trazo(A: Plano, pts: List<Pt>) { val s = pts.map { A.toS(it) }; A.down(1, s[0].x, s[0].y, "pen", 0, .5)
+            for (i in 1 until s.size) { val a = s[i - 1]; val b = s[i]; for (k in 1..25) { val t = k / 25.0; A.move(1, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, .5) } }; A.up(1) }
+        val L = LienzoJava2D(1100, 820, 1.0)
+        val A = Plano(rnd = mulberry32(1)); A.arrancar(1100.0, 820.0); A.shapes = mutableListOf(); A.curTh = .15; A.pinturaParcial = true; A.lienzo = L
+        A.soltar(Reconocido(mutableListOf(Pt(0.0, 0.0), Pt(12.0, 0.0), Pt(12.0, 9.0), Pt(0.0, 9.0)), MutableList(4) { 0.0 }, true)); A.computeAtt(); A.fit(); A.render()
+        val lineas = listOf(listOf(Pt(.01, 4.0), Pt(11.99, 4.0)), listOf(Pt(4.0, .01), Pt(4.0, 8.99)), listOf(Pt(8.0, .01), Pt(8.0, 8.99)), listOf(Pt(6.0, 4.01), Pt(6.0, 8.99)))
+        var parciales = 0; var peor = 0
+        for (ln in lineas) {
+            trazo(A, ln); if (A.ultimoParcial) parciales++
+            val B = LienzoJava2D(1100, 820, 1.0); A.guardarTrazos = false; A.pintar(B); A.guardarTrazos = true
+            var dif = 0; var bx0 = 9999; var by0 = 9999; var bx1 = -1; var by1 = -1
+            for (y in 0 until 820) for (x in 0 until 1100) { val p = L.img.getRGB(x, y) and 0xff; val q = B.img.getRGB(x, y) and 0xff
+                if (Math.abs(p - q) > 96) { dif++; bx0 = minOf(bx0, x); by0 = minOf(by0, y); bx1 = maxOf(bx1, x); by1 = maxOf(by1, y) } }
+            println("PARCIAL dif=$dif caja=($bx0,$by0)-($bx1,$by1) zonas=${A.zonasUltimas.size} área=${"%.0f".format(A.zonasUltimas.sumOf { (minOf(it[2], 1100.0) - maxOf(it[0], 0.0)).coerceAtLeast(0.0) * (minOf(it[3], 820.0) - maxOf(it[1], 0.0)).coerceAtLeast(0.0) } / (1100.0 * 820) * 100)}% (sumando encimadas)")
+            if (dif > 0) { java.io.File("/tmp/uni").mkdirs(); javax.imageio.ImageIO.write(L.img, "png", java.io.File("/tmp/uni/parcial${parciales}.png")); javax.imageio.ImageIO.write(B.img, "png", java.io.File("/tmp/uni/completo${parciales}.png")) }
+            peor = maxOf(peor, dif)
+        }
+        println("PARCIAL $parciales de ${lineas.size} soltar fueron por zona; píxeles distintos (peor caso) $peor")
+        org.junit.jupiter.api.Assertions.assertTrue(parciales == lineas.size, "todas por zona")
+        org.junit.jupiter.api.Assertions.assertTrue(peor < 400, "la zona deja el plano casi igual al completo: $peor píxeles distintos")
     }
 }

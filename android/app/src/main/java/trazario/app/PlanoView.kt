@@ -69,6 +69,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         pl.alGesto = { gesto() }
         pl.alPedirPintar = { modoRapido(); calidadPronto(); if (!pintarPendiente) { pintarPendiente = true; postOnAnimation { pintarPendiente = false; pl.pintarPedido() } } }
         pl.alTinta = { a, q -> tintaA(a, q) }
+        aplicarAjustesNucleo()
         pl.alCancelarTinta = { dibujaDirecto = false; synchronized(candado) { nTinta = 0 }; invalidate() }
     }
 
@@ -134,11 +135,11 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private fun quedarseRapido() = AjustesLapiz.blancoNegro && AjustesLapiz.soloRapido
     private var avisosM11 = 0
     /** M11: trama el plano a blanco y negro (dentro del candado: el hilo del digitalizador lo copia a la capa rápida). */
-    private fun tramar() {
+    private fun tramar(zonas: List<Rect>?) {
         if (!viwoods || !AjustesLapiz.blancoNegro) return
         val b = planoBmp ?: return
         try {
-            val ms = Tramado.aplicar(b)
+            val ms = if (zonas != null) Tramado.aplicar(b, zonas) else Tramado.aplicar(b)
             if (avisosM11 < 5 || ms > 120) { avisosM11++; Registro.log("[M11] plano tramado en ${"%.1f".format(ms)} ms (${b.width}×${b.height})") }
         } catch (t: Throwable) { Registro.log("[M11] el tramado falló: $t") }
     }
@@ -176,19 +177,33 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     /** El núcleo terminó de pintar el plano: se copia a `pantalla` y se muestra con un solo invalidate. */
     private fun alPintar() {
         dibujaDirecto = false
+        // M13: si el núcleo solo repintó lo que cambió, solo eso se trama y se copia a la capa rápida
+        val zonas = if (pl.ultimoParcial) pl.zonasUltimas.map { r -> Rect((r[0] * k).toInt() - 2, (r[1] * k).toInt() - 2, (r[2] * k).toInt() + 3, (r[3] * k).toInt() + 3) } else null
         synchronized(candado) {
             nTinta = 0
-            tramar()
-            if (viwoods) { val p = planoBmp; val c = cPantalla; if (p != null && c != null) c.drawBitmap(p, 0f, 0f, null) }
+            tramar(zonas)
+            if (viwoods) { val p = planoBmp; val c = cPantalla
+                if (p != null && c != null) { if (zonas == null) c.drawBitmap(p, 0f, 0f, null) else for (z in zonas) c.drawBitmap(p, z, z, null) } }
         }
         invalidate()
         reconciliarPanel()
+        if (zonas != null) { h.removeCallbacks(repaso); h.postDelayed(repaso, 1500) }
         if (soltadoEn != 0L) {
-            Medidor.alSoltar((System.nanoTime() - soltadoEn) / 1e6); soltadoEn = 0L
+            val extra = if (zonas != null) " [M13] por zonas (${zonas.size}, ${"%.0f".format(zonas.sumOf { it.width().toLong() * it.height() } * 100.0 / Math.max(1, width * height))} % de la pantalla)" else ""
+            Medidor.alSoltar((System.nanoTime() - soltadoEn) / 1e6, extra); soltadoEn = 0L
             // la capa rápida termina su propio refresco al soltar; un segundo invalidate deja el plano firme
             if (viwoods) calidadPronto()
         }
     }
+
+    /**
+     * M13: repaso del plano completo después de pintar por zonas, por si algo cambió fuera de ellas. Con el plano en blanco
+     * y negro solo cambian los píxeles que de verdad cambiaron (casi siempre ninguno), así que no se ve el refresco.
+     */
+    private val repaso: Runnable = object : Runnable { override fun run() {
+        if (pl.punteros > 0 || estadoNativo != null || pl.mode != null) { h.postDelayed(this, 800); return }
+        pl.render()
+    } }
 
     private val renderTardio = Runnable { if (pl.punteros == 0) { pl.render(); if (viwoods) calidadPronto() } }
 
@@ -255,7 +270,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         if (!q.intersect(0, 0, width, height)) return
         if (enLote == 0) lote.set(q) else lote.union(q)
         enLote++
-        if (enLote < 2) return
+        if (enLote < (if (AjustesLapiz.puntoAPunto) 1 else 2)) return
         vaciarLote()
     }
 
@@ -307,14 +322,15 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         // El truco para que el muro y sus cotas salgan al instante: además de los rects con tinta, se manda por la
         // capa rápida la zona donde cambió el plano (el muro con su grosor, las uniones y las cotas), recortada
         // alrededor de los menús. El refresco normal de Android llega después y deja los grises finos.
-        pl.zonaCambio?.let { z ->
-            val r = Rect((z[0] * k).toInt(), (z[1] * k).toInt(), (z[2] * k).toInt() + 1, (z[3] * k).toInt() + 1)
-            if (r.intersect(0, 0, width, height)) {
-                val reg = android.graphics.Region(r)
-                for (zz in zonas) reg.op(zz, android.graphics.Region.Op.DIFFERENCE)
-                val it = android.graphics.RegionIterator(reg); val q = Rect()
-                while (it.next(q)) lista.add(Rect(q))
-            }
+        pl.zonaCambio?.let { z0 ->
+            // M13: las zonas que cambiaron por separado (no la caja de todas)
+            val Z = if (AjustesLapiz.porZonas && pl.zonasCambio.isNotEmpty()) pl.zonasCambio else listOf(z0)
+            val reg = android.graphics.Region()
+            for (z in Z) { val r = Rect((z[0] * k).toInt(), (z[1] * k).toInt(), (z[2] * k).toInt() + 1, (z[3] * k).toInt() + 1)
+                if (r.intersect(0, 0, width, height)) reg.op(r, android.graphics.Region.Op.UNION) }
+            for (zz in zonas) reg.op(zz, android.graphics.Region.Op.DIFFERENCE)
+            val it = android.graphics.RegionIterator(reg); val q = Rect()
+            while (it.next(q)) lista.add(Rect(q))
         }
         pl.zonaCambio = null
         var act: Rect? = null
@@ -359,7 +375,14 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     }
 
     /** Cambió algo en Ajustes → Lápiz y pantalla: lo que se lee al vuelo no necesita nada; el modo por app sí. */
+    /** Los ajustes del lápiz que vive en el núcleo (M13, M15 y los vértices con el lápiz). */
+    private fun aplicarAjustesNucleo() {
+        pl.pinturaParcial = AjustesLapiz.porZonas; pl.guardarTrazos = AjustesLapiz.guardarTrazos
+        trazario.core.Cuartos.guardarCentros = AjustesLapiz.guardarTrazos; pl.lapizVertices = AjustesLapiz.lapizVertices
+    }
+
     fun ajustesLapizCambiados() {
+        aplicarAjustesNucleo()
         // M11/M12: repintar para tramar o destramar ya, y volver a GL16 si se apagó el modo rápido fijo
         if (viwoods) { pl.render(); if (!quedarseRapido() && modoPanel == 4) calidadPronto() }
         if (viwoods && AjustesLapiz.modoPorApp && !modoAppListo) {
@@ -505,7 +528,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         } else synchronized(candado) { for (q in filtro.pasar(lx, ly)) agregarDig(q[0], q[1], presion) }
         candCeros = 0; candN++; if (presion > candPmax) candPmax = presion
         val dur = ahora - candT0
-        if (candN < 3 || dur < AjustesLapiz.FIRME_MS) return false
+        if (candN < 3 || dur < AjustesLapiz.firmeMs) return false
         if (firmesRegistrados < 10) { firmesRegistrados++; Registro.log("[M10] trazo confirmado tras $dur ms ($candN lecturas, presión máx $candPmax)") }
         return true
     }

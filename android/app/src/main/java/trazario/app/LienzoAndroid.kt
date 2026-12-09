@@ -108,6 +108,14 @@ class LienzoAndroid(var canvas: Canvas, var densidad: Float) : Lienzo {
     override fun roundRect(x: Double, y: Double, w: Double, h: Double, r: Double) {
         path.addRoundRect(RectF(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat()), r.toFloat(), r.toFloat(), Path.Direction.CW); vacio = false
     }
+    override fun clipRect(x: Double, y: Double, w: Double, h: Double) { canvas.clipRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat()) }
+    /** M13: recorta a la unión de los rectángulos que cambiaron (un camino de rectángulos, relleno sin huecos). */
+    override fun clipRects(R: List<DoubleArray>) {
+        if (R.isEmpty()) return
+        val q = Path(); q.fillType = Path.FillType.WINDING
+        for (r in R) q.addRect(r[0].toFloat(), r[1].toFloat(), r[2].toFloat(), r[3].toFloat(), Path.Direction.CW)
+        canvas.clipPath(q)
+    }
     override fun save() { canvas.save() }
     override fun restore() { canvas.restore() }
     override fun translate(x: Double, y: Double) { canvas.translate(x.toFloat(), y.toFloat()) }
