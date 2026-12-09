@@ -1065,6 +1065,24 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (ptrs.isEmpty()) mode = null else if (mode == "pinch" && ptrs.size == 1) { mode = "pan"; last = ptrs.values.first() }
     }
 
+    /**
+     * pointercancel de verdad (Android canceló el gesto: palma, otra ventana, FLAG_CANCELED). A diferencia de up(),
+     * no confirma nada que no haya pasado ya: el trazo en curso se tira sin reconocerse, un toque no abre cotas ni
+     * elige, y un punto o una puerta sin mover no cambian la selección. Lo que ya se movió (vértice, vano, mueble,
+     * lo que borró la goma) queda como está, con su deshacer.
+     */
+    fun cancelar(id: Int) {
+        if (!ptrs.containsKey(id)) return
+        when (mode) {
+            "draw" -> { ptrs.remove(id); stroke = null; if (ptrs.isEmpty()) mode = null; alCancelarTinta(); render(); return }
+            "vert" -> { ptrs.remove(id); if (ptrs.isEmpty()) mode = null; render(); return }
+            "vano" -> if (!vanoMovido) { ptrs.remove(id); if (ptrs.isEmpty()) mode = null; render(); return }
+            "elem" -> if (!elemMovido) { ptrs.remove(id); if (ptrs.isEmpty()) mode = null; render(); return }
+            "pan" -> toqueDedo = null
+        }
+        up(id)
+    }
+
     /** Hace [op] (que parte, suelda o quita lados) y vuelve a poner las puertas y ventanas donde estaban. */
     private inline fun conVanos(op: () -> Unit) {
         val antes = if (compat) emptyList() else vanosEnMundo(shapes)

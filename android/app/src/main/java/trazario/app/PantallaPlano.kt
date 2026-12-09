@@ -145,7 +145,7 @@ class PantallaPlano(
         pDoc.addView(bCotas); pDoc.addView(bAjustes); pDoc.addView(bExportar)
         val zOut = BotonIcono(ctx, "minus", "Alejar"); val fit = BotonIcono(ctx, "fit", "Encuadrar"); val zIn = BotonIcono(ctx, "plus", "Acercar")
         pZoom.addView(zOut); pZoom.addView(fit); pZoom.addView(zIn)
-        zOut.alTocar = { pl.alejar() }; zIn.alTocar = { pl.acercar() }; fit.alTocar = { pl.fit() }
+        zOut.alTocar = { pl.alejar() }; zIn.alTocar = { pl.acercar() }; fit.alTocar = { pl.fit(); plano.limpiezaProfunda("encuadrar") }
         pSel.addView(selTxt); pSel.addView(alcance); pSel.addView(bCara)
         pSel.addView(bVano); pSel.addView(bLocal); pSel.addView(bAmueblar); pSel.addView(bMedidas); pSel.addView(bAbatir); pSel.addView(bMano)
         pSel.addView(bEditar); pSel.addView(bFoto); pSel.addView(bGirar); pSel.addView(bOtro)
@@ -181,6 +181,28 @@ class PantallaPlano(
         plano.zonasExcluidas = { zonas() }
         plano.permitirViwoods = prefs.tinta != "basica"
         plano.alListo = { arrancar() }
+        plano.alClicBoton = { acc -> clicBoton(acc) }
+    }
+
+    /** M5: clic del botón del lápiz en el aire (Ajustes → Lápiz y pantalla). */
+    private fun clicBoton(acc: String) {
+        when (acc) {
+            "deshacer" -> pl.deshacer()
+            "rehacer" -> pl.rehacer()
+            "borrador" -> pl.elegirHerramienta(if (pl.tool == "erase") "pen" else "erase")
+            "mano" -> pl.elegirHerramienta(if (pl.tool == "pan") "pen" else "pan")
+            "orto" -> { pl.prefs.orto = !pl.prefs.orto; acciones.prefsCambiadas(pl.prefs); aviso.mostrar(if (pl.prefs.orto) "Orto encendido" else "Orto apagado") }
+            "encuadrar" -> { pl.fit(); plano.limpiezaProfunda("encuadrar") }
+        }
+        actualizar()
+    }
+
+    /** M8: «Probar lápiz» a pantalla completa; la tinta rápida del plano se detiene mientras está abierta. */
+    private fun abrirPruebaLapiz() {
+        cerrarPopover(); actualizar(); cerrarVisor()
+        plano.limpiarCapa("Probar lápiz"); plano.detenerTinta()
+        val v = PruebaLapiz(context) { cerrarVisor() }
+        visor = v; addView(v); requestLayout()
     }
 
     /** Barra compacta: en el celular siempre; en tableta cuando el usuario la recoge. */
@@ -302,6 +324,7 @@ class PantallaPlano(
                 laser = acciones.estadoLaser(), laserConectado = acciones.laserConectado(),
                 alLaser = { acciones.alternarLaser(); panelAjustes?.estadoLaser(acciones.estadoLaser(), acciones.laserConectado()) },
                 respaldo = true, alCarpeta = { cerrarPopover(); actualizar(); acciones.elegirCarpetaRespaldo() },
+                alLapiz = { plano.ajustesLapizCambiados() }, alProbarLapiz = { abrirPruebaLapiz() },
                 alRespaldar = { cerrarPopover(); actualizar(); guardarAhora { acciones.respaldar(libreta.id, true) } }).also { panelAjustes = it }
             "exportar" -> {
                 val n = "${libreta.nombre} - ${hoja.nombre}"
@@ -384,7 +407,7 @@ class PantallaPlano(
         val v = VisorFoto(context, java.io.File(carpetaFotos, nombre)) { cerrarVisor() }
         visor = v; addView(v); requestLayout()
     }
-    private fun cerrarVisor() { visor?.let { removeView(it) }; visor = null }
+    private fun cerrarVisor() { val v = visor; v?.let { removeView(it) }; visor = null; if (v is PruebaLapiz && plano.listo) plano.iniciarTinta() }
 
     private fun compartirFotos(nombre: String) {
         val notas = pl.elems.filter { it.tipo == "nota" }.sortedBy { it.id }
@@ -514,7 +537,7 @@ class PantallaPlano(
         return usada
     }
 
-    fun pausar() { guardarAhora(); plano.detenerTinta() }
+    fun pausar() { guardarAhora(); plano.limpiarCapa("pausa"); plano.detenerTinta() }
 
     /** El distanciómetro cambió de estado: se ve en Ajustes y, si se conecta o se pierde, en un aviso. */
     fun estadoLaser(e: String) {
@@ -522,7 +545,7 @@ class PantallaPlano(
         if (e.startsWith("Conectado")) aviso.mostrar("$e · toca una cota y mide")
         else if (e.startsWith("No se") || e.startsWith("Enciende")) aviso.mostrar(e)
     }
-    fun reanudar() { if (plano.listo) plano.iniciarTinta() }
+    fun reanudar() { if (plano.listo && visor !is PruebaLapiz) plano.iniciarTinta() }
 
     /** Cuadrícula de nombres de local: botones de texto de 44 dp, tres por fila. */
     private class RejillaNombres(ctx: Context, val nombres: List<String>, val alElegir: (String) -> Unit) : ViewGroup(ctx) {

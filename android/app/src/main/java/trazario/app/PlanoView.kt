@@ -121,11 +121,40 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
      * bordes, bandas) se vean bien. Al pausar la app se deja en GL16 para no afectar a otras apps.
      */
     private var modoPanel = 0
-    private fun modoRapido() { if (viwoods && modoPanel != 4) { if (enote.modo(4)) modoPanel = 4 } }
+    private fun modoRapido() { if (viwoods && modoPanel != 4) { if (fijarModo(4)) modoPanel = 4 } }
     private fun calidad() {
-        if (viwoods && modoPanel == 4 && pl.punteros == 0 && estadoNativo == null) { if (enote.modo(3)) modoPanel = 3 }
+        if (viwoods && modoPanel == 4 && pl.punteros == 0 && estadoNativo == null) { if (fijarModo(3)) modoPanel = 3 }
         invalidate()
     }
+
+    /** M2: setAppModeAbility funcionó y el modo se pide solo para Trazario. */
+    private var modoAppListo = false
+    private var registrosModo = 0
+    /** Cambia el modo del panel: solo para esta app (M2) o, si no se puede o está apagado, el global de antes. */
+    private fun fijarModo(m: Int): Boolean {
+        if (AjustesLapiz.modoPorApp && modoAppListo) {
+            if (enote.modoApp(context.packageName, m)) {
+                if (registrosModo < 8) { registrosModo++; h.postDelayed({ Registro.log("[M2] modo pedido $m, real ${enote.leer("getCurrRealEpdMode")}") }, 80) }
+                return true
+            }
+            Registro.log("[M2] setAppMode falló: se vuelve al modo global"); modoAppListo = false
+        }
+        return enote.modo(m)
+    }
+
+    /**
+     * M7: limpieza profunda (GC, modo 17) en una sola pasada, como el gcRefresh de ForestNote: quita las sombras que deja
+     * el modo rápido de 1 bit. Solo al abrir la hoja y al Encuadrar, nunca tras cada gesto (destella).
+     */
+    fun limpiezaProfunda(motivo: String) {
+        if (!viwoods || !AjustesLapiz.limpiezaGC) return
+        if (pl.punteros > 0 || estadoNativo != null) { Registro.log("[M7] limpieza omitida ($motivo): lápiz o dedo en la pantalla"); return }
+        h.removeCallbacks(finGC)
+        if (fijarModo(17)) { modoPanel = 17; Registro.log("[M7] limpieza GC ($motivo)") } else Registro.log("[M7] el modo GC falló ($motivo)")
+        invalidate()
+        h.postDelayed(finGC, 350)
+    }
+    private val finGC = Runnable { if (viwoods && modoPanel == 17 && fijarModo(3)) modoPanel = 3 }
     private fun calidadPronto() { h.removeCallbacks(invalidarTarde); h.postDelayed(invalidarTarde, 900) }
 
     /** El núcleo terminó de pintar el plano: se copia a `pantalla` y se muestra con un solo invalidate. */
@@ -221,7 +250,28 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         for (z in zonasCopia) if (Rect.intersects(z, q)) { Medidor.omitidos++; return }
         enPanel.add(Rect(q))
         q.offset(origenX, origenY)
-        enote.pintar(q); Medidor.rects++
+        if (!enote.pintar(q)) pidioRecuperar()
+        Medidor.rects++
+        val d = ultimoDigNs; if (d != 0L) Medidor.panel(System.nanoTime() - d)
+    }
+
+    // ---------- M9: recuperación de la tinta rápida ----------
+    private var recuperaciones = 0
+    private val recuperarAhora = Runnable { recuperarTinta() }
+    /** renderWriting falló 5 veces seguidas: se reinicia la tinta rápida en el hilo de la interfaz. */
+    private fun pidioRecuperar() {
+        if (AjustesLapiz.recuperar && enote.fallasPintar >= 5) { h.removeCallbacks(recuperarAhora); h.post(recuperarAhora) }
+    }
+    private fun recuperarTinta() {
+        if (!viwoods || enote.fallasPintar < 5) return
+        if (pl.punteros > 0 || estadoNativo != null) { h.postDelayed(recuperarAhora, 300); return }
+        recuperaciones++
+        if (recuperaciones > 3) {
+            Registro.log("[M9] la tinta rápida falló otra vez tras 3 reinicios: queda la normal de Android")
+            detenerTinta(); estadoTinta = "Normal de Android (la tinta rápida dejó de responder)"; invalidate(); return
+        }
+        Registro.log("[M9] renderWriting falló ${enote.fallasPintar} veces seguidas: reinicio $recuperaciones de la tinta rápida")
+        detenerTinta(); iniciarTinta(); invalidate()
     }
 
     /** Rectángulos que la capa rápida mostró con tinta provisional en este trazo (px locales). Con `candado`. */
@@ -251,7 +301,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         }
         pl.zonaCambio = null
         var act: Rect? = null
-        fun mandar(r: Rect) { val q = Rect(r); q.offset(origenX, origenY); enote.pintar(q); Medidor.rects++ }
+        fun mandar(r: Rect) { val q = Rect(r); q.offset(origenX, origenY); if (!enote.pintar(q)) pidioRecuperar(); Medidor.rects++ }
         for (r in lista) {
             val a = act
             if (a == null) { act = Rect(r); continue }
@@ -273,15 +323,62 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         entradaNativa = enote.escuchar { x, y, p, _, herr, acc, _, bs -> digitalizador(x, y, p, herr, acc, bs) }
         enote.habilitar(true)
         viwoods = true
+        if (!huellaHecha) { huellaHecha = true; Registro.log("[M9] ${Huella.texto(enote)}") }
+        modoAppListo = AjustesLapiz.modoPorApp && enote.habilitarModoApp(context.packageName)
+        if (AjustesLapiz.modoPorApp) Registro.log("[M2] modo por app: ${if (modoAppListo) "sí" else "no (setAppModeAbility falló, se usa el global)"}")
+        // M7: la hoja se abre (o se vuelve a ella) con una limpieza profunda cuando el plano ya está pintado
+        h.removeCallbacks(gcAlIniciar); h.postDelayed(gcAlIniciar, 450)
         estadoTinta = if (entradaNativa) "Rápida de Viwoods" else "Rápida de Viwoods (solo pantalla)"
         Registro.log("Viwoods iniciada: entradaNativa=$entradaNativa origen=($origenX,$origenY) tamaño=${b.width}x${b.height}")
     }
 
+    private val gcAlIniciar = Runnable { limpiezaProfunda("abrir la hoja") }
+
     fun detenerTinta() {
-        h.removeCallbacks(invalidarTarde)
-        if (viwoods) { if (modoPanel == 4) enote.modo(3); modoPanel = 0; enote.liberar(); Registro.log("Viwoods detenida") }
+        h.removeCallbacks(invalidarTarde); h.removeCallbacks(gcAlIniciar); h.removeCallbacks(finGC)
+        if (viwoods) { if (modoPanel == 4 || modoPanel == 17) fijarModo(3); modoPanel = 0; enote.liberar(); Registro.log("Viwoods detenida") }
         viwoods = false; entradaNativa = false; estadoNativo = null; dibujaDirecto = false; synchronized(candado) { trazoDigital = false }
         synchronized(candado) { enLote = 0 }
+    }
+
+    /** Cambió algo en Ajustes → Lápiz y pantalla: lo que se lee al vuelo no necesita nada; el modo por app sí. */
+    fun ajustesLapizCambiados() {
+        if (viwoods && AjustesLapiz.modoPorApp && !modoAppListo) {
+            modoAppListo = enote.habilitarModoApp(context.packageName)
+            Registro.log("[M2] modo por app al encenderlo: ${if (modoAppListo) "sí" else "no"}")
+        }
+    }
+
+    // ---------- M6: limpiar la capa rápida ----------
+    /**
+     * La capa rápida de Viwoods se compone ENCIMA de las vistas de Android y es de todo el sistema: si se suelta con el
+     * plano puesto, puede quedar el plano encima de Libretas, de la cortina de avisos o de otra app. Antes de soltarla
+     * se le manda un cuadro transparente de toda la vista (como blankPanelForFullScreenUi de ForestNote).
+     */
+    fun limpiarCapa(motivo: String) {
+        if (!viwoods || !AjustesLapiz.limpiarCapa || width <= 0 || height <= 0) return
+        try {
+            val vacio = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            enote.configurar(vacio, resources.configuration.orientation, origenX, origenY)
+            val ok = enote.pintar(Rect(origenX, origenY, origenX + width, origenY + height))
+            Registro.log("[M6] capa rápida limpiada ($motivo)${if (ok) "" else ": renderWriting falló"}")
+        } catch (t: Throwable) { Registro.log("[M6] limpiar la capa falló ($motivo): $t") }
+    }
+
+    /** La tinta rápida se detuvo porque la ventana perdió el foco (cortina, diálogo del sistema, otra ventana). */
+    private var suspendidaPorFoco = false
+    override fun onWindowFocusChanged(foco: Boolean) {
+        super.onWindowFocusChanged(foco)
+        if (!AjustesLapiz.limpiarCapa) return
+        if (!foco) {
+            if (!viwoods) return
+            if (estadoNativo == "dibuja") { Registro.log("[M6] trazo abierto al perder el foco: se descarta"); cancelarNativo() }
+            limpiarCapa("perdió el foco"); detenerTinta(); suspendidaPorFoco = true
+            Registro.log("[M6] tinta rápida en pausa: la ventana perdió el foco")
+        } else if (suspendidaPorFoco) {
+            suspendidaPorFoco = false
+            if (!viwoods && listo && isAttachedToWindow) { iniciarTinta(); Registro.log("[M6] tinta rápida de vuelta: la ventana recuperó el foco") }
+        }
     }
 
     // ---------- entrada directa del digitalizador (Viwoods) ----------
@@ -310,11 +407,12 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private fun digitalizador(rx: Int, ry: Int, presion: Int, herr: Int, accion0: Int, botones: Int) {
         if (!viwoods || !entradaNativa) return
         val t = System.nanoTime()
+        lapizVistoMs = android.os.SystemClock.uptimeMillis()
         var accion = accion0
         when (accion) {
             MotionEvent.ACTION_HOVER_MOVE -> {
                 if (!trazoDigital) {
-                    if (presion <= UMBRAL_PRESION) { conPresion = 0; return }
+                    if (presion <= AjustesLapiz.umbralActivo) { conPresion = 0; return }
                     if (++conPresion < 2) return
                     accion = MotionEvent.ACTION_DOWN
                 } else {
@@ -335,12 +433,25 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                 h.post { nativoInicio(rx, ry, presion, herr, botones, t) }
             }
             MotionEvent.ACTION_MOVE -> {
+                ultimoDigNs = t
                 synchronized(candado) { if (!trazoDigital) return; for (q in filtro.pasar(lx, ly)) agregarDig(q[0], q[1], presion); if (dibujaDirecto) pintarDig() }
                 if (avancePendiente.compareAndSet(false, true)) h.post { avancePendiente.set(false); nativoAvanzar(t) }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> soltarDigital(rx, ry, herr, botones, t)
+            MotionEvent.ACTION_UP -> soltarDigital(rx, ry, herr, botones, t)
+            MotionEvent.ACTION_CANCEL -> {
+                // M3: un CANCEL del digitalizador no confirma el trazo (antes se reconocía como si se hubiera soltado)
+                if (AjustesLapiz.cancelarGesto && trazoDigital) { cancelDigital = true; Registro.log("[M3] el digitalizador canceló el trazo") }
+                soltarDigital(rx, ry, herr, botones, t)
+            }
         }
     }
+
+    /** M4: último evento del lápiz (en el aire o apoyado), de Viwoods o de Android (uptime ms). */
+    @Volatile private var lapizVistoMs = 0L
+    /** M3: el trazo del digitalizador terminó con CANCEL. */
+    @Volatile private var cancelDigital = false
+    /** Hora (nanoTime) del último punto del digitalizador, para medir hasta renderWriting. */
+    @Volatile private var ultimoDigNs = 0L
 
     /** Termina el trazo del digitalizador (desde su hilo o, como red de seguridad, desde el de la interfaz). */
     private fun soltarDigital(rx: Int, ry: Int, herr: Int, botones: Int, t: Long) {
@@ -351,7 +462,8 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
             for (q in filtro.soltar()) { if (nDig + 3 > dig.size) dig = dig.copyOf(dig.size * 2); dig[nDig++] = q[0]; dig[nDig++] = q[1]; dig[nDig++] = ult }
             if (dibujaDirecto) { pintarDig(); vaciarLote() }
         }
-        h.post { nativoFin(t) }
+        val cancelado = cancelDigital; cancelDigital = false
+        h.post { nativoFin(t, cancelado) }
     }
 
     /** Con `candado`. */
@@ -412,16 +524,46 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         estadoNativo = "dibuja"; duenoLapiz = "nativo"
         Medidor.inicioTrazo()
         empezarEscritura()
-        val goma = nativoHerr == MotionEvent.TOOL_TYPE_ERASER || (nativoBotones and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
-        if (goma && pl.tool != "erase") { gomaTemporal = pl.tool; pl.tool = "erase" }
+        botonAireDesde = 0L
+        val acc = accionLapiz(nativoHerr, nativoBotones, "digitalizador")
+        if (acc == "borrador" && pl.tool != "erase") { gomaTemporal = pl.tool; pl.tool = "erase" }
         val x0: Float; val y0: Float; val p0: Float
         synchronized(candado) { x0 = dig[0]; y0 = dig[1]; p0 = dig[2] }
         alimentado = 3
-        pl.down(ID_NATIVO, x0 / k.toDouble(), y0 / k.toDouble(), "pen", 0, p0.toDouble())
+        pl.down(ID_NATIVO, x0 / k.toDouble(), y0 / k.toDouble(), "pen", if (acc == "mano") 1 else 0, p0.toDouble())
         if (pl.mode == "draw") synchronized(candado) { dibujaDirecto = true; pintarDig() }
         nativoAvanzar(System.nanoTime())
-        if (finPendiente) nativoFin(System.nanoTime())
+        if (finPendiente) nativoFin(System.nanoTime(), finCancelado)
     }
+    private var finCancelado = false
+
+    /** El trazo del digitalizador se tira sin confirmarse (M3/M6). */
+    private fun cancelarNativo() {
+        synchronized(candado) { trazoDigital = false; dibujaDirecto = false; conPresion = 0; sinPresion = 0; vaciarLote() }
+        if (estadoNativo == "dibuja") { pl.cancelar(ID_NATIVO); enote.finEscritura() }
+        estadoNativo = null; finPendiente = false; if (duenoLapiz == "nativo") duenoLapiz = null
+        gomaTemporal?.let { pl.tool = it; gomaTemporal = null }
+    }
+
+    /**
+     * M5: qué hace el lápiz según la punta y el botón lateral: "borrador", "mano" (mueve el plano) o "nada" (dibuja).
+     * Con el interruptor apagado es lo de 2.0: la goma y el botón borran.
+     */
+    private var registrosBoton = 0
+    private fun accionLapiz(herr: Int, botones: Int, fuente: String): String {
+        val goma = herr == MotionEvent.TOOL_TYPE_ERASER
+        val boton = (botones and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+        val acc = if (!AjustesLapiz.botonConfig) (if (goma || boton) "borrador" else "nada")
+            else if (goma) AjustesLapiz.goma else if (boton) AjustesLapiz.botonMantener else "nada"
+        if ((goma || boton) && registrosBoton < 30) { registrosBoton++; Registro.log("[M5] ${if (goma) "punta de goma" else "botón apretado"} ($fuente, botones=$botones) → $acc") }
+        return acc
+    }
+
+    /** M5: el botón se apretó con el lápiz en el aire, fuera de un trazo (uptime ms; 0 = no). */
+    private var botonAireDesde = 0L
+    private var botonAireAntes = false
+    /** M5: acción de un clic del botón en el aire; la ejecuta la pantalla del plano (deshacer, orto, encuadrar…). */
+    var alClicBoton: ((String) -> Unit)? = null
 
     /** Pasó el tiempo de espera sin el toque de Android. */
     private fun esperaVencida() {
@@ -453,18 +595,19 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         }
     }
 
-    private fun nativoFin(t: Long) {
+    private fun nativoFin(t: Long, cancelado: Boolean = false) {
         when (estadoNativo) {
             null -> return
             "ignorado" -> { estadoNativo = null; if (duenoLapiz == "nativo") duenoLapiz = null; return }
             // un toque muy corto: Android aún no confirma; se espera lo que falte de los 250 ms
-            "espera" -> { finPendiente = true; return }
+            "espera" -> { finPendiente = true; finCancelado = cancelado; return }
         }
         nativoAvanzar(t)
         estadoNativo = null; finPendiente = false
         synchronized(candado) { vaciarLote() }
         soltadoEn = System.nanoTime(); Medidor.finTrazo()
-        pl.up(ID_NATIVO); duenoLapiz = null; synchronized(candado) { dibujaDirecto = false }
+        if (cancelado) pl.cancelar(ID_NATIVO) else pl.up(ID_NATIVO)
+        duenoLapiz = null; synchronized(candado) { dibujaDirecto = false }
         // El plano final (muro con grosor y cotas) ya salió por la capa rápida; onWritingEnd va después.
         // Al revés (1.6) la capa se apagaba antes y el muro esperaba al refresco lento de Android.
         enote.finEscritura()
@@ -476,12 +619,32 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     override fun onHoverEvent(e: MotionEvent): Boolean {
         val lapiz = e.getToolType(0).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
         if (lapiz) {
-            aireAndroidMs = e.eventTime
+            aireAndroidMs = e.eventTime; lapizVistoMs = android.os.SystemClock.uptimeMillis()
+            clicEnElAire(e)
             // Solo diagnóstico: en la Viwoods Android manda HOVER con presión mientras el lápiz escribe, así que
             // esto NO sirve para saber si el lápiz está en el aire (cerrar trazos aquí los cortaba en 1.3–1.5).
             if (estadoNativo == "dibuja" && hoverRegistrados < 6) { hoverRegistrados++; Registro.log("Android hover durante trazo: acc=${e.actionMasked} p=${e.getPressure(0)}") }
         }
         return super.onHoverEvent(e)
+    }
+
+    /**
+     * M5: clic del botón lateral con el lápiz en el aire. En la Viwoods llega como HOVER_MOVE con buttonState 32 y
+     * luego 0 (tkreek, nov. 2026). Solo cuenta si el botón se apretó y soltó en el aire, sin trazo de por medio, en
+     * menos de 1.5 s. Nunca corta ni cambia un trazo (lección de 1.3–1.5).
+     */
+    private fun clicEnElAire(e: MotionEvent) {
+        val ahora = e.eventTime
+        val apretado = (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+        if (estadoNativo != null || duenoLapiz != null) { botonAireDesde = 0L; botonAireAntes = apretado; return }
+        if (apretado && !botonAireAntes) botonAireDesde = ahora
+        if (!apretado && botonAireAntes && botonAireDesde != 0L) {
+            val dur = ahora - botonAireDesde; botonAireDesde = 0L
+            val acc = AjustesLapiz.botonClic
+            if (AjustesLapiz.botonConfig && dur < 1500 && acc != "nada") { Registro.log("[M5] clic del botón en el aire ($dur ms) → $acc"); alClicBoton?.invoke(acc) }
+            else if (registrosBoton < 30) { registrosBoton++; Registro.log("[M5] clic en el aire sin acción ($dur ms, acción=$acc)") }
+        }
+        botonAireAntes = apretado
     }
 
     /** Cierra el trazo del digitalizador si sigue abierto (su fin llega por nativoFin). */
@@ -513,11 +676,13 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         val lapiz = e.getToolType(e.actionIndex).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
         // El toque real del lápiz según Android: confirma el trazo rápido que espera (ver toques fantasma).
         if (lapiz && a == MotionEvent.ACTION_DOWN) { toqueAndroidMs = e.eventTime; if (estadoNativo == "espera") confirmar() }
+        if (lapiz) lapizVistoMs = android.os.SystemClock.uptimeMillis()
         // Con la entrada directa de Viwoods probada, el lápiz llega por ella: aquí se ignora para no dibujar dos veces.
         if (lapiz && viwoods && entradaNativa && (nativoProbado || duenoLapiz == "nativo")) { if (duenoLapiz != "android") return true }
         when (a) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
+                if (!lapiz && e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER && esPalma()) return true
                 if (lapiz) {
                     requestUnbufferedDispatch(e); zonasCopia = zonasExcluidas()
                     if (duenoLapiz == null) { duenoLapiz = "android"; if (viwoods) { leerOrigen(); empezarEscritura() } }
@@ -528,9 +693,9 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                     e.getToolType(i) == MotionEvent.TOOL_TYPE_MOUSE && (e.buttonState and MotionEvent.BUTTON_TERTIARY) != 0 -> 1
                     else -> 0
                 }
-                val goma = e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER || (lapiz && (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0)
-                if (goma && pl.tool != "erase") { gomaTemporal = pl.tool; pl.tool = "erase" }
-                pl.down(e.getPointerId(i), e.getX(i) / k.toDouble(), e.getY(i) / k.toDouble(), tipo(e, i), boton, presion(e.getPressure(i)))
+                val acc = if (lapiz) { botonAireDesde = 0L; accionLapiz(e.getToolType(i), e.buttonState, "Android") } else "nada"
+                if (acc == "borrador" && pl.tool != "erase") { gomaTemporal = pl.tool; pl.tool = "erase" }
+                pl.down(e.getPointerId(i), e.getX(i) / k.toDouble(), e.getY(i) / k.toDouble(), tipo(e, i), if (acc == "mano") 1 else boton, presion(e.getPressure(i)))
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until e.pointerCount) {
@@ -544,13 +709,46 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val finAndroid = a == MotionEvent.ACTION_UP && viwoods && duenoLapiz == "android"
+                // M3: Android 13 marca con FLAG_CANCELED el dedo que resultó ser palma (o un gesto que tomó el sistema)
+                val cancelado = AjustesLapiz.cancelarGesto && android.os.Build.VERSION.SDK_INT >= 33 && (e.flags and MotionEvent.FLAG_CANCELED) != 0
                 if (a == MotionEvent.ACTION_UP) { synchronized(candado) { vaciarLote() }; Medidor.finTrazo(); soltadoEn = System.nanoTime() }
-                pl.up(e.getPointerId(e.actionIndex)); soltadoEn = 0L
+                if (cancelado) { registrarCancel("FLAG_CANCELED", e); pl.cancelar(e.getPointerId(e.actionIndex)) } else pl.up(e.getPointerId(e.actionIndex))
+                soltadoEn = 0L
                 if (finAndroid) enote.finEscritura()
                 if (a == MotionEvent.ACTION_UP) terminarGestoAndroid()
             }
-            MotionEvent.ACTION_CANCEL -> { for (i in 0 until e.pointerCount) pl.up(e.getPointerId(i)); terminarGestoAndroid() }
+            MotionEvent.ACTION_CANCEL -> {
+                // M3: antes un CANCEL confirmaba el trazo y los toques (abría cotas, elegía); ahora se tira
+                if (AjustesLapiz.cancelarGesto) {
+                    registrarCancel("ACTION_CANCEL", e)
+                    val finAndroid = viwoods && duenoLapiz == "android"
+                    synchronized(candado) { vaciarLote() }
+                    for (i in 0 until e.pointerCount) pl.cancelar(e.getPointerId(i))
+                    if (finAndroid) enote.finEscritura()
+                } else for (i in 0 until e.pointerCount) pl.up(e.getPointerId(i))
+                terminarGestoAndroid()
+            }
         }
+        return true
+    }
+
+    private var registrosCancel = 0
+    private fun registrarCancel(que: String, e: MotionEvent) {
+        if (registrosCancel++ < 40) Registro.log("[M3] $que descartado: herr=${e.getToolType(e.actionIndex)} punteros=${e.pointerCount} modo=${pl.mode}")
+    }
+
+    /**
+     * M4: rechazo de la palma por cercanía del lápiz. Un dedo que baja mientras el lápiz dibuja o hasta 800 ms después
+     * de verlo (en el aire o apoyado) se ignora entero: no toca cotas, no elige, no mueve ni hace zoom. Es lo que hace
+     * InkDraw (tkreek) en la AiPaper; Android 13 no trae otra cosa para esto.
+     */
+    private var palmas = 0
+    private fun esPalma(): Boolean {
+        if (!AjustesLapiz.palmaCerca) return false
+        val hace = android.os.SystemClock.uptimeMillis() - lapizVistoMs
+        val activo = nativoActivo || duenoLapiz != null
+        if (!activo && hace >= AjustesLapiz.PALMA_MS) return false
+        if (palmas++ < 40) Registro.log("[M4] dedo ignorado (palma): ${if (activo) "el lápiz está dibujando" else "lápiz visto hace $hace ms"}")
         return true
     }
 
@@ -575,8 +773,10 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     fun planoBitmap(): Bitmap? = planoBmp
 
     companion object {
+        /** M9: la huella del firmware se escribe una vez por arranque. */
+        private var huellaHecha = false
         const val ID_NATIVO = 9001
-        /** Presión mínima (de 1024) para que un evento en el aire cuente como lápiz apoyado. */
-        const val UMBRAL_PRESION = 6
+        /** Presión mínima (de 1024) de 2.0; desde 2.1 se usa AjustesLapiz.umbralActivo (nunca menor). */
+        const val UMBRAL_PRESION = AjustesLapiz.UMBRAL_BASE
     }
 }

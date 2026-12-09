@@ -86,7 +86,8 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
                    val alCambiar: (Prefs) -> Unit, val alHojaNueva: () -> Unit, val alCotas: () -> Unit, val alRegistro: () -> Unit,
                    val alCotas2: () -> Unit = {}, calco: String? = null, val alCalco: () -> Unit = {},
                    laser: String? = null, laserConectado: Boolean = false, val alLaser: () -> Unit = {},
-                   respaldo: Boolean = false, val alCarpeta: () -> Unit = {}, val alRespaldar: () -> Unit = {}) : Tarjeta(ctx) {
+                   respaldo: Boolean = false, val alCarpeta: () -> Unit = {}, val alRespaldar: () -> Unit = {},
+                   val alLapiz: () -> Unit = {}, val alProbarLapiz: (() -> Unit)? = null) : Tarjeta(ctx) {
     private var filaLaser: LinearLayout? = null
     private val kOut = Ui.texto(ctx, "${prefs.k.toInt()}%", 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
     private var detalleTinta: TextView? = null
@@ -155,6 +156,8 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
             col.addView(f)
             col.addView(nota("El lápiz dibuja directo en la pantalla, como en las notas de Viwoods. Al soltar, el trazo se vuelve muro."))
         }
+
+        alProbarLapiz?.let { SeccionLapiz.armar(ctx, col, mostrarTintaViwoods, alLapiz, it) }
 
         col.addView(Ui.boton(ctx, "Hoja nueva", "doc", Estilo.PELIGRO, alHojaNueva))
         col.addView(Ui.boton(ctx, "Registro de diagnóstico", null, Estilo.G1, alRegistro))

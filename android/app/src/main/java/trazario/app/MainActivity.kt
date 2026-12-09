@@ -44,7 +44,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        Estilo.iniciar(this); Registro.iniciar(this); Registro.vigilarCierres()
+        Estilo.iniciar(this); Registro.iniciar(this); Registro.vigilarCierres(); AjustesLapiz.iniciar(this)
         Registro.log("Inicio ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} (${BuildConfig.FLAVOR} ${BuildConfig.VERSION_NAME})")
         window.statusBarColor = Color.WHITE; window.navigationBarColor = Color.WHITE
         @Suppress("DEPRECATION")
@@ -94,7 +94,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
     private fun cerrarHoja(despues: (() -> Unit)? = null) {
         val p = plano
         if (p == null) { despues?.invoke(); return }
-        p.guardarAhora(despues); p.plano.detenerTinta(); raiz.removeView(p)
+        p.guardarAhora(despues); p.plano.limpiarCapa("volver a Libretas"); p.plano.detenerTinta(); raiz.removeView(p)
         plano = null
     }
 

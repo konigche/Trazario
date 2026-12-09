@@ -109,6 +109,7 @@ class EnoteViwoods {
     }
 
     fun configurar(b: Bitmap, orientacion: Int, x: Int, y: Int): Boolean {
+        fallasPintar = 0
         var ok = llamar("setWritingJavaBitmap", b, orientacion, x, y)
         ok = llamar("setWritingJavaBackgroundBitmap", b, orientacion, x, y) && ok
         llamar("setWritingInputJumpPointCount", 1); llamar("setRenderWritingDelayCount", 0)
@@ -118,8 +119,25 @@ class EnoteViwoods {
     fun habilitar(si: Boolean) = llamar("setWritingEnabled", si)
     fun inicioEscritura(): Boolean { val ok = llamar("onWritingStart"); llamar("setWritingEnabled", true); return ok }
     fun finEscritura() = llamar("onWritingEnd")
-    fun pintar(r: Rect) = llamar("renderWriting", r)
+    /** renderWriting. Cuenta las fallas seguidas para la recuperación (mejora 9) y no llena el registro. */
+    fun pintar(r: Rect): Boolean {
+        val ok = try { val m = metodo("renderWriting", arrayOf(r)); m.isAccessible = true; m.invoke(ajuste, r); true }
+            catch (t: Throwable) { if (fallasPintar < 5 || fallasPintar % 200 == 0) Registro.log("[M9] ENote renderWriting falló (${fallasPintar + 1} seguidas): $t"); false }
+        fallasPintar = if (ok) 0 else fallasPintar + 1
+        return ok
+    }
+    /** renderWriting que fallaron seguidos (0 = el último funcionó). */
+    @Volatile var fallasPintar = 0; private set
     fun modo(m: Int) = llamar("setPictureMode", m)
+
+    /**
+     * Mejora 2: modo de refresco solo para esta app (setAppModeAbility + setAppMode, sin permisos; probado por tkreek
+     * en la AiPaper 3.15.15). No cambia el modo de las demás apps aunque Trazario se cierre a la mala.
+     */
+    fun habilitarModoApp(pkg: String) = llamar("setAppModeAbility", pkg, 1)
+    fun modoApp(pkg: String, m: Int) = llamar("setAppMode", pkg, m)
+    /** Lee un valor sin argumentos (versiones del firmware, modo real del panel) para el registro. */
+    fun leer(nombre: String): String = try { val m = metodo(nombre, arrayOf()); m.isAccessible = true; m.invoke(ajuste)?.toString() ?: "null" } catch (t: Throwable) { "—" }
     fun liberar() {
         if (ajuste == null) return
         escuchar(null); llamar("setWritingEnabled", false); llamar("onWritingEnd")
