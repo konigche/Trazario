@@ -777,11 +777,14 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** Dibuja el plano completo en el lienzo dado (en la web: en el búfer). */
+    /** Pintar para imprimir (PDF): sin cuadrícula, sin escala gráfica de pantalla ni textos de ayuda. */
+    var impresion = false
+
     fun pintar(c: Lienzo, dpr: Double = 1.0) {
         c.setTransform(dpr, 0.0, 0.0, dpr, 0.0, 0.0); c.fillStyle("#fff"); c.fillRect(0.0, 0.0, W, H)
         val step = if (view.z >= 25) 1 else 5; val gp = step * view.z; c.fillStyle("#cfcfcf")
         var x = ((view.x % gp) + gp) % gp
-        while (x < W) { var y = ((view.y % gp) + gp) % gp; while (y < H) { c.fillRect(x - 1, y - 1, 2.0, 2.0); y += gp }; x += gp }
+        if (!impresion) while (x < W) { var y = ((view.y % gp) + gp) % gp; while (y < H) { c.fillRect(x - 1, y - 1, 2.0, 2.0); y += gp }; x += gp }
         labels = ArrayList()
         if (!compat) firmaGeo = calcularFirmaGeo()
         if (!compat && calco.isNotEmpty()) pintarCalco(c)
@@ -820,6 +823,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             c.fillStyle("#000"); c.beginPath(); c.moveTo(F.x, F.y - 9); c.lineTo(F.x + 9, F.y); c.lineTo(F.x, F.y + 9); c.lineTo(F.x - 9, F.y); c.closePath(); c.fill()
             c.beginPath(); c.arc(M.x, M.y, 7.0, 0.0, 7.0); c.fillStyle("#fff"); c.fill(); c.lineWidth(2.0); c.strokeStyle("#000"); c.stroke()
         } }
+        if (impresion) return
         c.fillStyle("#111"); val bx = 16.0; val by = H - 22; c.fillRect(bx, by, gp, 2.5); c.fillRect(bx, by - 6, 2.0, 10.0); c.fillRect(bx + gp - 2, by - 6, 2.0, 10.0)
         c.font("600 12px system-ui,sans-serif"); c.textAlign("left"); c.textBaseline("alphabetic"); c.fillText("$step m", bx + gp + 6, by + 4)
         if (shapes.isEmpty()) {

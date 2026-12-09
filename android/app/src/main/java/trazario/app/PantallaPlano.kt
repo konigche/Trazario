@@ -43,6 +43,8 @@ class PantallaPlano(
         /** Toma (cámara) o elige (galería) una foto y la guarda en [carpeta]; devuelve el nombre del archivo, o null. */
         fun pedirFoto(carpeta: java.io.File, camara: Boolean, listo: (String?) -> Unit)
         /** Distanciómetro láser: conectar (busca) o desconectar, y su estado. */
+        /** Guarda (selector de archivos) o comparte un archivo ya hecho. */
+        fun entregar(datos: ByteArray, archivo: String, formato: String, compartir: Boolean)
         fun alternarLaser()
         fun laserConectado(): Boolean
         fun estadoLaser(): String
@@ -300,6 +302,7 @@ class PantallaPlano(
                     ops.add(Triple("Guardar $F", "dxf", { cerrarPopover(); actualizar(); acciones.exportar(pl, n, f, false) }))
                     ops.add(Triple("Compartir $F", "share", { cerrarPopover(); actualizar(); acciones.exportar(pl, n, f, true) }))
                 }
+                ops.add(Triple("PDF a escala…", "doc", { cerrarPopover(); alternarPopover("pdf") }))
                 if (pl.elems.any { it.tipo == "nota" && it.foto.isNotEmpty() }) ops.add(Triple("Compartir fotos de las notas", "foto", { cerrarPopover(); actualizar(); compartirFotos(n) }))
                 Menu(context, "Exportar · 1 unidad = 1 m", ops)
             }
@@ -307,6 +310,12 @@ class PantallaPlano(
             "vanos" -> Menu(context, "Poner en este muro", Vano.TIPOS.map { (t, n, _) ->
                 Triple(n, if (Vano.esVentana(t)) "ventana" else "puerta", { cerrarPopover(); pl.agregarVano(t); actualizar() }) })
             "local" -> menuLocal()
+            "pdf" -> PanelPdf(context, pl) { hj, esc, compartir ->
+                cerrarPopover(); actualizar()
+                if (pl.shapes.isEmpty() && pl.elems.isEmpty()) aviso.mostrar("Aún no hay trazos")
+                else try { acciones.entregar(Pdf.bytes(pl, hj, esc, libreta.nombre, hoja.nombre), Exportar.nombreArchivo("${libreta.nombre} - ${hoja.nombre}", "pdf"), "pdf", compartir) }
+                catch (e: Throwable) { Registro.log("PDF falló: $e"); aviso.mostrar("No se pudo hacer el PDF") }
+            }
             "insertar" -> PanelInsertar(context) { que -> cerrarPopover(); pl.prepararColocar(que); actualizar() }
             "calco" -> {
                 val otras = libretas.info(libreta.id)?.hojas?.filter { it.id != hoja.id } ?: emptyList()
@@ -405,7 +414,7 @@ class PantallaPlano(
         for (v in listOf(pHist, pTop, pDoc, pZoom, pSel)) v.measure(0, 0)
         teclado.measure(0, 0)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos", "calco" -> 300; "local", "insertar" -> 340; else -> 380 }
+            val ancho = when (popoverTipo) { "ajustes" -> 340; "exportar", "vanos", "calco" -> 300; "pdf" -> 360; "local", "insertar" -> 340; else -> 380 }
             val alMinimo = popoverTipo == "muro" || popoverTipo == "grosor"
             p.measure(MeasureSpec.makeMeasureSpec(Math.min(dp(ancho), W - dp(24)), if (alMinimo) MeasureSpec.AT_MOST else MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(H - dp(140), MeasureSpec.AT_MOST))

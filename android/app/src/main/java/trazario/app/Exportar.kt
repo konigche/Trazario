@@ -23,7 +23,7 @@ object Exportar {
         else -> buildDXF(pl).toByteArray(charset("windows-1252"))
     }
 
-    fun mime(formato: String) = if (formato == "dwg") "image/vnd.dwg" else "image/vnd.dxf"
+    fun mime(formato: String) = when (formato) { "dwg" -> "image/vnd.dwg"; "pdf" -> "application/pdf"; else -> "image/vnd.dxf" }
 
     fun nombreArchivo(nombre: String, formato: String): String =
         nombre.replace(Regex("[\\\\/:*?\"<>|]"), "-").trim().ifEmpty { "levantamiento" } + "." + formato
@@ -84,7 +84,7 @@ class ProveedorArchivos : ContentProvider() {
     }
 
     override fun getType(uri: Uri): String = when (uri.lastPathSegment?.substringAfterLast('.')?.lowercase()) {
-        "dxf" -> "image/vnd.dxf"; "dwg" -> "image/vnd.dwg"; "txt" -> "text/plain"; "jpg" -> "image/jpeg"; else -> "application/octet-stream"
+        "dxf" -> "image/vnd.dxf"; "dwg" -> "image/vnd.dwg"; "txt" -> "text/plain"; "jpg" -> "image/jpeg"; "pdf" -> "application/pdf"; else -> "application/octet-stream"
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null

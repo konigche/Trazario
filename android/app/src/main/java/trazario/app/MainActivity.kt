@@ -166,7 +166,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
 
     private fun planoDe(h: trazario.core.Formato.Hoja): Plano = Plano(compat = false).also { it.shapes = h.shapes; it.nextId = h.nextId; it.elems = h.elems; it.computeAtt() }
 
-    private fun entregar(datos: ByteArray, archivo: String, formato: String, compartir: Boolean) {
+    override fun entregar(datos: ByteArray, archivo: String, formato: String, compartir: Boolean) {
         if (compartir) { Exportar.compartir(this, listOf(Exportar.temporal(this, archivo, datos)), Exportar.mime(formato)); return }
         pendiente = datos to formato
         val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(Exportar.mime(formato)).putExtra(Intent.EXTRA_TITLE, archivo)
@@ -218,7 +218,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         val (datos, formato) = pendiente ?: return; pendiente = null
         val uri = data?.data ?: return
         if (res != RESULT_OK) return
-        try { contentResolver.openOutputStream(uri, "wt")?.use { it.write(datos) }; avisar("${formato.uppercase()} listo · 1 unidad = 1 m") }
+        try { contentResolver.openOutputStream(uri, "wt")?.use { it.write(datos) }; avisar(if (formato == "pdf") "PDF listo" else "${formato.uppercase()} listo · 1 unidad = 1 m") }
         catch (e: Exception) { Registro.log("Guardar exportación falló: $e"); avisar("No se pudo guardar el archivo") }
     }
 
