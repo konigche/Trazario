@@ -337,7 +337,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     fun detenerTinta() {
         h.removeCallbacks(invalidarTarde); h.removeCallbacks(gcAlIniciar); h.removeCallbacks(finGC)
         if (viwoods) { if (modoPanel == 4 || modoPanel == 17) fijarModo(3); modoPanel = 0; enote.liberar(); Registro.log("Viwoods detenida") }
-        viwoods = false; entradaNativa = false; estadoNativo = null; dibujaDirecto = false; synchronized(candado) { trazoDigital = false }
+        viwoods = false; entradaNativa = false; estadoNativo = null; dibujaDirecto = false; synchronized(candado) { trazoDigital = false }; candidato = false
         synchronized(candado) { enLote = 0 }
     }
 
@@ -412,9 +412,13 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         when (accion) {
             MotionEvent.ACTION_HOVER_MOVE -> {
                 if (!trazoDigital) {
-                    if (presion <= AjustesLapiz.umbralActivo) { conPresion = 0; return }
-                    if (++conPresion < 2) return
-                    accion = MotionEvent.ACTION_DOWN
+                    if (!AjustesLapiz.presionFirme) {
+                        // como en 2.1: 2 lecturas seguidas sobre el umbral bastan
+                        if (presion <= AjustesLapiz.umbralActivo) { conPresion = 0; return }
+                        if (++conPresion < 2) return
+                        accion = MotionEvent.ACTION_DOWN
+                    } else if (!candidatoDigital(rx, ry, presion)) return
+                    else accion = MotionEvent.ACTION_DOWN
                 } else {
                     // sin presión: no se dibuja; 10 seguidos terminan el trazo aunque no llegue ACTION_UP
                     if (presion <= 0) { if (++sinPresion >= 10) soltarDigital(rx, ry, herr, botones, t); return }
@@ -428,7 +432,12 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         when (accion) {
             MotionEvent.ACTION_DOWN -> {
                 if (trazoDigital) return
-                synchronized(candado) { trazoDigital = true; dibujaDirecto = false; nDig = 0; pintadoDig = 0; agregarDig(lx, ly, presion); filtro.reiniciar(lx, ly) }
+                synchronized(candado) {
+                    trazoDigital = true; dibujaDirecto = false
+                    // con presión firme (M10) los puntos de la espera ya están guardados: el trazo empieza donde tocó
+                    if (!candidato) { nDig = 0; pintadoDig = 0; agregarDig(lx, ly, presion); filtro.reiniciar(lx, ly) }
+                    candidato = false
+                }
                 sinPresion = 0; inicioDigitalMs = android.os.SystemClock.uptimeMillis()
                 h.post { nativoInicio(rx, ry, presion, herr, botones, t) }
             }
@@ -444,6 +453,51 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                 soltarDigital(rx, ry, herr, botones, t)
             }
         }
+    }
+
+    // ---------- M10: presión firme (puntos fantasma al acercar el lápiz) ----------
+    /**
+     * Rafael (2.1): al acercar el lápiz salía un punto que desaparecía y el plano parpadeaba. Es un trazo de presión
+     * breve en el aire: con 2 lecturas sobre el umbral la app ya lo daba por toque, lo pintaba, y al soltar volvía a
+     * dibujar la pantalla y cambiaba de modo (el parpadeo). Ahora la presión tiene que sostenerse 3 lecturas y
+     * [AjustesLapiz.FIRME_MS] ms; mientras tanto los puntos se guardan sin pintar, y al confirmarse el trazo empieza
+     * donde tocó (no se pierde el arranque, solo se ve unos ms después). Si la presión se cae antes, se descarta
+     * sin pintar ni avisar a la interfaz: no hay punto ni repintado.
+     */
+    private var candidato = false
+    private var candT0 = 0L; private var candUlt = 0L; private var candN = 0; private var candCeros = 0; private var candPmax = 0
+    private var fantasmasEvitados = 0; private var firmesRegistrados = 0
+
+    /** Hilo del digitalizador, sin trazo abierto. Devuelve true cuando la presión ya es firme. */
+    private fun candidatoDigital(rx: Int, ry: Int, presion: Int): Boolean {
+        val ahora = android.os.SystemClock.uptimeMillis()
+        // una espera vieja (el lápiz se fue sin que la presión bajara) no se junta con la nueva
+        if (candidato && ahora - candUlt > 60) descartarCandidato("se interrumpió")
+        candUlt = ahora
+        if (presion <= AjustesLapiz.umbralActivo) {
+            // una o dos lecturas bajas sueltas no cortan un toque real; tres seguidas sí
+            if (candidato && ++candCeros >= 3) descartarCandidato("la presión se cayó")
+            return false
+        }
+        val lx = (rx - origenX).toFloat(); val ly = (ry - origenY).toFloat()
+        if (!candidato) {
+            candidato = true; candT0 = ahora; candN = 0; candPmax = 0
+            synchronized(candado) { nDig = 0; pintadoDig = 0; filtro.reiniciar(lx, ly); agregarDig(lx, ly, presion) }
+        } else synchronized(candado) { for (q in filtro.pasar(lx, ly)) agregarDig(q[0], q[1], presion) }
+        candCeros = 0; candN++; if (presion > candPmax) candPmax = presion
+        val dur = ahora - candT0
+        if (candN < 3 || dur < AjustesLapiz.FIRME_MS) return false
+        if (firmesRegistrados < 10) { firmesRegistrados++; Registro.log("[M10] trazo confirmado tras $dur ms ($candN lecturas, presión máx $candPmax)") }
+        return true
+    }
+
+    private fun descartarCandidato(motivo: String) {
+        if (!candidato) return
+        val dur = android.os.SystemClock.uptimeMillis() - candT0
+        candidato = false
+        synchronized(candado) { nDig = 0; pintadoDig = 0 }
+        Medidor.fantasmas++
+        if (fantasmasEvitados++ < 40) Registro.log("[M10] punto fantasma evitado ($motivo): $candN lecturas en $dur ms, presión máx $candPmax")
     }
 
     /** M4: último evento del lápiz (en el aire o apoyado), de Viwoods o de Android (uptime ms). */

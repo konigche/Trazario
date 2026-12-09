@@ -1,8 +1,8 @@
-# Mejoras de tinta electrónica · Trazario 2.1 (versionCode 12)
+# Mejoras de tinta electrónica · Trazario 2.1 y 2.2 (versionCode 12 y 13)
 
 Salen de la investigación del 2026-12-09 («Trazario en tinta electrónica: investigación y plan de optimización»,
 https://claude.ai/artifact/FacyqJBL2SciVQRh72e9Vf). Rama `claude/project-thread-ojix8t`, hecha sobre 2.0 (7095fab).
-APK: `/mnt/project-files/apk/Trazario-viwoods-2.1.apk` y `Trazario-general-2.1.apk` (misma firma que 2.0: se instala encima).
+APK: `/mnt/project-files/apk/Trazario-viwoods-2.2.apk` y `Trazario-general-2.2.apk` (2.1 sin M10 también está) (misma firma que 2.0: se instala encima).
 
 **Cada mejora tiene su interruptor** en Ajustes → *Lápiz y pantalla* (todas encendidas de fábrica) y **deja su marca en el
 registro** (`[M2]` … `[M9]`). Si algo falla en la Viwoods: se apaga esa sola, se manda el Registro de diagnóstico y se
@@ -21,7 +21,8 @@ Sin probar aún en la Viwoods real: compila, las 82 pruebas del núcleo pasan (3
 | 7 | Limpieza profunda | Una pasada GC (modo 17, 350 ms, luego GL16) al abrir la hoja / volver a ella y al Encuadrar. Nunca durante un trazo. | `PlanoView.limpiezaProfunda`; botón Encuadrar | `[M7] limpieza GC (motivo)`, `[M7] … omitida` | Destello negro al abrir o encuadrar (es lo esperado, uno solo). Si destella más, apagarla. |
 | 8 | Presión calibrada | Ajustes → *Probar lápiz*: muestra en vivo lo que mandan Viwoods y Android (acción, presión, herramienta, botones, inclinación, distancia, cancelados, palma) y «Medir aire (5 s)» calcula el umbral contra la escritura fantasma (presión máxima en el aire + 4, nunca menos de 6). Apagado = 6 fijo como 2.0. | `Lapiz.kt` (`PruebaLapiz`), `AjustesLapiz.umbralActivo` en `digitalizador` | `[M8] Probar lápiz abierto/cerrado: …`, `[M8] Aire: máx … → umbral sugerido N`, `[M8] Umbral calibrado: N` | Trazos que no empiezan o empiezan tarde: el umbral quedó alto; apagar o recalibrar. |
 | 9 | Recuperar la tinta rápida | Huella del equipo y firmware al iniciar (modelo, `Build.DISPLAY`, versiones Wacom/onda/T1000, modo real). Si `renderWriting` falla 5 veces seguidas se reinicia la tinta rápida (hasta 3 veces; luego queda la normal de Android). | `Huella`, `PlanoView.recuperarTinta`, `EnoteViwoods.pintar` | `[M9] Huella: …`, `[M9] ENote renderWriting falló`, `[M9] … reinicio N` | Si aparece `reinicio`, hay un problema del firmware: mandar el registro. |
-| 10 | — | Nada: sin predicción de trazo (la tinta de Viwoods ya va a ~12 ms y la predicción falla en los quiebres). | — | — | — |
+| 10 (2.2) | Esperar presión firme | Arregla lo que vio Rafael en 2.1: al acercar el lápiz salía un punto que desaparecía y el plano parpadeaba (un trazo de presión breve en el aire que la app daba por toque, pintaba y luego repintaba con cambio de modo). Ahora la presión debe sostenerse 3 lecturas y 30 ms (`AjustesLapiz.FIRME_MS`); los puntos de la espera se guardan y el trazo empieza donde tocó. Si cae antes, se tira sin pintar ni avisar a la interfaz. Apagado = 2.1 (2 lecturas). | `PlanoView.candidatoDigital`, `descartarCandidato` | `[M10] punto fantasma evitado (…): N lecturas en X ms, presión máx P`, `[M10] trazo confirmado tras X ms` | Trazos que empiezan tarde o toques con el lápiz que no eligen: subir o bajar `FIRME_MS` según las presiones del registro. |
+| — | — | Nada: sin predicción de trazo (la tinta de Viwoods ya va a ~12 ms y la predicción falla en los quiebres). | — | — | — |
 
 Además: cada trazo en el registro trae `lápiz→panel X ms`, el tiempo desde el punto del digitalizador hasta que su
 rectángulo sale por `renderWriting`.
@@ -32,4 +33,4 @@ rectángulo sale por `renderWriting`.
 - La regla de 1.6 sigue: nada de `onHoverEvent` ni HOVER_ENTER/EXIT para cortar trazos. El hover de Android solo se usa
   para el clic del botón (M5) y para saber que el lápiz está cerca (M4).
 - Para probar con Rafael: instalar 2.1 encima, usar normal; si algo se siente peor, apagar una por una en este orden
-  2 → 7 → 6 → 4 → 3 → 8 → 5 y mandar el registro.
+  2 → 7 → 6 → 4 → 3 → 8 → 10 → 5 y mandar el registro.

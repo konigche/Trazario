@@ -38,6 +38,10 @@ object AjustesLapiz {
     @Volatile var limpiezaGC = true
     @Volatile var umbralCalibrado = true
     @Volatile var recuperar = true
+    /** M10 (2.2): la presión debe sostenerse antes de empezar un trazo (adiós al punto al acercar el lápiz). */
+    @Volatile var presionFirme = true
+    /** M10: ms que la presión debe sostenerse (con al menos 3 lecturas). */
+    const val FIRME_MS = 30L
 
     /** Presión mínima (de 1024) para que el digitalizador cuente el lápiz como apoyado. Nunca menos de 6 (1.6). */
     @Volatile var umbral = UMBRAL_BASE
@@ -63,7 +67,7 @@ object AjustesLapiz {
         val s = ctx.getSharedPreferences("lapiz", Context.MODE_PRIVATE); sp = s
         modoPorApp = s.getBoolean("m2", true); cancelarGesto = s.getBoolean("m3", true); palmaCerca = s.getBoolean("m4", true)
         botonConfig = s.getBoolean("m5", true); limpiarCapa = s.getBoolean("m6", true); limpiezaGC = s.getBoolean("m7", true)
-        umbralCalibrado = s.getBoolean("m8", true); recuperar = s.getBoolean("m9", true)
+        umbralCalibrado = s.getBoolean("m8", true); recuperar = s.getBoolean("m9", true); presionFirme = s.getBoolean("m10", true)
         umbral = Math.max(UMBRAL_BASE, s.getInt("umbral", UMBRAL_BASE))
         botonMantener = s.getString("mantener", "borrador")!!; botonClic = s.getString("clic", "nada")!!; goma = s.getString("goma", "borrador")!!
         Registro.log("Lápiz 2.1: ${resumen()}")
@@ -71,7 +75,7 @@ object AjustesLapiz {
 
     fun guardar() {
         sp?.edit()?.putBoolean("m2", modoPorApp)?.putBoolean("m3", cancelarGesto)?.putBoolean("m4", palmaCerca)?.putBoolean("m5", botonConfig)
-            ?.putBoolean("m6", limpiarCapa)?.putBoolean("m7", limpiezaGC)?.putBoolean("m8", umbralCalibrado)?.putBoolean("m9", recuperar)
+            ?.putBoolean("m6", limpiarCapa)?.putBoolean("m7", limpiezaGC)?.putBoolean("m8", umbralCalibrado)?.putBoolean("m9", recuperar)?.putBoolean("m10", presionFirme)
             ?.putInt("umbral", umbral)?.putString("mantener", botonMantener)?.putString("clic", botonClic)?.putString("goma", goma)?.apply()
         Registro.log("Lápiz 2.1 cambiado: ${resumen()}")
     }
@@ -80,7 +84,7 @@ object AjustesLapiz {
     val umbralActivo: Int get() = if (umbralCalibrado) Math.max(UMBRAL_BASE, umbral) else UMBRAL_BASE
 
     fun resumen() = "M2=${b(modoPorApp)} M3=${b(cancelarGesto)} M4=${b(palmaCerca)} M5=${b(botonConfig)} M6=${b(limpiarCapa)} " +
-        "M7=${b(limpiezaGC)} M8=${b(umbralCalibrado)}(umbral $umbral) M9=${b(recuperar)} botón=$botonMantener clic=$botonClic goma=$goma"
+        "M7=${b(limpiezaGC)} M8=${b(umbralCalibrado)}(umbral $umbral) M9=${b(recuperar)} M10=${b(presionFirme)} botón=$botonMantener clic=$botonClic goma=$goma"
     private fun b(v: Boolean) = if (v) "sí" else "no"
 }
 
@@ -115,11 +119,12 @@ object SeccionLapiz {
             sw("Refresco solo de Trazario", "El modo rápido no cambia el de otras apps", A.modoPorApp, true) { A.modoPorApp = it }
             sw("Limpiar la tinta al salir", "Sin restos del plano en Libretas, avisos o la cortina", A.limpiarCapa, true) { A.limpiarCapa = it }
             sw("Limpieza profunda", "Un destello al abrir la hoja y al Encuadrar quita las sombras", A.limpiezaGC, true) { A.limpiezaGC = it }
+            sw("Esperar presión firme", "Sin puntos sueltos al acercar el lápiz; el trazo se ve unos ms después", A.presionFirme, true) { A.presionFirme = it }
             sw("Presión calibrada", "Umbral de este lápiz: ${A.umbralActivo} (se mide en Probar lápiz)", A.umbralCalibrado, true) { A.umbralCalibrado = it }
             sw("Recuperar la tinta rápida", "Si la pantalla deja de responder al lápiz, se reinicia sola", A.recuperar, true) { A.recuperar = it }
         }
         col.addView(Ui.boton(ctx, "Probar lápiz", "pen", Estilo.INK, alProbar))
-        col.addView(nota("Si algo falla, apaga solo esa opción y manda el Registro de diagnóstico: cada una deja su marca (M2 a M9)."))
+        col.addView(nota("Si algo falla, apaga solo esa opción y manda el Registro de diagnóstico: cada una deja su marca (M2 a M10)."))
     }
 }
 
