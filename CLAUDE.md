@@ -2,7 +2,7 @@
 
 App de levantamientos arquitectónicos: dibujo a mano alzada que se corrige a polígonos con cotas editables, muros con grosor y exportación DXF. Dispositivo objetivo: tableta de tinta electrónica Viwoods AiPaper (Android 13).
 
-**Lee `HANDOFF.md` antes de cambiar nada.** Ahí están el modelo de datos, las decisiones técnicas, los bugs conocidos y el plan de migración a Kotlin.
+**Lee `docs/SIGUIENTES_PASOS.md` (estado actual, cómo compilar, calidad gráfica, Viwoods y hoja de ruta) y `HANDOFF.md` antes de cambiar nada.** Ahí están el modelo de datos, las decisiones técnicas, los bugs conocidos y el plan de migración a Kotlin.
 
 ## Reglas del proyecto
 - Idioma de la interfaz, comentarios y commits: **español**.

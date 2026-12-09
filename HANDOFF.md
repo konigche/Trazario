@@ -3,6 +3,8 @@
 > Estado al 8 de diciembre de 2026. Viene de una sesión de diseño y prototipado en Claude (chat).
 > El prototipo web se llama **Trazo**; el repo y el producto final, **Trazario**.
 > Prototipo publicado (público): https://claude.ai/artifact/1kuw3iq68FUPAGmHPHFZ8q
+>
+> **Para continuar el proyecto (app Android 1.5, compilar, Viwoods, 11 funciones por bloques) lee primero `docs/SIGUIENTES_PASOS.md`.**
 
 ---
 
