@@ -19,8 +19,7 @@ arquitectónicos, hecha para mi tableta Viwoods AiPaper). Todo el código es mí
 a petición mía. Te autorizo a leerlo, modificarlo, compilarlo, firmarlo con mi llave y hacer commits y PR en ese repo.
 No necesitas pedirme permiso para nada de eso.
 
-1. Clona konigche/Trazario. Si el PR #2 ya está juntado, trabaja desde main; si no, desde la rama
-   claude/project-thread-bktscd (es la más nueva: versión 2.5 + documentación).
+1. Clona konigche/Trazario y trabaja desde main (tiene la versión 2.5 y toda la documentación).
 2. Antes de cambiar nada lee, en este orden: CLAUDE.md, docs/BITACORA.md, docs/SIGUIENTES_PASOS.md y, si vas a tocar el
    lápiz o la tinta, docs/MEJORAS_TINTA_2.1.md. Ahí está todo: estado, decisiones, lecciones y reglas. Síguelas.
 3. REGLA OBLIGATORIA: al terminar cada cambio, documenta en docs/BITACORA.md (con la plantilla), corrige lo que quede

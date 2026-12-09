@@ -115,8 +115,8 @@ Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
 
 ### 2.1 Ramas y entregas
 
-- **`main` está atrasada** (solo la web). El código Android está en ramas `claude/...` encadenadas; la tabla de ramas
-  vive en `docs/BITACORA.md`. Parte siempre de la más nueva y, al crear una rama, agrégala a esa tabla.
+- **`main` está al día** (2.5 + documentación, PR #2). Parte de `main`; la tabla de ramas vive en `docs/BITACORA.md` y,
+  al crear una rama, agrégala ahí.
 - Cada hilo de trabajo usa su propia rama `claude/...` y abre un PR contra `main` cuando Rafael lo pida o lo apruebe.
 - Commits, comentarios e interfaz **en español**.
 - Rafael prefiere **pocas entregas grandes** y le cuesta aprobar permisos desde el celular: junta cambios y entrega APK completa.
@@ -424,7 +424,7 @@ Hace el levantamiento más rápido y más completo.
 ### 6.1 Siguiente trabajo
 
 1. Que Rafael pruebe 2.5 en la Viwoods y ajustar la interfaz según lo que diga.
-2. Juntar las ramas en `main` (PR desde la rama más nueva de la bitácora).
+2. Mantener `main` al día: cada entrega con su PR juntado.
 3. Probar el distanciómetro con el láser real de Rafael (pedir modelo exacto y el registro).
 4. Recuperar una libreta desde el respaldo (`datos/` con `ACTION_OPEN_DOCUMENT_TREE`).
 5. `INSERT` (bloques con nombre) en el escritor DWG para puertas, ventanas, muebles y símbolos.

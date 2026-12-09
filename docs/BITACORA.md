@@ -8,19 +8,19 @@
 
 **Última versión: 2.5** (versionCode 17, commit `eb3cfba`, rama `claude/project-thread-pwl56z`, 2026-12-09).
 Última probada por Rafael en la Viwoods: **2.4** (dijo «casi instantáneo» de 2.3; 2.4.1 y 2.5 sin opinión aún).
-`main` está atrasada (solo tiene la web); el código Android vive en las ramas `claude/...` (ver «Ramas» abajo).
+`main` tiene la 2.5 y la documentación (PR #2 juntado el 2026-12-09). Trabaja desde `main`.
 
 ## Ramas
 
 | Rama | Contiene | Estado |
 |---|---|---|
-| `main` | Solo el prototipo web rescatado (`8c50009`) | Atrasada. Falta juntar el trabajo Android. |
-| `claude/project-thread-jp3pe8` | Plan Kotlin, núcleo, app, 1.0 → 2.0 (`7095fab`) | PR #1 abierto contra `main` |
-| `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
-| `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
-| `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | PR contra `main` |
+| `main` | Todo: web, app Android 1.0 → 2.5 y documentación (`0086a68`) | **Al día. Parte de aquí.** |
+| `claude/project-thread-jp3pe8` | Plan Kotlin, núcleo, app, 1.0 → 2.0 (`7095fab`) | Ya incluida en `main` (PR #1 sobra) |
+| `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Ya incluida en `main` |
+| `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Incluida en `main` hasta `eb3cfba`; si recibe más commits, juntarlos con PR |
+| `claude/project-thread-bktscd` | 2.5 + documentación de traspaso | Juntada en `main` (PR #2) |
 
-Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla**, no de `main`.
+Cada rama contiene a la anterior. **Para seguir, parte de `main`**, salvo que aquí aparezca una rama más nueva sin juntar.
 Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Plantilla de entrada (copia y llena)
@@ -47,7 +47,7 @@ Cuando crees una rama nueva, agrégala a la tabla.
   del proyecto con un punto de entrada (`trazario-LEEME-PRIMERO.md`).
 - **Decisión de Rafael:** «Documenta todo para que otra cuenta pueda seguir y que entienda que también tiene que
   documentar para que cualquier cuenta esté enterada de todo.»
-- **Pendiente:** juntar las ramas en `main` (PR de esta rama) cuando Rafael lo apruebe.
+- **Hecho:** Rafael juntó el PR #2; `main` quedó al día con la 2.5.
 - **Después:** Rafael dijo que la otra cuenta le «ponía peros». Se agregó `docs/PROMPT_OTRA_CUENTA.md`: prompt listo
   para pegar (autorización, qué leer, regla de documentar) y cómo armar el entorno para la APK en otra cuenta (red con
   `dl.google.com`, SDK, firma por `TRAZARIO_FIRMA` con los archivos adjuntos en el chat, nunca en git).
