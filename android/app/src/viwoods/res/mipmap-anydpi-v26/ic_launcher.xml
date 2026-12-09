@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Viwoods: sin capa monocroma. El lanzador de la Viwoods pinta los iconos temáticos claro sobre oscuro y el
+     icono salía con los colores invertidos; sin esa capa usa el icono normal (tinta negra sobre papel blanco). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

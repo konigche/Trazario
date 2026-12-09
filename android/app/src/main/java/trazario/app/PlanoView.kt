@@ -17,33 +17,44 @@ import trazario.core.Plano
 
 /**
  * El lienzo del plano (equivale a #cv y su búfer en la web).
- * Dos bitmaps: `plano` con el plano completo pintado por el núcleo, y `pantalla` con lo que se ve
- * (el plano, o el plano desplazado durante un gesto, más la tinta provisional del trazo).
- * En la Viwoods, `pantalla` es el bitmap que el sistema manda al panel con renderWriting.
+ * Dos bitmaps: `plano` con el plano completo pintado por el núcleo, y `pantalla`, el bitmap que la capa rápida de
+ * Viwoods manda al panel con renderWriting (el plano más la tinta provisional del trazo).
+ *
+ * Reglas contra el lag y los parpadeos (entrega 2):
+ * - La tinta rápida de Viwoods se pinta en el hilo del digitalizador, sin esperar al hilo de la interfaz.
+ * - A renderWriting solo van los rectangulitos del trazo y nunca uno que toque un control flotante (antes se mandaba
+ *   la pantalla completa en cada repintado y tapaba los menús: de ahí los parpadeos).
+ * - Durante el trazo no hay invalidate(): en tinta electrónica cada invalidate es un refresco de pantalla completa.
+ * - Todo lo demás (soltar, mover, zoom, deshacer) va por la vía normal de Android con un solo invalidate.
  */
 @SuppressLint("ViewConstructor")
 class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private val k = Estilo.densidad
     private var planoBmp: Bitmap? = null
-    private var pantallaBmp: Bitmap? = null
-    private var cPantalla: Canvas? = null
+    @Volatile private var pantallaBmp: Bitmap? = null
+    @Volatile private var cPantalla: Canvas? = null
+    /** Protege `pantalla` y la tinta provisional, que también usa el hilo del digitalizador. */
+    private val candado = Any()
     val lienzo = LienzoAndroid(Canvas(), k)
     private val h = Handler(Looper.getMainLooper())
 
     /** Zonas de los controles flotantes (px locales): un toque del lápiz ahí no es tinta. */
     var zonasExcluidas: () -> List<Rect> = { emptyList() }
+    /** Copia de las zonas para el hilo del digitalizador (se renueva en el hilo de la interfaz al bajar el lápiz). */
+    @Volatile private var zonasCopia: List<Rect> = emptyList()
     /** Se llama cuando el lienzo ya tiene tamaño por primera vez. */
     var alListo: (() -> Unit)? = null
     var listo = false; private set
 
     // ---------- tinta ----------
     private val pincel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111111.toInt(); strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
-    /** Tinta provisional en modo normal: segmentos x0,y0,x1,y1,grosor (dp). */
+    private val pincelRapido = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
+    /** Tinta provisional del trazo en curso: segmentos x0,y0,x1,y1,grosor (dp). onDraw la pinta encima del plano. */
     private var tinta = FloatArray(1024); private var nTinta = 0
 
     private val enote = EnoteViwoods()
     /** Tinta rápida de Viwoods activa (bitmap + renderWriting). */
-    var viwoods = false; private set
+    @Volatile var viwoods = false; private set
     /** Además, la entrada directa del digitalizador funciona. */
     private var entradaNativa = false
     private var nativoProbado = false
@@ -54,17 +65,17 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     init {
         isFocusable = true; isFocusableInTouchMode = true
         pl.lienzo = lienzo
-        pl.alPintar = { copiarAPantalla(); invalidate(); refrescarPanel(null) }
+        pl.alPintar = { alPintar() }
         pl.alGesto = { gesto() }
         pl.alTinta = { a, q -> tintaA(a, q) }
-        pl.alCancelarTinta = { nTinta = 0; invalidate() }
+        pl.alCancelarTinta = { dibujaDirecto = false; synchronized(candado) { nTinta = 0 }; invalidate() }
     }
 
     override fun onSizeChanged(w: Int, hh: Int, ow: Int, oh: Int) {
         if (w <= 0 || hh <= 0) return
-        planoBmp = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888).also { lienzo.canvas = Canvas(it) }
-        pantallaBmp = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888).also { cPantalla = Canvas(it); it.eraseColor(Color.WHITE) }
         detenerTinta()
+        planoBmp = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888).also { lienzo.canvas = Canvas(it) }
+        synchronized(candado) { pantallaBmp = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888).also { cPantalla = Canvas(it); it.eraseColor(Color.WHITE) } }
         if (!listo) { listo = true; alListo?.invoke() } else pl.resize(w / k.toDouble(), hh / k.toDouble())
         // el origen en pantalla se lee cuando la maquetación ya terminó
         post { if (isAttachedToWindow) iniciarTinta() }
@@ -74,18 +85,21 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private val pFiltro = Paint(Paint.FILTER_BITMAP_FLAG)
 
     override fun onDraw(c: Canvas) {
-        if (viwoods) pantallaBmp?.let { c.drawBitmap(it, 0f, 0f, null) }
-        else planoBmp?.let { b ->
+        val t0 = System.nanoTime()
+        planoBmp?.let { b ->
             val rv = pl.rv
             if (rv == null || (rv.x == pl.view.x && rv.y == pl.view.y && rv.z == pl.view.z)) c.drawBitmap(b, 0f, 0f, null)
             else { c.drawColor(Color.WHITE); matrizGesto(rv, mGesto); c.drawBitmap(b, mGesto, pFiltro) }
         }
-        if (nTinta > 0) {
-            c.save(); c.scale(k, k)
-            var i = 0
-            while (i < nTinta) { pincel.strokeWidth = tinta[i + 4]; c.drawLine(tinta[i], tinta[i + 1], tinta[i + 2], tinta[i + 3], pincel); i += 5 }
-            c.restore()
+        synchronized(candado) {
+            if (nTinta > 0) {
+                c.save(); c.scale(k, k)
+                var i = 0
+                while (i < nTinta) { pincel.strokeWidth = tinta[i + 4]; c.drawLine(tinta[i], tinta[i + 1], tinta[i + 2], tinta[i + 3], pincel); i += 5 }
+                c.restore()
+            }
         }
+        Medidor.dibujo(System.nanoTime() - t0)
     }
 
     /** Transformación de blit(): del plano pintado con la vista rv a la vista actual. */
@@ -95,104 +109,211 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     }
 
     // ---------- pintar ----------
-    private fun copiarAPantalla() {
-        nTinta = 0
-        if (!viwoods) return
-        val p = planoBmp ?: return; val c = cPantalla ?: return
-        c.drawBitmap(p, 0f, 0f, null)
+    private var soltadoEn = 0L
+    private val invalidarTarde = Runnable { invalidate() }
+
+    /** El núcleo terminó de pintar el plano: se copia a `pantalla` y se muestra con un solo invalidate. */
+    private fun alPintar() {
+        dibujaDirecto = false
+        synchronized(candado) {
+            nTinta = 0
+            if (viwoods) { val p = planoBmp; val c = cPantalla; if (p != null && c != null) c.drawBitmap(p, 0f, 0f, null) }
+        }
+        invalidate()
+        reconciliarPanel()
+        if (soltadoEn != 0L) {
+            Medidor.alSoltar((System.nanoTime() - soltadoEn) / 1e6); soltadoEn = 0L
+            // la capa rápida termina su propio refresco al soltar; un segundo invalidate deja el plano firme
+            if (viwoods) { h.removeCallbacks(invalidarTarde); h.postDelayed(invalidarTarde, 900) }
+        }
     }
 
-    private var gestoPendiente = false
     private val renderTardio = Runnable { if (pl.punteros == 0) pl.render() }
 
     /** blit() de la web: el búfer ya pintado se desplaza y escala; el plano se vuelve a pintar 180 ms después. */
     private fun gesto() {
-        if (!viwoods) invalidate()
-        else if (!gestoPendiente) {
-            gestoPendiente = true
-            postOnAnimation {
-                gestoPendiente = false
-                val p = planoBmp; val c = cPantalla; val rv = pl.rv
-                if (p != null && c != null && viwoods) {
-                    if (rv == null || (rv.x == pl.view.x && rv.y == pl.view.y && rv.z == pl.view.z)) c.drawBitmap(p, 0f, 0f, null)
-                    else { c.drawColor(Color.WHITE); matrizGesto(rv, mGesto); c.drawBitmap(p, mGesto, pFiltro) }
-                    invalidate(); refrescarPanel(null)
-                }
-            }
-        }
+        invalidate()
         h.removeCallbacks(renderTardio); h.postDelayed(renderTardio, 180)
     }
 
-    private val rTmp = Rect()
-    private var invalidarPendiente = false
-    private val invalidarTarde = Runnable { invalidarPendiente = false; invalidate() }
-    /** inkTo(): solo el segmento nuevo, sin redibujar el plano. */
+    /** inkTo() del núcleo: solo el segmento nuevo, sin redibujar el plano. */
     private fun tintaA(a: Muestra, q: Muestra) {
-        val w = (1.3 + q.p * 2.2).toFloat()
+        // con la entrada directa de Viwoods la tinta ya la pintó el hilo del digitalizador
+        if (dibujaDirecto) return
+        val w = anchoTinta(q.p)
         val x0 = a.x.toFloat(); val y0 = a.y.toFloat(); val x1 = q.x.toFloat(); val y1 = q.y.toFloat()
-        if (viwoods) {
+        if (viwoods) pintarRapido(x0 * k, y0 * k, x1 * k, y1 * k, w)
+        else {
+            synchronized(candado) { agregarTinta(x0, y0, x1, y1, w) }
+            val m = w / 2 + 2
+            invalidate(((Math.min(x0, x1) - m) * k).toInt(), ((Math.min(y0, y1) - m) * k).toInt(), ((Math.max(x0, x1) + m) * k).toInt() + 1, ((Math.max(y0, y1) + m) * k).toInt() + 1)
+        }
+    }
+
+    private fun anchoTinta(p: Double) = (1.3 + p * 2.2).toFloat()
+
+    /** Con `candado`. */
+    private fun agregarTinta(x0: Float, y0: Float, x1: Float, y1: Float, w: Float) {
+        if (nTinta + 5 > tinta.size) tinta = tinta.copyOf(tinta.size * 2)
+        tinta[nTinta++] = x0; tinta[nTinta++] = y0; tinta[nTinta++] = x1; tinta[nTinta++] = y1; tinta[nTinta++] = w
+    }
+
+    private val rSeg = Rect()
+    /**
+     * Pinta un segmento (px locales; grosor en dp) en `pantalla` y lo manda al panel. Se llama desde el hilo del
+     * digitalizador o desde el de la interfaz; nunca toca la vista de Android.
+     */
+    private fun pintarRapido(x0: Float, y0: Float, x1: Float, y1: Float, w: Float) {
+        synchronized(candado) {
             val c = cPantalla ?: return
-            pincel.strokeWidth = w * k; c.drawLine(x0 * k, y0 * k, x1 * k, y1 * k, pincel)
-            val m = w * k / 2 + 1
-            rTmp.set((Math.min(x0, x1) * k - m).toInt(), (Math.min(y0, y1) * k - m).toInt(), (Math.max(x0, x1) * k + m).toInt() + 1, (Math.max(y0, y1) * k + m).toInt() + 1)
-            refrescarPanel(rTmp, lote = true)
-            // el panel lo actualiza renderWriting; la vista normal de Android se pone al día sin prisa
-            if (!invalidarPendiente) { invalidarPendiente = true; h.postDelayed(invalidarTarde, 120) }
-        } else {
-            if (nTinta + 5 > tinta.size) tinta = tinta.copyOf(tinta.size * 2)
-            tinta[nTinta++] = x0; tinta[nTinta++] = y0; tinta[nTinta++] = x1; tinta[nTinta++] = y1; tinta[nTinta++] = w
-            invalidate()
+            pincelRapido.strokeWidth = w * k; c.drawLine(x0, y0, x1, y1, pincelRapido)
+            agregarTinta(x0 / k, y0 / k, x1 / k, y1 / k, w)
+            val m = w * k / 2 + 2
+            rSeg.set((Math.min(x0, x1) - m).toInt(), (Math.min(y0, y1) - m).toInt(), (Math.max(x0, x1) + m).toInt() + 1, (Math.max(y0, y1) + m).toInt() + 1)
+            refrescarPanel(rSeg)
         }
     }
 
     // ---------- panel de Viwoods ----------
     private val lote = Rect(); private var enLote = 0
     private val pos = IntArray(2)
-    private var origenX = 0; private var origenY = 0
+    @Volatile private var origenX = 0
+    @Volatile private var origenY = 0
 
     private fun leerOrigen() { getLocationOnScreen(pos); origenX = pos[0]; origenY = pos[1] }
 
-    /** Manda al panel el rectángulo cambiado (px locales), con margen de 12 px y en lotes de 2; null = todo. */
-    private fun refrescarPanel(r: Rect?, lote: Boolean = false) {
+    /**
+     * Manda al panel un rectángulo del trazo (px locales), en lotes de 2. Nunca la pantalla completa, y nunca un
+     * rectángulo que toque un control flotante: ahí el bitmap no tiene los menús y los taparía. Con `candado`.
+     */
+    private fun refrescarPanel(r: Rect) {
         if (!viwoods) return
-        val q = if (r == null) Rect(0, 0, width, height) else Rect(r).apply { inset(-12, -12) }
+        val q = Rect(r)
         if (!q.intersect(0, 0, width, height)) return
-        if (lote) {
-            if (enLote == 0) this.lote.set(q) else this.lote.union(q)
-            enLote++
-            if (enLote < 2) return
-            q.set(this.lote); enLote = 0
-        } else if (enLote > 0) { q.union(this.lote); enLote = 0 }
-        q.offset(origenX, origenY)
-        enote.pintar(q)
+        if (enLote == 0) lote.set(q) else lote.union(q)
+        enLote++
+        if (enLote < 2) return
+        vaciarLote()
     }
 
-    private fun vaciarLote() { if (enLote > 0) { val q = Rect(lote); enLote = 0; q.offset(origenX, origenY); enote.pintar(q) } }
+    /** Con `candado`. */
+    private fun vaciarLote() {
+        if (enLote == 0) return
+        enLote = 0
+        val q = Rect(lote)
+        for (z in zonasCopia) if (Rect.intersects(z, q)) { Medidor.omitidos++; return }
+        enPanel.add(Rect(q))
+        q.offset(origenX, origenY)
+        enote.pintar(q); Medidor.rects++
+    }
+
+    /** Rectángulos que la capa rápida mostró con tinta provisional en este trazo (px locales). Con `candado`. */
+    private val enPanel = ArrayList<Rect>()
+
+    /**
+     * Al soltar: la capa rápida de Viwoods conserva en el panel la tinta provisional hasta que se le manda otra cosa
+     * (Android no la borra, porque para él esos píxeles no cambiaron). Se le manda el plano final, solo en los
+     * rectángulos que tuvieron tinta, juntando los vecinos mientras la unión no toque ningún menú.
+     */
+    private fun reconciliarPanel() {
+        val lista: List<Rect>
+        synchronized(candado) { lista = ArrayList(enPanel); enPanel.clear() }
+        if (!viwoods || lista.isEmpty()) return
+        val zonas = zonasCopia
+        var act: Rect? = null
+        fun mandar(r: Rect) { val q = Rect(r); q.offset(origenX, origenY); enote.pintar(q); Medidor.rects++ }
+        for (r in lista) {
+            val a = act
+            if (a == null) { act = Rect(r); continue }
+            val u = Rect(a); u.union(r)
+            if (zonas.none { Rect.intersects(it, u) }) act = u else { mandar(a); act = Rect(r) }
+        }
+        act?.let { mandar(it) }
+    }
 
     fun iniciarTinta() {
         viwoods = false; entradaNativa = false
         val b = pantallaBmp ?: return
         if (!permitirViwoods) { estadoTinta = "Normal de Android"; return }
         if (!enote.disponible()) { estadoTinta = "Normal de Android (esta tableta no tiene la tinta rápida de Viwoods)"; return }
-        leerOrigen()
+        leerOrigen(); zonasCopia = zonasExcluidas()
         val orient = resources.configuration.orientation
+        synchronized(candado) { planoBmp?.let { p -> cPantalla?.drawBitmap(p, 0f, 0f, null) } }
         if (!enote.configurar(b, orient, origenX, origenY)) { enote.liberar(); estadoTinta = "Normal de Android (no se pudo configurar la tinta rápida)"; Registro.log("Viwoods: configurar falló"); return }
-        entradaNativa = enote.escuchar { x, y, p, t, herr, acc, ba, bs -> h.post { nativo(x, y, p, herr, acc, bs) } }
+        entradaNativa = enote.escuchar { x, y, p, _, herr, acc, _, bs -> digitalizador(x, y, p, herr, acc, bs) }
         enote.habilitar(true)
         viwoods = true
-        copiarAPantalla()
         estadoTinta = if (entradaNativa) "Rápida de Viwoods" else "Rápida de Viwoods (solo pantalla)"
         Registro.log("Viwoods iniciada: entradaNativa=$entradaNativa origen=($origenX,$origenY) tamaño=${b.width}x${b.height}")
-        refrescarPanel(null)
     }
 
     fun detenerTinta() {
         if (viwoods) { enote.liberar(); Registro.log("Viwoods detenida") }
-        viwoods = false; entradaNativa = false; nativoActivo = false
+        viwoods = false; entradaNativa = false; nativoActivo = false; dibujaDirecto = false
+        synchronized(candado) { enLote = 0 }
     }
 
     // ---------- entrada directa del digitalizador (Viwoods) ----------
+    /**
+     * Hilo del digitalizador: filtra picos, pinta la tinta provisional al instante (si el hilo de la interfaz ya
+     * confirmó que este trazo es de dibujo) y pasa los puntos al núcleo en el hilo de la interfaz.
+     */
     private val filtro = FiltroPicos()
+    @Volatile private var trazoDigital = false
+    /** El hilo de la interfaz confirmó que el trazo en curso dibuja: el digitalizador pinta la tinta él mismo. */
+    @Volatile private var dibujaDirecto = false
+    /** Puntos filtrados del trazo en curso (px locales y presión), y hasta dónde ya se pintaron. Con `candado`. */
+    private var dig = FloatArray(3 * 512); private var nDig = 0; private var pintadoDig = 0
+
+    private fun digitalizador(rx: Int, ry: Int, presion: Int, herr: Int, accion0: Int, botones: Int) {
+        if (!viwoods || !entradaNativa) return
+        val t = System.nanoTime()
+        var accion = accion0
+        if (accion == MotionEvent.ACTION_HOVER_MOVE) accion = if (trazoDigital) MotionEvent.ACTION_MOVE else if (presion > 0) MotionEvent.ACTION_DOWN else return
+        if (accion == MotionEvent.ACTION_HOVER_ENTER || accion == MotionEvent.ACTION_HOVER_EXIT) return
+        val lx = (rx - origenX).toFloat(); val ly = (ry - origenY).toFloat()
+        when (accion) {
+            MotionEvent.ACTION_DOWN -> {
+                if (trazoDigital) return
+                trazoDigital = true
+                filtro.reiniciar(lx, ly)
+                synchronized(candado) { nDig = 0; pintadoDig = 0; agregarDig(lx, ly, presion) }
+                h.post { nativo(rx, ry, presion, herr, MotionEvent.ACTION_DOWN, botones, t) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!trazoDigital) return
+                val pts = filtro.pasar(lx, ly)
+                if (pts.isEmpty()) return
+                synchronized(candado) { for (q in pts) agregarDig(q[0], q[1], presion); if (dibujaDirecto) pintarDig() }
+                for (q in pts) { val x = q[0]; val y = q[1]; h.post { nativoMover(x, y, presion, t) } }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!trazoDigital) return
+                trazoDigital = false
+                val pts = filtro.soltar()
+                synchronized(candado) { for (q in pts) agregarDig(q[0], q[1], presion); if (dibujaDirecto) { pintarDig(); vaciarLote() } }
+                for (q in pts) { val x = q[0]; val y = q[1]; h.post { nativoMover(x, y, presion, t) } }
+                h.post { nativo(rx, ry, presion, herr, MotionEvent.ACTION_UP, botones, t) }
+            }
+        }
+    }
+
+    /** Con `candado`. */
+    private fun agregarDig(x: Float, y: Float, p: Int) {
+        if (nDig + 3 > dig.size) dig = dig.copyOf(dig.size * 2)
+        dig[nDig++] = x; dig[nDig++] = y; dig[nDig++] = presionDe(p).toFloat()
+    }
+
+    /** Pinta lo que falte del trazo del digitalizador. Con `candado`. */
+    private fun pintarDig() {
+        if (pintadoDig == 0) pintadoDig = 3
+        while (pintadoDig + 3 <= nDig) {
+            val i = pintadoDig
+            pintarRapido(dig[i - 3], dig[i - 2], dig[i], dig[i + 1], anchoTinta(dig[i + 2].toDouble()))
+            pintadoDig += 3
+        }
+    }
+
     private var nativoActivo = false
     private var nativoIgnorado = false
     private var nativoPresion = .5
@@ -200,47 +321,59 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private var eventosNativos = 0
     private var duenoLapiz: String? = null // "nativo" o "android" durante un trazo con el lápiz
 
-    private fun nativo(rx: Int, ry: Int, presion: Int, herr: Int, accion0: Int, botones: Int) {
+    /** Hilo de la interfaz: bajar y levantar el lápiz del digitalizador. */
+    private fun nativo(rx: Int, ry: Int, presion: Int, herr: Int, accion: Int, botones: Int, t: Long) {
         if (!viwoods || !entradaNativa) return
-        var accion = accion0
-        if (accion == MotionEvent.ACTION_HOVER_MOVE) accion = if (nativoActivo) MotionEvent.ACTION_MOVE else if (presion > 0) MotionEvent.ACTION_DOWN else return
-        if (accion == MotionEvent.ACTION_HOVER_ENTER || accion == MotionEvent.ACTION_HOVER_EXIT) return
-        if (eventosNativos++ < 6) Registro.log("Nativo acc=$accion0 x=$rx y=$ry p=$presion herr=$herr")
+        if (eventosNativos++ < 6) Registro.log("Nativo acc=$accion x=$rx y=$ry p=$presion herr=$herr")
         nativoProbado = true
+        Medidor.retraso(System.nanoTime() - t)
         when (accion) {
             MotionEvent.ACTION_DOWN -> {
                 if (nativoActivo) return
                 if (duenoLapiz == "android") { nativoIgnorado = true; nativoActivo = true; return }
-                leerOrigen()
+                leerOrigen(); zonasCopia = zonasExcluidas()
                 val lx = rx - origenX; val ly = ry - origenY
                 nativoActivo = true
-                nativoIgnorado = lx < 0 || ly < 0 || lx >= width || ly >= height || zonasExcluidas().any { it.contains(lx, ly) }
+                nativoIgnorado = lx < 0 || ly < 0 || lx >= width || ly >= height || zonasCopia.any { it.contains(lx, ly) }
                 if (nativoIgnorado) return
                 duenoLapiz = "nativo"
-                filtro.reiniciar(lx.toFloat(), ly.toFloat())
-                enote.inicioEscritura(); pantallaBmp?.let { enote.configurarEscritura(it, resources.configuration.orientation, origenX, origenY) }
+                Medidor.inicioTrazo()
+                empezarEscritura()
                 val goma = herr == MotionEvent.TOOL_TYPE_ERASER || (botones and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
                 if (goma && pl.tool != "erase") { gomaTemporal = pl.tool; pl.tool = "erase" }
                 nativoPresion = presionDe(presion)
                 pl.down(ID_NATIVO, lx / k.toDouble(), ly / k.toDouble(), "pen", 0, nativoPresion)
+                if (pl.mode == "draw") synchronized(candado) { dibujaDirecto = true; pintarDig() }
             }
-            MotionEvent.ACTION_MOVE -> {
-                if (!nativoActivo || nativoIgnorado) return
-                for (q in filtro.pasar((rx - origenX).toFloat(), (ry - origenY).toFloat())) {
-                    nativoPresion = presionDe(presion)
-                    pl.move(ID_NATIVO, q[0] / k.toDouble(), q[1] / k.toDouble(), nativoPresion)
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
                 if (!nativoActivo) return
                 nativoActivo = false
                 if (nativoIgnorado) { nativoIgnorado = false; if (duenoLapiz == "nativo") duenoLapiz = null; return }
-                for (q in filtro.soltar()) pl.move(ID_NATIVO, q[0] / k.toDouble(), q[1] / k.toDouble(), nativoPresion)
-                vaciarLote(); enote.finEscritura()
-                pl.up(ID_NATIVO); duenoLapiz = null
+                synchronized(candado) { vaciarLote() }
+                enote.finEscritura()
+                soltadoEn = System.nanoTime(); Medidor.finTrazo()
+                pl.up(ID_NATIVO); duenoLapiz = null; dibujaDirecto = false
+                soltadoEn = 0L // por si no hubo repintado (p. ej. un toque del borrador sin cambios)
                 gomaTemporal?.let { pl.tool = it; gomaTemporal = null }
             }
         }
+    }
+
+    /** Secuencia de la guía al bajar el lápiz: el bitmap con el origen de la vista y onWritingStart(). */
+    private fun empezarEscritura() {
+        // si el plano quedó desplazado por un gesto, el bitmap de la capa rápida debe ser el de ahora
+        pl.rv?.let { rv -> if (rv.x != pl.view.x || rv.y != pl.view.y || rv.z != pl.view.z) { h.removeCallbacks(renderTardio); pl.render() } }
+        synchronized(candado) { enPanel.clear() }
+        pantallaBmp?.let { enote.configurarEscritura(it, resources.configuration.orientation, origenX, origenY) }
+        enote.inicioEscritura()
+    }
+
+    /** Hilo de la interfaz: un punto del trazo del digitalizador para el núcleo. */
+    private fun nativoMover(x: Float, y: Float, presion: Int, t: Long) {
+        if (!nativoActivo || nativoIgnorado) return
+        Medidor.retraso(System.nanoTime() - t); Medidor.puntos++
+        nativoPresion = presionDe(presion)
+        pl.move(ID_NATIVO, x / k.toDouble(), y / k.toDouble(), nativoPresion)
     }
 
     private fun presionDe(v: Int): Double = if (v <= 0) .5 else Math.min(1.0, Math.max(.1, v / 1024.0))
@@ -261,7 +394,11 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         when (a) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
-                if (lapiz) { requestUnbufferedDispatch(e); if (duenoLapiz == null) duenoLapiz = "android" }
+                if (lapiz) {
+                    requestUnbufferedDispatch(e); zonasCopia = zonasExcluidas()
+                    if (duenoLapiz == null) { duenoLapiz = "android"; if (viwoods) { leerOrigen(); empezarEscritura() } }
+                }
+                if (a == MotionEvent.ACTION_DOWN) Medidor.inicioTrazo()
                 val boton = when {
                     e.getToolType(i) == MotionEvent.TOOL_TYPE_MOUSE && (e.buttonState and MotionEvent.BUTTON_SECONDARY) != 0 -> 2
                     e.getToolType(i) == MotionEvent.TOOL_TYPE_MOUSE && (e.buttonState and MotionEvent.BUTTON_TERTIARY) != 0 -> 1
@@ -277,11 +414,17 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                     val m = ArrayList<Muestra>(e.historySize + 1)
                     for (hI in 0 until e.historySize) m.add(Muestra(e.getHistoricalX(i, hI) / k.toDouble(), e.getHistoricalY(i, hI) / k.toDouble(), presion(e.getHistoricalPressure(i, hI))))
                     m.add(Muestra(e.getX(i) / k.toDouble(), e.getY(i) / k.toDouble(), presion(e.getPressure(i))))
+                    Medidor.puntos += m.size; Medidor.retraso((android.os.SystemClock.uptimeMillis() - e.eventTime) * 1_000_000L)
                     pl.move(id, e.getX(i) / k.toDouble(), e.getY(i) / k.toDouble(), presion(e.getPressure(i)), m)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                pl.up(e.getPointerId(e.actionIndex))
+                if (a == MotionEvent.ACTION_UP) {
+                    synchronized(candado) { vaciarLote() }
+                    if (viwoods && duenoLapiz == "android") enote.finEscritura()
+                    Medidor.finTrazo(); soltadoEn = System.nanoTime()
+                }
+                pl.up(e.getPointerId(e.actionIndex)); soltadoEn = 0L
                 if (a == MotionEvent.ACTION_UP) terminarGestoAndroid()
             }
             MotionEvent.ACTION_CANCEL -> { for (i in 0 until e.pointerCount) pl.up(e.getPointerId(i)); terminarGestoAndroid() }
