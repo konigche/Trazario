@@ -60,4 +60,4 @@ python3 tools/leer_dwg.py android/core/build/salidas/dwg/*.dwg
 python3 tools/comparar_dwg_dxf.py android/core/build/salidas/dwg
 python3 tools/smoke_test.py                                                     # solo si tocas la web
 ```
-APK entregadas: `/mnt/project-files/apk/Trazario-{viwoods,general}-X.Y.apk` (se instalan por sideload). Detalle de SDK, firma y entorno en `docs/SIGUIENTES_PASOS.md` §2.
+APK entregadas: `/mnt/project-files/apk/Trazario-{viwoods,general}-X.Y.apk` (se instalan por sideload). Detalle de SDK, firma y entorno en `docs/SIGUIENTES_PASOS.md` §2; para armar todo desde otra cuenta, `docs/PROMPT_OTRA_CUENTA.md`.

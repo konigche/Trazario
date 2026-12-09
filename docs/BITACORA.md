@@ -48,6 +48,9 @@ Cuando crees una rama nueva, agrégala a la tabla.
 - **Decisión de Rafael:** «Documenta todo para que otra cuenta pueda seguir y que entienda que también tiene que
   documentar para que cualquier cuenta esté enterada de todo.»
 - **Pendiente:** juntar las ramas en `main` (PR de esta rama) cuando Rafael lo apruebe.
+- **Después:** Rafael dijo que la otra cuenta le «ponía peros». Se agregó `docs/PROMPT_OTRA_CUENTA.md`: prompt listo
+  para pegar (autorización, qué leer, regla de documentar) y cómo armar el entorno para la APK en otra cuenta (red con
+  `dl.google.com`, SDK, firma por `TRAZARIO_FIRMA` con los archivos adjuntos en el chat, nunca en git).
 
 ### 2.5 · 2026-12-09 · versionCode 17 · `eb3cfba` · rama claude/project-thread-pwl56z
 - **Qué cambió:** menú ☰ arriba a la derecha (exportar DXF/DWG/PDF, cotas, calco, encuadrar, tipo de hoja, vaciar,

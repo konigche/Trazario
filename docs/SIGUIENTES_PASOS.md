@@ -136,6 +136,8 @@ Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
   celulares normales), una por versión desde 1.5. Las de nombre sin versión (`Trazario-viwoods.apk`) se quedaron en
   2.0: no las uses como «la última». Se instala por sideload; no va a Google Play (la tinta rápida exige `targetSdk 30`).
 - Variantes: `viwoods` (targetSdk 30, tinta rápida `ENoteSetting`) y `general` (paquete `.general`).
+- **Desde otra cuenta o entorno:** pasos completos (SDK, red, firma con `TRAZARIO_FIRMA`) y prompt listo en
+  `docs/PROMPT_OTRA_CUENTA.md`.
 - Si tu entorno no tiene `dl.google.com`, compila y prueba `:core` (solo Maven Central) y pide la APK al hilo o entorno
   «Trazario» del proyecto; o instala el SDK si tu red lo permite.
 
