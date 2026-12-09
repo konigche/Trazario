@@ -1,17 +1,22 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **2.0** (versionCode 11) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **2.5** (versionCode 17, commit `eb3cfba`) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
-> Léela junto con `HANDOFF.md` (modelo de datos y decisiones de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
+> Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
+> (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
+>
+> **Regla obligatoria (ver `CLAUDE.md`):** al terminar cualquier cambio, documenta en `docs/BITACORA.md` y corrige
+> aquí lo que haya quedado viejo. Un cambio sin documentar no está terminado.
 
 ---
 
 ## 0. Cómo usar esta guía
 
-1. Lee §1 (estado) y §2 (cómo se trabaja). Con eso ya puedes compilar y entregar.
+1. Lee `docs/BITACORA.md`, luego §1 (estado) y §2 (cómo se trabaja). Con eso ya puedes compilar y entregar.
 2. Antes de tocar la interfaz, lee §3 (calidad gráfica). Antes de tocar entrada o pintado, lee §4 (Viwoods).
-3. Las funciones nuevas están en §6, en **tres bloques por prioridad**. Hazlas en ese orden: cada bloque deja la app entregable.
+3. Las 11 funciones de §6 ya están hechas (1.8 a 2.0). Lo que sigue está en §6.1 «Siguiente trabajo».
 4. Reglas que no se negocian: §2.6.
+5. Al terminar: §2.7 (documentar).
 
 ---
 
@@ -49,7 +54,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - `PantallaPlano.kt`: pastillas flotantes (historial, herramientas, documento, zoom, selección), popovers, teclado, aviso, maquetación.
 - `Controles.kt`, `Estilo.kt` (colores, iconos SVG propios), `Ajustes.kt` (tarjetas, filas, Ajustes), `Teclado.kt`, `PantallaLibretas.kt` (inicio tipo libreta), `Tinta.kt` (puente por reflexión a `ENoteSetting` y `Registro`), `Medidor.kt` (tiempos por trazo al registro), `Exportar.kt`.
 
-### 1.3 Lo que ya funciona (2.0)
+### 1.3 Lo que ya funciona (hasta 2.0; lo de 2.1 a 2.5 está abajo)
 
 - Trazo a mano alzada → rectas y curvas, orto, corrección ajustable.
 - Muros 10–30 cm, línea de referencia interior/eje/exterior (por defecto interior), por trazo o **solo un muro**.
@@ -72,9 +77,32 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - Exportar DXF y DWG (guardar o compartir), con capas PUERTAS, VENTANAS y LOCALES y cuadro de áreas a la derecha del plano.
 - Tinta rápida de Viwoods, sin parpadeos, con defensa contra toques fantasma.
 
+**De 2.1 a 2.5** (detalle en `docs/BITACORA.md` y `docs/MEJORAS_TINTA_2.1.md`):
+
+- **2.1–2.4, tinta y rendimiento:** mejoras M2–M15, cada una con interruptor en Ajustes → «Lápiz y pantalla» y marca
+  `[Mx]` en el registro: refresco por app, descartar gestos cancelados, ignorar la palma, botón del lápiz a elegir,
+  limpiar la capa al salir, limpieza GC, presión calibrada («Probar lápiz»), recuperar la tinta rápida, **presión firme**
+  (M10, quitó el punto al acercar el lápiz), plano tramado a 1 bit (M11) y quedarse en FAST (M12), redibujar por zonas
+  (M13), mandar cada punto (M14), trazos guardados (M15).
+- **2.3, cuartos:** cada muro se parte en cada T y cruce; cada cuarto sale con su área, nombre y altura (`Cuartos.kt`).
+- **2.4:** el lápiz no agarra vértices salvo quieto ½ s («Nunca» / «Siempre» en Ajustes); barra de abajo con «Más».
+- **2.4.1:** el área de cada cuarto sale siempre que quepa.
+- **2.5, interfaz:** menú ☰, Biblioteca única, barra de lo elegido con nombres, vegetación, hojas de alzado y corte
+  (§3.4).
+
 ### 1.4 Lo que falta confirmar en el dispositivo
 
-Nada de lo siguiente se ha visto en la Viwoods real, solo en pruebas de JVM y revisión de código. Pregúntale a Rafael antes de darlo por bueno:
+Rafael probó en la Viwoods hasta 2.3/2.4: el trazo «se siente nativo» (2.2) y «casi instantáneo» (2.3). Lo siguiente
+**no se ha confirmado** en el dispositivo real; pregúntale antes de darlo por bueno:
+
+- 2.4.1 y 2.5 completas (menús nuevos, Biblioteca, alzados y cortes): falta que diga si le gustan.
+- M11/M12 (plano en 1 bit, quedarse en FAST) y M13–M15: si el refresco o el soltar se ven raros, apagar en el orden de
+  `MEJORAS_TINTA_2.1.md`.
+- **Distanciómetro láser (Leica/Bosch): nunca probado con un equipo real.**
+- Recuperar una libreta desde el respaldo en la nube: no existe aún.
+- Interpretaciones sin confirmar: «puntos de anclaje» = vértices (1.2); «lo de eje» = alcance y cara del muro (2.4).
+
+Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
 
 - Que la tinta rápida dibuje trazos largos completos (1.6 deshizo la regresión de 1.5, ver §4.2), que no vuelvan los toques fantasma y que arrastrar un vértice no cierre la app (1.4).
 - Icono con fondo blanco en el lanzador de Viwoods.
@@ -87,7 +115,9 @@ Nada de lo siguiente se ha visto en la Viwoods real, solo en pruebas de JVM y re
 
 ### 2.1 Ramas y entregas
 
-- `main` tiene el código base. Cada hilo de trabajo usa su propia rama `claude/...` y abre un PR contra `main`.
+- **`main` está atrasada** (solo la web). El código Android está en ramas `claude/...` encadenadas; la tabla de ramas
+  vive en `docs/BITACORA.md`. Parte siempre de la más nueva y, al crear una rama, agrégala a esa tabla.
+- Cada hilo de trabajo usa su propia rama `claude/...` y abre un PR contra `main` cuando Rafael lo pida o lo apruebe.
 - Commits, comentarios e interfaz **en español**.
 - Rafael prefiere **pocas entregas grandes** y le cuesta aprobar permisos desde el celular: junta cambios y entrega APK completa.
 - **Sube `versionCode` y `versionName` en cada APK** (`android/app/build.gradle.kts`). Si no, la Viwoods no instala encima.
@@ -102,7 +132,12 @@ Nada de lo siguiente se ha visto en la Viwoods real, solo en pruebas de JVM y re
   ./gradlew -Ptrazario.espejo=true :app:assembleViwoodsRelease :app:assembleGeneralRelease
   ```
 - Sin `dl.google.com` puedes compilar y probar `:core` (solo Maven Central) y revisar tipos de `:app` contra `org.robolectric:android-all` en un proyecto Gradle aparte (ver memoria del proyecto).
-- APK para Rafael: `/mnt/project-files/apk/Trazario-viwoods.apk` (y `Trazario-general.apk` para tabletas y celulares normales). Se instala por sideload; no va a Google Play (la tinta rápida exige `targetSdk 30`).
+- APK para Rafael: `/mnt/project-files/apk/Trazario-viwoods-X.Y.apk` (y `Trazario-general-X.Y.apk` para tabletas y
+  celulares normales), una por versión desde 1.5. Las de nombre sin versión (`Trazario-viwoods.apk`) se quedaron en
+  2.0: no las uses como «la última». Se instala por sideload; no va a Google Play (la tinta rápida exige `targetSdk 30`).
+- Variantes: `viwoods` (targetSdk 30, tinta rápida `ENoteSetting`) y `general` (paquete `.general`).
+- Si tu entorno no tiene `dl.google.com`, compila y prueba `:core` (solo Maven Central) y pide la APK al hilo o entorno
+  «Trazario» del proyecto; o instala el SDK si tu red lo permite.
 
 ### 2.3 Firma
 
@@ -112,7 +147,7 @@ Nada de lo siguiente se ha visto en la Viwoods real, solo en pruebas de JVM y re
 ### 2.4 Probar
 
 ```bash
-cd android && ./gradlew :core:test          # 57 pruebas: paridad, uniones, selección, arrastre, rendimiento
+cd android && ./gradlew :core:test          # ~100 pruebas: paridad, uniones, cuartos, selección, arrastre, alzado, rendimiento
 python3 tools/smoke_test.py                 # si tocas la web
 python3 tools/leer_dwg.py android/core/build/salidas/dwg/*.dwg
 python3 tools/comparar_dwg_dxf.py android/core/build/salidas/dwg
@@ -133,13 +168,22 @@ No hay `adb shell` ni `logcat`. Todo diagnóstico va a `registro.txt` (`Registro
 
 ### 2.6 Reglas que no se negocian
 
-- **Conservar la interfaz** de la web tal cual: mismos controles, posiciones, iconos y comportamiento. Lo nuevo se suma sin mover lo que ya está.
+- **Interfaz:** desde 2.5 Rafael pidió reorganizar los menús «nivel AAA» (§3.4); la regla vieja de «conservar la
+  interfaz de la web tal cual» ya no aplica. Lo que sí sigue: nada se encima en celular, la barra de arriba no empuja a
+  las de los lados, agrupar en vez de mover.
+- **Lápiz y tinta:** un cambio a la entrada del lápiz va solo en su APK, con interruptor y marca en el registro (§4.2).
 - "**No rompas lo que sirve**": cada cambio con pruebas y sin tocar lo que no hace falta.
 - Unidades internas en **metros**, eje **Y hacia abajo**, arcos como **bulge** por lado.
 - Formato guardado: todo campo nuevo con valor por defecto en `Formato.leer*`.
 - Durante el trazo **nunca** se redibuja el plano completo.
 - Nunca se abre el teclado del sistema para medidas; solo el teclado flotante.
 - Lo que no se ve es exacto; lo que se ve parece hecho a mano.
+
+### 2.7 Al terminar: documentar (obligatorio)
+
+Antes de entregar o cerrar tu trabajo: entrada en `docs/BITACORA.md` (con la plantilla), corrige este archivo si algo
+quedó viejo, actualiza la memoria del proyecto si la tienes y copia los docs a `/mnt/project-files/docs/`. Incluye
+decisiones de Rafael con sus palabras, lo que interpretaste sin confirmar y las lecciones. Detalle en `CLAUDE.md`.
 
 ---
 
@@ -375,12 +419,24 @@ Hace el levantamiento más rápido y más completo.
 
 ---
 
+### 6.1 Siguiente trabajo
+
+1. Que Rafael pruebe 2.5 en la Viwoods y ajustar la interfaz según lo que diga.
+2. Juntar las ramas en `main` (PR desde la rama más nueva de la bitácora).
+3. Probar el distanciómetro con el láser real de Rafael (pedir modelo exacto y el registro).
+4. Recuperar una libreta desde el respaldo (`datos/` con `ACTION_OPEN_DOCUMENT_TREE`).
+5. `INSERT` (bloques con nombre) en el escritor DWG para puertas, ventanas, muebles y símbolos.
+6. Confirmar las interpretaciones pendientes (§1.4).
+
+---
+
 ## 7. Bugs y deudas conocidos
 
 - `HANDOFF.md §8` y `docs/MIGRACION_KOTLIN.md` (bugs #1–#24): la mayoría resueltos en el port; revisa antes de reabrir.
 - Pendiente de confirmar en el dispositivo: §1.4.
 - "Puntos de anclaje" en la entrega 3 se interpretó como **vértices**; falta que Rafael lo confirme.
-- El escritor DWG aún no tiene `INSERT` (bloques con nombre): necesario para el bloque 1.
+- El escritor DWG aún no tiene `INSERT` (bloques con nombre): puertas, muebles y símbolos salen como líneas sueltas.
+- Recuperar libreta desde el respaldo: falta.
 
 ---
 
@@ -389,4 +445,5 @@ Hace el levantamiento más rápido y más completo.
 - Arquitecto; usa la Viwoods en obra y AutoCAD en la oficina.
 - Habla español (México). Tono cercano, directo, sin tecnicismos.
 - Pide "súper optimizado", "sin lag", "que se vea hermoso", "no rompas lo que sirve". Prueba él mismo y reporta con frases cortas; cuando algo falla, pide el registro.
+- Prefiere pocas entregas grandes y le cuesta aprobar permisos desde el celular.
 - Decisiones ya tomadas: APK por sideload; DWG propio (no ODA, salvo consulta); referencia interior por defecto; "la medida manda" con opción Escuadra; libreta de inicio; también tabletas y celulares normales.

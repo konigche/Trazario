@@ -1,5 +1,8 @@
 # Mejoras de tinta electrónica · Trazario 2.1 y 2.2 (versionCode 12 y 13)
 
+> Cubre M2–M15 (2.1 a 2.4). Si agregas una mejora de tinta, súmala a esta tabla con su interruptor, su marca en el
+> registro y cómo se nota si falla, y anótala en `docs/BITACORA.md` (regla obligatoria de `CLAUDE.md`).
+
 Salen de la investigación del 2026-12-09 («Trazario en tinta electrónica: investigación y plan de optimización»,
 https://claude.ai/artifact/FacyqJBL2SciVQRh72e9Vf). Rama `claude/project-thread-ojix8t`, hecha sobre 2.0 (7095fab).
 APK: `/mnt/project-files/apk/Trazario-viwoods-2.2.apk` y `Trazario-general-2.2.apk` (2.1 sin M10 también está) (misma firma que 2.0: se instala encima).

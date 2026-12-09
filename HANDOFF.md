@@ -4,7 +4,8 @@
 > El prototipo web se llama **Trazo**; el repo y el producto final, **Trazario**.
 > Prototipo publicado (público): https://claude.ai/artifact/1kuw3iq68FUPAGmHPHFZ8q
 >
-> **Para continuar el proyecto (app Android 1.5, compilar, Viwoods, 11 funciones por bloques) lee primero `docs/SIGUIENTES_PASOS.md`.**
+> **Este archivo describe el prototipo web y ya no es el estado actual.** La app Android va en 2.5: para continuar lee
+> primero `CLAUDE.md` (regla obligatoria de documentar), `docs/BITACORA.md` y `docs/SIGUIENTES_PASOS.md`.
 
 ---
 
