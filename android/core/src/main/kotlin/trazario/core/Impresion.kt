@@ -73,6 +73,6 @@ object Impresion {
     /** Filas del cuadro de áreas: nombre y área de cada local cerrado. */
     fun areas(pl: Plano): List<Pair<String, Double>> {
         var k = 0
-        return pl.shapes.filter { it.closed }.map { s -> s.nombre.ifEmpty { "Local ${++k}" } to Js.abs(areaOf(dense(s, .05))) }
+        return pl.locales().map { L -> L.nombre.ifEmpty { "Local ${++k}" } to L.area }
     }
 }

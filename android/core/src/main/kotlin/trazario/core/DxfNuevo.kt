@@ -200,22 +200,22 @@ fun buildDXFNuevo(pl: Plano): String {
     val tx = (todos.maxOfOrNull { it.x } ?: 0.0) + 2.0; var ty = todos.minOfOrNull { it.y } ?: 0.0
 
     // locales: nombre, área y altura dentro del cuarto, y el cuadro de áreas a la derecha del plano
-    val locales = shapes.filter { it.closed }
+    val locales = pl.locales()
     if (locales.isNotEmpty()) {
         var k = 0; val filas = ArrayList<Pair<String, Double>>()
-        for (s in locales) {
-            val Pd = dense(s, .05); val ar = Js.abs(areaOf(Pd)); val nombre = s.nombre.ifEmpty { "Local ${++k}" }
-            val q = polylabel(dense(s, .25), .02)
+        for (L in locales) {
+            val ar = L.area; val nombre = L.nombre.ifEmpty { "Local ${++k}" }
+            val q = L.punto
             txt(q.x, q.y - .2, .15, nombre, "LOCALES"); txt(q.x, q.y + .05, .12, "${Js.toFixed(ar, 2)} m²", "LOCALES")
-            if (s.altura > 0) txt(q.x, q.y + .28, .1, "h = ${Js.toFixed(s.altura, 2)} m", "LOCALES")
-            pl.areaClosets(s).takeIf { it > 0 }?.let { txt(q.x, q.y + (if (s.altura > 0) .48 else .28), .1, "closet ${Js.toFixed(it, 2)} m²", "CLOSET") }
+            if (L.altura > 0) txt(q.x, q.y + .28, .1, "h = ${Js.toFixed(L.altura, 2)} m", "LOCALES")
+            L.closets.takeIf { it > 0 }?.let { txt(q.x, q.y + (if (L.altura > 0) .48 else .28), .1, "closet ${Js.toFixed(it, 2)} m²", "CLOSET") }
             filas.add(nombre to ar)
         }
         txt(tx, ty, .18, "CUADRO DE ÁREAS", "LOCALES", 0); ty += .45
         for ((n, a) in filas) { txt(tx, ty, .13, n, "LOCALES", 0); txt(tx + 4.0, ty, .13, "${Js.toFixed(a, 2)} m²", "LOCALES", 2); ty += .3 }
         lineTo(E, Pt(tx, ty - .15), Pt(tx + 4.0, ty - .15), "LOCALES", 256); ty += .15
         txt(tx, ty, .14, "TOTAL", "LOCALES", 0); txt(tx + 4.0, ty, .14, "${Js.toFixed(filas.sumOf { it.second }, 2)} m²", "LOCALES", 2)
-        val cl = locales.sumOf { pl.areaClosets(it) }
+        val cl = locales.sumOf { it.closets }
         if (cl > 0) { ty += .3; txt(tx, ty, .12, "Closets (incluidos)", "CLOSET", 0); txt(tx + 4.0, ty, .12, "${Js.toFixed(cl, 2)} m²", "CLOSET", 2) }
         ty += .8
     }

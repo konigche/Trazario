@@ -126,6 +126,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun commit() { undoS.add(snap()); if (undoS.size > 100) undoS.removeAt(0); redoS = ArrayList() }
     fun save() = alGuardar(this)
     fun changed() { computeAtt(); save(); ui(); render() }
+    /** Lo más que una punta a mano puede pasarse de un muro que cruza para recortarse a la unión (m). */
+    private val SOBRANTE = .15
     fun byId(id: Int?): Forma? = shapes.firstOrNull { it.id == id }
     fun sel() = byId(selId)
 
@@ -674,19 +676,59 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** Nombre, área y altura del local, en el punto más despejado del cuarto. */
-    private fun pintarLocal(c: Lienzo, s: Forma) {
-        val P = dense(s, .05); val ar = abs(areaOf(P))
+    private fun pintarLocal(c: Lienzo, L: Local) {
+        val ar = L.area
         if (ar * view.z * view.z <= 6000) return
-        val g = toS(etiquetaArea(s)); val font = "\"Architects Daughter\",cursive"
+        val g = toS(L.punto); val font = "\"Architects Daughter\",cursive"
         val filas = ArrayList<Pair<String, String>>()
-        if (s.nombre.isNotEmpty()) filas.add(s.nombre to "700 17px $font")
+        if (L.nombre.isNotEmpty()) filas.add(L.nombre to "700 17px $font")
         filas.add("${Js.toFixed(ar, 2)} m²" to "15px $font")
-        areaClosets(s).takeIf { it > 0 }?.let { filas.add("closet ${Js.toFixed(it, 2)} m²" to "13px $font") }
-        if (s.altura > 0) filas.add("h ${Js.toFixed(s.altura, 2)} m" to "14px $font")
+        L.closets.takeIf { it > 0 }?.let { filas.add("closet ${Js.toFixed(it, 2)} m²" to "13px $font") }
+        if (L.altura > 0) filas.add("h ${Js.toFixed(L.altura, 2)} m" to "14px $font")
         c.textAlign("center"); c.textBaseline("middle")
         val y0 = g.y - (filas.size - 1) * 10.0
-        for ((k, f) in filas.withIndex()) { c.font(f.second); c.fillStyle(if (k == 0 && s.nombre.isNotEmpty()) "#111" else "#444"); c.fillText(f.first, g.x, y0 + k * 20) }
+        for ((k, f) in filas.withIndex()) { c.font(f.second); c.fillStyle(if (k == 0 && L.nombre.isNotEmpty()) "#111" else "#444"); c.fillText(f.first, g.x, y0 + k * 20) }
     }
+
+    // ---------- cuartos y locales (Rafael, 2026-12-09) ----------
+    /**
+     * Un local del plano: un cuarto de la red de muros con su nombre, área libre, altura y closets. Si el cuarto es el
+     * único de un trazo cerrado, sus datos son los del trazo ([forma]); si el trazo está partido en varios cuartos, cada
+     * uno guarda su nombre y altura en un elemento "local" ([elem]) puesto dentro.
+     */
+    class Local(val nombre: String, val area: Double, val altura: Double, val punto: Pt, val closets: Double,
+                val forma: Forma?, val cuarto: Cuarto?, val elem: Elemento?)
+
+    private var cacheCuartos: Pair<Long, List<Cuarto>>? = null
+    /** Los cuartos que forman todos los trazos (se recalculan solo cuando cambia la geometría). */
+    fun cuartos(): List<Cuarto> {
+        var f = calcularFirmaGeo()
+        for (o in shapes) { for (t in o.ths) f = 31 * f + t.toRawBits(); f = 31 * f + o.refs.hashCode(); f = 31 * f + o.cara }
+        cacheCuartos?.let { if (it.first == f) return it.second }
+        val r = try { Cuartos.calcular(shapes) } catch (t: Throwable) { emptyList() }
+        cacheCuartos = f to r; return r
+    }
+
+    fun locales(): List<Local> {
+        if (compat) return shapes.filter { it.closed }.map { s -> Local(s.nombre, abs(areaOf(dense(s, .05))), s.altura, etiquetaArea(s), areaClosets(s), s, null, null) }
+        val cs = cuartos(); val porDueno = cs.groupingBy { it.dueno }.eachCount()
+        val r = ArrayList<Local>(cs.size)
+        for (q in cs) {
+            val s = q.dueno?.let { byId(it) }
+            if (s != null && porDueno[q.dueno] == 1) { r.add(Local(s.nombre, q.area, s.altura, etiquetaArea(s), areaClosets(s), s, q, null)); continue }
+            val e = elems.firstOrNull { it.tipo == "local" && dentroDe(it.p, q.linea) }
+            r.add(Local(e?.texto ?: "", q.area, e?.valor ?: 0.0, q.centro, areaClosetsEn(q.linea), null, q, e))
+        }
+        // respaldo: un trazo cerrado que no dio ningún cuarto (p. ej. se cruza a sí mismo) se cuenta como antes
+        for (s in shapes) if (s.closed && porDueno[s.id] == null)
+            r.add(Local(s.nombre, abs(areaOf(dense(s, .05))), s.altura, etiquetaArea(s), areaClosets(s), s, null, null))
+        return r
+    }
+
+    /** Cuarto elegido con un toque adentro (uno de los que salen de partir un trazo cerrado): un punto suyo, o null. */
+    var selCuarto: Pt? = null; private set
+    fun cuartoElegido(): Local? = selCuarto?.let { p -> locales().firstOrNull { it.forma == null && it.cuarto != null && dentroDe(p, it.cuarto.linea) } }
+    private fun localEn(w: Pt): Local? = locales().filter { it.forma == null && it.cuarto != null && dentroDe(w, it.cuarto.linea) }.minByOrNull { it.area }
 
     /** Puertas, ventanas y vanos de un trazo: hueco en el muro, jambas y su símbolo, a mano como los muros. */
     private fun pintarVanos(c: Lienzo, s: Forma) {
@@ -801,7 +843,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             c.strokeStyle("rgba(0,0,0,.16)"); c.lineWidth(12 + thAt(s, e.i) * view.z); c.lineCap("round"); c.beginPath(); ringPath(c, P); c.stroke()
         } }
         for (s in shapes) if (cotasDe(s)) drawDims(c, s)
-        if (!compat) for (s in shapes) if (s.closed && (!rapido || s.id == selId)) pintarLocal(c, s)
+        if (!compat) for (L in locales()) if (!rapido || (L.forma?.id ?: L.cuarto?.dueno) == selId) pintarLocal(c, L)
+        if (!compat) cuartoElegido()?.let { L -> L.cuarto?.let { q ->
+            // el cuarto elegido: contorno punteado sobre sus líneas
+            c.strokeStyle("#000"); c.lineWidth(1.0); c.setLineDash(listOf(5.0, 5.0)); c.beginPath(); ringPath(c, q.linea.map { toS(it) }); c.closePath(); c.stroke(); c.setLineDash(emptyList()) } }
         if (!compat && elems.isNotEmpty()) pintarElementos(c)
         val sh = sel()
         if (sh != null && ed == null) {
@@ -1103,7 +1148,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             return
         }
         val s = hitShape(q.x, q.y)
-        if (s == null) { selId = null; return }
+        val antes = selCuarto; selCuarto = null
+        if (s == null) {
+            selId = null
+            if (!compat) localEn(toW(q))?.let { L -> if (antes == null || !dentroDe(antes, L.cuarto!!.linea)) { selCuarto = L.cuarto!!.centro; selElem = null } }
+            return
+        }
         if (s.id != selId) {
             selId = s.id; ladoTocado = ladoCercano(s, q.x, q.y); toqueW = toW(q)
             if (!consejoSel) { consejoSel = true; alAviso("Toca un punto para elegirlo o borrarlo · «Solo este muro» cambia un solo lado") }
@@ -1160,8 +1210,90 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             r.bulge.map { if (compat) "c" else curRef }.toMutableList())
         snapEnds(sh); sh.id = nextId++
         var w = sh
-        conVanos { w = weld(sh); shapes.add(w) }
+        conVanos { w = weld(sh); shapes.add(w); if (!compat) partirEnUniones(w) }
         return w
+    }
+
+    // ---------- partir los muros en cada unión (Rafael, 2026-12-09) ----------
+    /**
+     * Un muro que llega a otro (T) o lo cruza (cruz) lo parte: el anfitrión gana un vértice en la unión y cada pedazo
+     * tiene su propia cota, y en un cruce los dos trazos ganan el vértice. Así la red queda soldada: al elegir el cuarto
+     * se ven los puntos de unión, cambiar la cota de un pedazo mueve el divisorio, y los cuartos salen de la red.
+     * Una punta suelta que se pasa menos de [SOBRANTE] m de un muro que cruza se recorta a la unión (trazo a mano).
+     */
+    private fun partirEnUniones(nueva: Forma) {
+        // 1) puntas que se pasan un poco de un muro: se recortan a la unión
+        if (!nueva.closed) recortarSobrantes(nueva)
+        // 2) puntas de la nueva sobre lados de otros, y puntas de otros sobre lados de la nueva
+        if (!nueva.closed) for (E in listOf(nueva.pts[0], nueva.pts[nueva.pts.size - 1])) for (h in shapes) if (h !== nueva) partirEnPunto(h, E)
+        for (o in shapes) if (o !== nueva && !o.closed) for (E in listOf(o.pts[0], o.pts[o.pts.size - 1])) partirEnPunto(nueva, E)
+        // 3) cruces entre lados rectos
+        var vueltas = 0
+        while (vueltas++ < 200) {
+            val c = primerCruce(nueva) ?: break
+            val (o, j, k, P) = c
+            insertarVertice(o, j, P); insertarVertice(nueva, k, P)
+        }
+    }
+
+    /** Si P cae dentro de un lado de s (no en sus puntas), s gana un vértice exactamente en P. */
+    private fun partirEnPunto(s: Forma, P: Pt): Boolean {
+        if (s.pts.any { D(it, P) < 1e-3 }) return false
+        for (j in 0 until segN(s)) {
+            val r = nearOnSeg(s, j, P)
+            if (r.d < 1e-4 && r.t > 0 && r.t < 1) { insertarVertice(s, j, P); return true }
+        }
+        return false
+    }
+
+    private data class Cruce(val o: Forma, val j: Int, val k: Int, val p: Pt)
+
+    /** El primer cruce propio entre un lado recto de [n] (k) y un lado recto de otro trazo (j), lejos de sus vértices. */
+    private fun primerCruce(n: Forma): Cruce? {
+        for (k in 0 until segN(n)) {
+            val (a, b, bu) = segAB(n, k); if (bu != 0.0) continue
+            for (o in shapes) { if (o === n) continue
+                for (j in 0 until segN(o)) {
+                    val (c, d, bo) = segAB(o, j); if (bo != 0.0) continue
+                    val P = cruceSegmentos(a, b, c, d) ?: continue
+                    if (D(P, a) < 1e-3 || D(P, b) < 1e-3 || D(P, c) < 1e-3 || D(P, d) < 1e-3) continue
+                    return Cruce(o, j, k, P)
+                }
+            }
+        }
+        return null
+    }
+
+    /** Recorta una punta suelta de [n] que se pasa menos de SOBRANTE de un muro recto que cruza su primer o último lado. */
+    private fun recortarSobrantes(n: Forma) {
+        for (end in 0..1) {
+            if (n.pts.size < 2) return
+            val iE = if (end == 0) 0 else n.pts.size - 1; val iV = if (end == 0) 1 else n.pts.size - 2
+            val E = n.pts[iE]; val V = n.pts[iV]
+            if (Js.o0(n.bulge.getOrNull(if (end == 0) 0 else segN(n) - 1)) != 0.0) continue
+            if (puntaSobreOtro(n, E)) continue
+            var mejor: Pt? = null; var md = SOBRANTE
+            for (o in shapes) { if (o === n) continue
+                for (j in 0 until segN(o)) { val (c, d, bo) = segAB(o, j); if (bo != 0.0) continue
+                    val P = cruceSegmentos(V, E, c, d) ?: continue
+                    val dd = D(P, E); if (dd < md && D(P, V) > 1e-3) { md = dd; mejor = P } } }
+            mejor?.let { n.pts[iE] = it }
+        }
+    }
+
+    private fun puntaSobreOtro(n: Forma, E: Pt): Boolean = shapes.any { h -> h !== n && (h.pts.any { D(it, E) < 1e-4 } || (0 until segN(h)).any { nearOnSeg(h, it, E).d < 1e-4 }) }
+
+    /** Inserta en el lado j de s un vértice en P: el lado se parte en dos con su grosor, referencia y curvatura. */
+    private fun insertarVertice(s: Forma, j: Int, P: Pt) {
+        val (a, b, bu) = segAB(s, j)
+        var b1 = 0.0; var b2 = 0.0
+        if (bu != 0.0) { val t = nearOnSeg(s, j, P).t; val th = 4 * Js.atan(bu); b1 = Math.tan(th * t / 4); b2 = Math.tan(th * (1 - t) / 4) }
+        s.pts.add(j + 1, P)
+        s.bulge[j] = b1; s.bulge.add(j + 1, b2)
+        s.ths.add(j + 1, thAt(s, j))
+        // los pedazos de una medida confirmada ya no son la medida confirmada
+        s.fixed[j] = false; s.fixed.add(j + 1, false)
+        if (j < s.refs.size) s.refs.add(j + 1, s.refs[j])
     }
 
     fun wheel(x: Double, y: Double, deltaY: Double) { zoomAt(x, y, Js.exp(-deltaY * .0015)); alGesto() }
@@ -1197,6 +1329,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Teclado para la altura del local elegido. */
     fun medirAltura() {
+        if (sel() == null) { val L = cuartoElegido() ?: return
+            if (ed != null) closePad(true)
+            var e = L.elem
+            if (e == null) { commit(); e = Elemento(nuevoIdElem(), "local", L.punto.x, L.punto.y); elems.add(e) }
+            ed = Edicion(-1, 0, snap(), snap(), "alt", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "cuarto"; vano = e.id }
+            setupPad(); padVisible = true; render(); placePad(); ui(); return }
         val s = sel() ?: return; if (!s.closed) return
         if (ed != null) closePad(true)
         ed = Edicion(s.id, 0, snap(), snap(), "alt", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "local" }
@@ -1215,6 +1353,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun curVal(f: String): Double {
         val e = ed!!
         if (e.tipo == "nivel") return elems.firstOrNull { it.id == e.vano }?.valor ?: 0.0
+        if (e.tipo == "cuarto") return elems.firstOrNull { it.id == e.vano }?.valor?.takeIf { it > 0 } ?: 2.50
         if (e.tipo == "mueble") return elems.firstOrNull { it.id == e.vano }?.let { if (f == "fon") it.fondo else it.ancho } ?: 0.0
         val s = edS()
         if (e.tipo == "local") return s.altura.takeIf { it > 0 } ?: 2.50
@@ -1241,7 +1380,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun camposDe(s: Forma, i: Int) = if (Js.o0(s.bulge.getOrNull(i)) != 0.0) listOf("len" to "Cuerda", "sag" to "Flecha") else listOf("len" to "Longitud", "ang" to "Ángulo")
 
     private fun setupPad() {
-        val e = ed!!; val F = if (e.tipo == "nivel") listOf("niv" to "Nivel") else if (e.tipo == "mueble") CAMPOS_MUEBLE else camposEd(e, edS())
+        val e = ed!!; val F = if (e.tipo == "nivel") listOf("niv" to "Nivel") else if (e.tipo == "cuarto") listOf("alt" to "Altura") else if (e.tipo == "mueble") CAMPOS_MUEBLE else camposEd(e, edS())
         if (F.none { it.first == e.f }) e.f = F[0].first
         e.str = Js.toFixed(curVal(e.f), if (e.f == "ang") 1 else 2); e.fresh = true
     }
@@ -1250,6 +1389,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val e = ed ?: return null
         if (e.tipo == "mueble") return EstadoTeclado(elems.firstOrNull { it.id == e.vano }?.let { Muebles.de(it.clave)?.nombre } ?: "Mueble", CAMPOS_MUEBLE, e.f, false, e.anc,
             e.str.ifEmpty { "0" }, e.fresh, "m", prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
+        if (e.tipo == "cuarto") return EstadoTeclado((elems.firstOrNull { it.id == e.vano }?.texto?.ifEmpty { null } ?: "Cuarto") + " · altura de piso a plafón",
+            listOf("alt" to "Altura"), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m", prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
         if (e.tipo == "nivel") return EstadoTeclado("Nivel de piso terminado", listOf("niv" to "Nivel"), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
             prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
         val s = byId(e.id) ?: return null; val i = e.i
@@ -1265,6 +1406,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     fun applyPad() {
         val e = ed!!
+        if (e.tipo == "cuarto") { restaurar(e.base); e.vals["alt"]?.let { v -> val k = elems.indexOfFirst { it.id == e.vano }
+            if (k >= 0) { if (v > 0 && v <= 50) { elems[k] = elems[k].copy(valor = v); e.aviso = null } else e.aviso = "Entre 0 y 50 m" } }; render(); return }
         if (e.tipo == "nivel") { restaurar(e.base); e.vals["niv"]?.let { v -> val k = elems.indexOfFirst { it.id == e.vano }
             if (k >= 0) { if (Js.abs(v) <= 10000) { elems[k] = elems[k].copy(valor = v); e.aviso = null } else e.aviso = "Máximo 10000 m" } }; render(); return }
         if (e.tipo == "mueble") { restaurar(e.base); val k = elems.indexOfFirst { it.id == e.vano }; e.aviso = null
@@ -1350,7 +1493,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val e = ed ?: return
         if (compat) { e.anc = a; prefs.anc = a; alPrefs(prefs); applyPad(); alUi(); return }
         if (e.tipo == "vano") { if (e.vals.isNotEmpty()) bake(); e.anc = a; setupPad(); render(); alUi(); return }
-        if (e.tipo == "local" || e.tipo == "nivel" || e.tipo == "mueble") return
+        if (e.tipo == "local" || e.tipo == "nivel" || e.tipo == "mueble" || e.tipo == "cuarto") return
         if (e.anclaForzada != null || e.bloqueado) return // #28: el extremo pegado manda
         e.anc = a; if (e.vals.isNotEmpty()) { marcarCambio(); applyPad() } else render(); alUi()
     }
@@ -1365,7 +1508,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun placePad() {
         val pw = padW; val ph = padH; val m = 12.0; val topM = if (W <= 820) 124.0 else 72.0; val botM = 70.0
         val e = ed ?: return
-        val el = if (e.tipo == "nivel" || e.tipo == "mueble") elems.firstOrNull { it.id == e.vano } else null
+        val el = if (e.tipo == "nivel" || e.tipo == "mueble" || e.tipo == "cuarto") elems.firstOrNull { it.id == e.vano } else null
         val s = if (el != null) Forma(-1, false, mutableListOf(el.p, Pt(el.x + 1e-3, el.y)), mutableListOf(0.0), mutableListOf(0.0), mutableListOf(false), 0.0) else edS()
         val (a, b, bu) = segAB(s, if (el != null) 0 else e.i)
         class Caja(val x0: Double, val y0: Double, val x1: Double, val y1: Double, val l: Etiqueta?)
@@ -1433,6 +1576,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             when { c == "eje" -> "Traza el eje con el lápiz"; c == "nota" -> "Toca donde va la nota"; c == "nivel" -> "Toca donde va el nivel"
                 c.startsWith("mueble:") -> "Toca donde va: " + (Muebles.de(c.substringAfter(':'))?.nombre?.lowercase() ?: "el mueble")
                 else -> "Toca donde va: " + (Simbolos.de(c.substringAfter(':'))?.nombre?.lowercase() ?: "el símbolo") }, curRef, modoSel = "colocar", colocando = c) }
+        if (s == null && el0() == null && e == null) cuartoElegido()?.let { L ->
+            return EstadoUi(tool, curTh, undoS.isNotEmpty(), redoS.isNotEmpty(), true,
+                (if (L.nombre.isNotEmpty()) L.nombre + " · " else "Cuarto · ") + "${Js.toFixed(L.area, 2)} m²" + (if (L.altura > 0) " · h ${Js.toFixed(L.altura, 2)}" else ""),
+                curRef, modoSel = "cuarto", esLocal = true, colocando = colocando) }
         val el = selElemento()
         if (el != null && s == null) return EstadoUi(tool, curTh, undoS.isNotEmpty(), redoS.isNotEmpty(), e == null, textoElem(el), curRef,
             modoSel = "elem", elem = el.tipo, elemFoto = el.foto.isNotEmpty(), colocando = colocando)
@@ -1449,7 +1596,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun elegirGrosor(v: Double) {
         curTh = v
         val e = ed
-        if (e != null && (e.tipo == "nivel" || e.tipo == "mueble")) { ui(); return }
+        if (e != null && (e.tipo == "nivel" || e.tipo == "mueble" || e.tipo == "cuarto")) { ui(); return }
         if (e != null) { if (!compat) marcarCambio(); bake(); edS().ths[e.i] = v; e.base = snap(); setupPad(); render(); ui(); return } // grosor del lado que editas
         val s = sel()
         val j = selLado?.takeIf { s != null && it < segN(s) }
@@ -1461,7 +1608,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun elegirRef(r: String) {
         curRef = r
         val e = ed
-        if (e != null && (e.tipo == "nivel" || e.tipo == "mueble")) { ui(); return }
+        if (e != null && (e.tipo == "nivel" || e.tipo == "mueble" || e.tipo == "cuarto")) { ui(); return }
         if (e != null) { marcarCambio(); bake(); val s = edS(); while (s.refs.size < segN(s)) s.refs.add("c"); s.refs[e.i] = r; e.base = snap(); setupPad(); render(); ui(); return }
         val s = sel()
         val j = selLado?.takeIf { s != null && it < segN(s) }
@@ -1480,6 +1627,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun borrarSeleccion() { val s = sel() ?: return; commit(); shapes = shapes.filter { it !== s }.toMutableList(); selId = null; changed() }
     fun quitarSeleccion() {
         if (colocando != null) colocando = null
+        else if (selCuarto != null) selCuarto = null
         else if (selElem != null) selElem = null
         else if (!compat && (selLado != null || selPunto != null || selVano != null)) { selLado = null; selPunto = null; selVano = null } else selId = null
         ui(); render() }
@@ -1520,13 +1668,31 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Nombre del local elegido (si ya hay otro igual, se numera). */
     fun nombrarLocal(nombre: String) {
+        if (sel() == null) { cuartoElegido()?.let { L -> nombrarCuarto(L, nombre) }; return }
         val s = sel() ?: return; if (!s.closed) return
         val n = nombre.trim().take(60); val libre = if (n.isEmpty()) "" else nombreLibre(n, shapes, s)
         if (libre == s.nombre) return
         commit(); s.nombre = libre; changed()
     }
 
+    /** Nombre de un cuarto que sale de partir un trazo cerrado: va en un elemento "local" dentro del cuarto. */
+    private fun nombrarCuarto(L: Local, nombre: String) {
+        val n = nombre.trim().take(60)
+        val usados = locales().filter { it !== L }.map { it.nombre }.toSet() + shapes.map { it.nombre }
+        val libre = if (n.isEmpty() || n !in usados) n else { var k = 2; while ("$n $k" in usados) k++; "$n $k" }
+        if (libre == L.nombre) return
+        commit()
+        val e = L.elem
+        if (e != null) { val k = elems.indexOfFirst { it.id == e.id }; if (libre.isEmpty() && e.valor <= 0) elems.removeAt(k) else elems[k] = e.copy(texto = libre) }
+        else if (libre.isNotEmpty()) elems.add(Elemento(nuevoIdElem(), "local", L.punto.x, L.punto.y, texto = libre))
+        changed()
+    }
+
+    /** Nombre del local elegido (trazo cerrado o cuarto), para el menú. */
+    fun nombreLocalElegido(): String = sel()?.takeIf { it.closed }?.nombre ?: cuartoElegido()?.nombre ?: ""
+
     // ---------- notas, símbolos, ejes y niveles ----------
+    private fun el0() = selElemento()
     fun selElemento(): Elemento? = selElem?.let { id -> elems.firstOrNull { it.id == id } }
     private fun nuevoIdElem() = (elems.maxOfOrNull { it.id } ?: 0) + 1
     /** Número de una nota (en el orden en que se pusieron). */
@@ -1537,13 +1703,14 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         "simbolo" -> Simbolos.de(e.clave)?.nombre ?: "Símbolo"
         "eje" -> "Eje ${e.texto}"
         "mueble" -> (Muebles.de(e.clave)?.nombre ?: "Mueble") + " ${Js.toFixed(e.ancho, 2)} × ${Js.toFixed(e.fondo, 2)}"
+        "local" -> e.texto.ifEmpty { "Local" }
         else -> Elemento.textoNivel(e.valor)
     }
 
     /** Lo que pondrá el siguiente toque (o trazo, si es un eje). null lo cancela. */
     fun prepararColocar(que: String?) {
         if (ed != null) closePad(true)
-        colocando = que; selId = null; selElem = null
+        colocando = que; selId = null; selElem = null; selCuarto = null
         if (tool != "pen") tool = "pen"
         when {
             que == null -> {}
@@ -1650,11 +1817,11 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** El espacio del catálogo de muebles que le toca al local elegido (por su nombre), o null. */
-    fun espacioDelLocal(): String? = sel()?.takeIf { it.closed }?.let { Muebles.espacioDe(it.nombre)?.nombre }
+    fun espacioDelLocal(): String? = Muebles.espacioDe(nombreLocalElegido())?.nombre
 
     /** Área de los closets cuyo centro cae dentro del local [s]. */
-    fun areaClosets(s: Forma): Double { if (!s.closed) return 0.0; val P = dense(s, .05)
-        return elems.filter { it.tipo == "mueble" && Muebles.esCloset(it.clave) && dentroDe(it.p, P) }.sumOf { it.ancho * it.fondo } }
+    fun areaClosets(s: Forma): Double { if (!s.closed) return 0.0; return areaClosetsEn(dense(s, .05)) }
+    fun areaClosetsEn(P: List<Pt>): Double = elems.filter { it.tipo == "mueble" && Muebles.esCloset(it.clave) && dentroDe(it.p, P) }.sumOf { it.ancho * it.fondo }
     private fun dentroDe(q: Pt, P: List<Pt>): Boolean { var c = false; var j = P.size - 1
         for (i in P.indices) { val a = P[i]; val b = P[j]; if ((a.y > q.y) != (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) c = !c; j = i }
         return c }
@@ -1674,6 +1841,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         for (e in elems.asReversed()) {
             val p = toS(e.p)
             val d = when (e.tipo) {
+                "local" -> 1e9
                 "nota" -> D(q, Pt(p.x, p.y - 17)) - 16
                 "nivel" -> Js.min(D(q, p) - 14, if (q.x > p.x && q.x < p.x + 110 && Js.abs(q.y - p.y + 10) < 12) 0.0 else 1e9)
                 "eje" -> { val u = ejeU(e); val g = Pt(p.x - u.x * 15, p.y - u.y * 15)
@@ -1809,7 +1977,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (e == null) { medidaSuelta = m; medidaSueltaT = ahora(); alAviso("Láser ${Js.toFixed(m, 3)} m · toca una cota para usarla"); return }
         medidaSuelta = null
         if (e.tipo == "lado" && e.f != "len" && e.f != "sag") elegirCampo("len")
-        if (e.tipo == "nivel") return
+        if (e.tipo == "nivel" || e.tipo == "cuarto") return
         if (e.tipo == "mueble" && e.f != "anc" && e.f != "fon") return
         if (!compat && e.bloqueado) { alAviso(e.aviso ?: "Esta medida no se puede cambiar"); return }
         if (!compat) marcarCambio()

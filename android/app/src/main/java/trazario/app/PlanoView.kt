@@ -91,7 +91,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         planoBmp?.let { b ->
             val rv = pl.rv
             if (rv == null || (rv.x == pl.view.x && rv.y == pl.view.y && rv.z == pl.view.z)) c.drawBitmap(b, 0f, 0f, null)
-            else { c.drawColor(Color.WHITE); matrizGesto(rv, mGesto); c.drawBitmap(b, mGesto, pFiltro) }
+            else { c.drawColor(Color.WHITE); matrizGesto(rv, mGesto); c.drawBitmap(b, mGesto, if (viwoods && AjustesLapiz.blancoNegro) null else pFiltro) }
         }
         synchronized(candado) {
             if (nTinta > 0) {
@@ -123,8 +123,24 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private var modoPanel = 0
     private fun modoRapido() { if (viwoods && modoPanel != 4) { if (fijarModo(4)) modoPanel = 4 } }
     private fun calidad() {
-        if (viwoods && modoPanel == 4 && pl.punteros == 0 && estadoNativo == null) { if (fijarModo(3)) modoPanel = 3 }
+        if (viwoods && modoPanel == 4 && pl.punteros == 0 && estadoNativo == null) {
+            // M12: con el plano en 1 bit el modo rápido ya lo muestra exacto; pasar a GL16 solo repintaría lo mismo
+            if (quedarseRapido()) { if (avisosM12 < 3) { avisosM12++; Registro.log("[M12] quieto: se queda en modo rápido") } }
+            else if (fijarModo(3)) modoPanel = 3
+        }
         invalidate()
+    }
+    private var avisosM12 = 0
+    private fun quedarseRapido() = AjustesLapiz.blancoNegro && AjustesLapiz.soloRapido
+    private var avisosM11 = 0
+    /** M11: trama el plano a blanco y negro (dentro del candado: el hilo del digitalizador lo copia a la capa rápida). */
+    private fun tramar() {
+        if (!viwoods || !AjustesLapiz.blancoNegro) return
+        val b = planoBmp ?: return
+        try {
+            val ms = Tramado.aplicar(b)
+            if (avisosM11 < 5 || ms > 120) { avisosM11++; Registro.log("[M11] plano tramado en ${"%.1f".format(ms)} ms (${b.width}×${b.height})") }
+        } catch (t: Throwable) { Registro.log("[M11] el tramado falló: $t") }
     }
 
     /** M2: setAppModeAbility funcionó y el modo se pide solo para Trazario. */
@@ -154,7 +170,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         invalidate()
         h.postDelayed(finGC, 350)
     }
-    private val finGC = Runnable { if (viwoods && modoPanel == 17 && fijarModo(3)) modoPanel = 3 }
+    private val finGC = Runnable { if (viwoods && modoPanel == 17) { val m = if (quedarseRapido()) 4 else 3; if (fijarModo(m)) modoPanel = m } }
     private fun calidadPronto() { h.removeCallbacks(invalidarTarde); h.postDelayed(invalidarTarde, 900) }
 
     /** El núcleo terminó de pintar el plano: se copia a `pantalla` y se muestra con un solo invalidate. */
@@ -162,6 +178,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         dibujaDirecto = false
         synchronized(candado) {
             nTinta = 0
+            tramar()
             if (viwoods) { val p = planoBmp; val c = cPantalla; if (p != null && c != null) c.drawBitmap(p, 0f, 0f, null) }
         }
         invalidate()
@@ -343,6 +360,8 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
 
     /** Cambió algo en Ajustes → Lápiz y pantalla: lo que se lee al vuelo no necesita nada; el modo por app sí. */
     fun ajustesLapizCambiados() {
+        // M11/M12: repintar para tramar o destramar ya, y volver a GL16 si se apagó el modo rápido fijo
+        if (viwoods) { pl.render(); if (!quedarseRapido() && modoPanel == 4) calidadPronto() }
         if (viwoods && AjustesLapiz.modoPorApp && !modoAppListo) {
             modoAppListo = enote.habilitarModoApp(context.packageName)
             Registro.log("[M2] modo por app al encenderlo: ${if (modoAppListo) "sí" else "no"}")

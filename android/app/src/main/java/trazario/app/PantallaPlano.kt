@@ -252,7 +252,7 @@ class PantallaPlano(
         pSel.visibility = if (e.selVisible) VISIBLE else GONE
         selTxt.texto = e.selTexto ?: ""
         val esVano = e.modoSel == "vano"
-        val esElem = e.modoSel == "elem"; val poniendo = e.modoSel == "colocar"; val nada = esElem || poniendo
+        val esElem = e.modoSel == "elem"; val poniendo = e.modoSel == "colocar"; val esCuarto = e.modoSel == "cuarto"; val nada = esElem || poniendo || esCuarto
         bInsertar.activo = popoverTipo == "insertar" || e.colocando != null
         bEditar.visibility = if (esElem && e.elem != "simbolo") VISIBLE else GONE
         bEditar.contentDescription = when (e.elem) { "nota" -> "Editar la nota"; "eje" -> "Nombre del eje"; "mueble" -> "Medidas del mueble"; else -> "Valor del nivel" }
@@ -273,7 +273,7 @@ class PantallaPlano(
         alcance.fijarOpciones(if (celular) listOf("todo" to "Todo", "uno" to "Este muro") else listOf("todo" to "Todo el trazo", "uno" to "Solo este muro"))
         alcance.anchoFijo = if (celular) 168 else 236
         selTxt.visibility = if (celular && e.modoSel != "punto" && !esVano && !nada) GONE else VISIBLE
-        bBorrar.visibility = if ((e.modoSel == "punto" && !e.puedeBorrarPunto) || poniendo) GONE else VISIBLE
+        bBorrar.visibility = if ((e.modoSel == "punto" && !e.puedeBorrarPunto) || poniendo || esCuarto) GONE else VISIBLE
         bBorrar.contentDescription = when (e.modoSel) { "punto" -> "Borrar punto"; "vano" -> "Borrar puerta o ventana"; "elem" -> "Borrar"; else -> "Borrar trazo" }
         bQuitar.contentDescription = if (poniendo) "Cancelar" else "Quitar selección"
         val ic = if (pl.prefs.cotas) "cotas" else "cotasNo"
@@ -366,12 +366,11 @@ class PantallaPlano(
 
     /** Nombres de local frecuentes, otro nombre con el teclado del sistema (es texto, no medida) y la altura. */
     private fun menuLocal(): View {
-        val s = pl.sel()
         val nombres = listOf("Sala", "Comedor", "Cocina", "Recámara", "Baño", "Vestíbulo", "Terraza", "Cochera", "Closet", "Estudio", "Pasillo", "Patio")
         val ops = ArrayList<Triple<String, String?, () -> Unit>>()
         ops.add(Triple("Altura de piso a plafón", "regla", { cerrarPopover(); pl.medirAltura(); actualizar() }))
-        ops.add(Triple("Otro nombre…", "lapiz", { cerrarPopover(); actualizar(); pedirNombre(s?.nombre ?: "") }))
-        if (!s?.nombre.isNullOrEmpty()) ops.add(Triple("Quitar nombre", "x", { cerrarPopover(); pl.nombrarLocal(""); actualizar() }))
+        ops.add(Triple("Otro nombre…", "lapiz", { cerrarPopover(); actualizar(); pedirNombre(pl.nombreLocalElegido()) }))
+        if (pl.nombreLocalElegido().isNotEmpty()) ops.add(Triple("Quitar nombre", "x", { cerrarPopover(); pl.nombrarLocal(""); actualizar() }))
         val m = Menu(context, "Local", ops)
         // los nombres van en una cuadrícula de botones de texto, arriba de las opciones
         val rejilla = RejillaNombres(context, nombres) { n -> cerrarPopover(); pl.nombrarLocal(n); actualizar() }

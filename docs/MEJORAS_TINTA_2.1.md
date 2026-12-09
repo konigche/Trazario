@@ -22,6 +22,8 @@ Sin probar aún en la Viwoods real: compila, las 82 pruebas del núcleo pasan (3
 | 8 | Presión calibrada | Ajustes → *Probar lápiz*: muestra en vivo lo que mandan Viwoods y Android (acción, presión, herramienta, botones, inclinación, distancia, cancelados, palma) y «Medir aire (5 s)» calcula el umbral contra la escritura fantasma (presión máxima en el aire + 4, nunca menos de 6). Apagado = 6 fijo como 2.0. | `Lapiz.kt` (`PruebaLapiz`), `AjustesLapiz.umbralActivo` en `digitalizador` | `[M8] Probar lápiz abierto/cerrado: …`, `[M8] Aire: máx … → umbral sugerido N`, `[M8] Umbral calibrado: N` | Trazos que no empiezan o empiezan tarde: el umbral quedó alto; apagar o recalibrar. |
 | 9 | Recuperar la tinta rápida | Huella del equipo y firmware al iniciar (modelo, `Build.DISPLAY`, versiones Wacom/onda/T1000, modo real). Si `renderWriting` falla 5 veces seguidas se reinicia la tinta rápida (hasta 3 veces; luego queda la normal de Android). | `Huella`, `PlanoView.recuperarTinta`, `EnoteViwoods.pintar` | `[M9] Huella: …`, `[M9] ENote renderWriting falló`, `[M9] … reinicio N` | Si aparece `reinicio`, hay un problema del firmware: mandar el registro. |
 | 10 (2.2) | Esperar presión firme | Arregla lo que vio Rafael en 2.1: al acercar el lápiz salía un punto que desaparecía y el plano parpadeaba (un trazo de presión breve en el aire que la app daba por toque, pintaba y luego repintaba con cambio de modo). Ahora la presión debe sostenerse 3 lecturas y 30 ms (`AjustesLapiz.FIRME_MS`); los puntos de la espera se guardan y el trazo empieza donde tocó. Si cae antes, se tira sin pintar ni avisar a la interfaz. Apagado = 2.1 (2 lecturas). | `PlanoView.candidatoDigital`, `descartarCandidato` | `[M10] punto fantasma evitado (…): N lecturas en X ms, presión máx P`, `[M10] trazo confirmado tras X ms` | Trazos que empiezan tarde o toques con el lápiz que no eligen: subir o bajar `FIRME_MS` según las presiones del registro. |
+| 11 (2.3) | Plano en blanco y negro | Lo que vio Rafael en 2.2: al corregir una línea a 90° se refrescaba todo el lienzo. Causa: el modo rápido (FAST, 1 bit) muestra los grises como negro/blanco y GL16 los repinta grises; al pasar de uno a otro cambiaban todos los grises del plano (cuadrícula, rayado, bordes suavizados). Ahora el bitmap de pantalla se trama a 1 bit (Bayer 4×4) después de cada repintado, y los dos modos muestran los mismos píxeles: solo cambia lo nuevo. El DXF, DWG y PDF no se tocan. | `Tramado.aplicar`, `PlanoView.tramar` (en `alPintar`, dentro del candado) | `[M11] plano tramado en X ms (W×H)` (5 primeras y las que pasen de 120 ms) | Lag al arrastrar vértices o mover el plano (ver los ms); grises que se ven punteados (es lo esperado). |
+| 12 (2.3) | Quedarse en modo rápido | Con M11 encendida, a los 900 ms quieto ya no se pasa a GL16: el panel se queda en FAST (el plano ya es 1 bit). Tras la limpieza GC (M7) vuelve a FAST. Al pausar la app sigue dejando GL16 para las demás. | `PlanoView.calidad`, `quedarseRapido`, `finGC` | `[M12] quieto: se queda en modo rápido` (3 primeras) | Sombras que se acumulan (Encuadrar limpia); si molesta, apagar M12 y dejar M11. |
 | — | — | Nada: sin predicción de trazo (la tinta de Viwoods ya va a ~12 ms y la predicción falla en los quiebres). | — | — | — |
 
 Además: cada trazo en el registro trae `lápiz→panel X ms`, el tiempo desde el punto del digitalizador hasta que su
@@ -33,4 +35,16 @@ rectángulo sale por `renderWriting`.
 - La regla de 1.6 sigue: nada de `onHoverEvent` ni HOVER_ENTER/EXIT para cortar trazos. El hover de Android solo se usa
   para el clic del botón (M5) y para saber que el lápiz está cerca (M4).
 - Para probar con Rafael: instalar 2.1 encima, usar normal; si algo se siente peor, apagar una por una en este orden
-  2 → 7 → 6 → 4 → 3 → 8 → 10 → 5 y mandar el registro.
+  2 → 7 → 6 → 4 → 3 → 8 → 10 → 5 y mandar el registro. En 2.3, si el refresco se siente raro, apagar primero 12 y luego 11.
+
+## Cuartos y muros partidos en cada unión (2.3, núcleo)
+Rafael (2026-12-09) dibujó un rectángulo cerrado, luego una línea horizontal y una vertical que lo dividen: las líneas no
+quedaban soldadas al rectángulo y no salían las áreas de los cuartos. Eligió «Partir los muros en cada unión»:
+- `Plano.partirEnUniones` (al soltar cada trazo, fuera de `compat`): cada muro se parte en cada unión en T y en cada
+  cruce; cada pedazo tiene su vértice y su cota. Un extremo libre que se pasa de un muro hasta 15 cm se recorta.
+- `Cuartos.calcular`: red plana de todos los trazos → caras → cada cuarto con su área libre (descontando la banda de los
+  muros). Si un trazo cerrado da un solo cuarto, su nombre y altura siguen en el trazo; si da varios, cada cuarto guarda
+  nombre y altura en un elemento `"local"` puesto adentro (se elige con un toque dentro del cuarto).
+- `Plano.locales()` alimenta la pantalla, el DXF/DWG (capa LOCALES y cuadro de áreas) y el PDF.
+- Pruebas: `CuartosTest` (el dibujo de Rafael da 4 cuartos de 3 m², vértices en uniones y cruce, nombrar y altura de un
+  cuarto, y el DXF los lleva) y `UnionesRafaelTest`.

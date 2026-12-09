@@ -8,6 +8,7 @@ package trazario.core
  * - "simbolo": [clave] del catálogo [Simbolos], centrado en (x, y), girado [rot] grados.
  * - "eje": línea de (x, y) a (x2, y2) con su globo en (x, y) y su [texto] ("A", "1"…).
  * - "nivel": marca de nivel en (x, y) con [valor] en metros ("N.P.T. +0.15").
+ * - "local": nombre ([texto]) y altura ([valor]) de un cuarto que sale de partir un trazo cerrado; va dentro del cuarto.
  * - "mueble": [clave] del catálogo [Muebles], centrado en (x, y), girado [rot] grados, de [ancho] × [fondo] m.
  */
 data class Elemento(
@@ -22,7 +23,7 @@ data class Elemento(
     fun movido(dx: Double, dy: Double) = if (tipo == "eje") copy(x = x + dx, y = y + dy, x2 = x2 + dx, y2 = y2 + dy) else copy(x = x + dx, y = y + dy)
 
     companion object {
-        val TIPOS = setOf("nota", "simbolo", "eje", "nivel", "mueble")
+        val TIPOS = setOf("nota", "simbolo", "eje", "nivel", "mueble", "local")
         /** Texto de un nivel: "N.P.T. +0.15". */
         fun textoNivel(v: Double): String = "N.P.T. " + (if (v >= 0) "+" else "−") + Js.toFixed(Js.abs(v), 2)
     }

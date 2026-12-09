@@ -63,6 +63,16 @@ fun interLines(p: Pt, r: Pt, q: Pt, s: Pt): Pt? {
     val t = ((q.x - p.x) * s.y - (q.y - p.y) * s.x) / cr; return Pt(p.x + r.x * t, p.y + r.y * t)
 }
 
+/** Punto donde se cruzan los segmentos a–b y c–d (incluidas sus puntas), o null si no se tocan o son paralelos. */
+fun cruceSegmentos(a: Pt, b: Pt, c: Pt, d: Pt): Pt? {
+    val rx = b.x - a.x; val ry = b.y - a.y; val sx = d.x - c.x; val sy = d.y - c.y
+    val cr = rx * sy - ry * sx; if (abs(cr) < 1e-12) return null
+    val t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / cr; val u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / cr
+    val e = 1e-9
+    if (t < -e || t > 1 + e || u < -e || u > 1 + e) return null
+    return Pt(a.x + rx * t, a.y + ry * t)
+}
+
 fun pointAt(s: Poli, i: Int, t: Double): Pt {
     val (a, b, bu) = segAB(s, i)
     if (bu == 0.0) return Pt(lerp(a.x, b.x, t), lerp(a.y, b.y, t))

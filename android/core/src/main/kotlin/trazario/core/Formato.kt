@@ -47,7 +47,7 @@ object Formato {
         if (e.clave.isNotEmpty()) m["clave"] = e.clave
         if (e.texto.isNotEmpty()) m["texto"] = e.texto
         if (e.foto.isNotEmpty()) m["foto"] = e.foto
-        if (e.tipo == "nivel") m["valor"] = e.valor
+        if (e.tipo == "nivel" || (e.tipo == "local" && e.valor > 0)) m["valor"] = e.valor
         if (e.tipo == "mueble") { m["ancho"] = e.ancho; m["fondo"] = e.fondo }
     }
 
