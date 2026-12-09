@@ -6,9 +6,9 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.5** (versionCode 17, commit `eb3cfba`, rama `claude/project-thread-pwl56z`, 2026-12-09).
-Última probada por Rafael en la Viwoods: **2.4** (dijo «casi instantáneo» de 2.3; 2.4.1 y 2.5 sin opinión aún).
-`main` está atrasada (solo tiene la web); el código Android vive en las ramas `claude/...` (ver «Ramas» abajo).
+**Última versión: 2.6** (versionCode 18, rama `claude/project-thread-iiub2f`, 2026-12-09).
+Última probada por Rafael en la Viwoods: **2.4** (dijo «casi instantáneo» de 2.3; 2.4.1, 2.5 y 2.6 sin opinión aún).
+`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 está en su rama con PR abierto.
 
 ## Ramas
 
@@ -18,9 +18,10 @@
 | `claude/project-thread-jp3pe8` | Plan Kotlin, núcleo, app, 1.0 → 2.0 (`7095fab`) | PR #1 abierto contra `main` |
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
-| `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | PR contra `main` |
+| `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
+| `claude/project-thread-iiub2f` | `main` + 2.6 (recorte, áreas ocultables, M16, cotas más rápidas) | PR contra `main` |
 
-Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla**, no de `main`.
+Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Plantilla de entrada (copia y llena)
@@ -40,6 +41,44 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.6 · 2026-12-09 · versionCode 18 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Recortar con la goma (como TRIM de AutoCAD).** Si la goma empieza sobre una «colita» (la punta de un trazo que
+     se pasa de otro muro), en todo ese gesto solo quita colitas: cruzándola, pasándola a lo largo o con un garabato,
+     el muro que cruza se queda. Al recortar las dos puntas de una L, los dos trazos se sueldan y la esquina queda
+     limpia. Si la goma empieza sobre un muro normal, borra por partes como siempre. Aviso la primera vez.
+  2. **Áreas ocultables** como las cotas: ☰ → Vista → «Áreas». Ocultas, al tocar un trazo o un cuarto se ve la suya.
+     El nombre y la altura del local siempre se ven. El DXF, DWG y PDF no cambian (llevan sus áreas siempre).
+  3. **M16 «Menús nítidos»** (Ajustes → Lápiz y pantalla, encendida de fábrica, solo Viwoods): con M12 el panel se
+     quedaba en modo rápido y los botones se veían grises. Ahora, 900 ms quieto, pasa a GL16, repinta **solo los
+     menús** y a los 450 ms vuelve a modo rápido. El lienzo no se invalida. Apagada = 2.5 exacto.
+  4. **Cotas más rápidas:** `chocaEtiqueta` (dónde poner cada cota sin encimarla) descarta por distancia antes de
+     muestrear y ya no arma listas. Mismo dibujo exacto (`HuellaPintadoTest`: huella SHA-256 de todas las
+     operaciones de dibujo idéntica antes y después en 9 escenas y zooms).
+- **Dónde:** `Plano.borrarParte`, `esColita`, `hitColita`, `tocaOtro`, `alternarAreas`, `areaDe`, `chocaEtiqueta`;
+  `Borrador.tramo` (sale de `recortar`); `Prefs.areas` (+ `Formato`); `PlanoView.nitidezPronto`/`pasadaNitida`;
+  `PantallaPlano.alMenusNitidos`/`invalidarTodo`; `AjustesLapiz.menusNitidos` (`m16`); `PanelMenu` (interruptor Áreas).
+- **Decisiones de Rafael:** «cuando un trazo se pase de línea pueda hacer TRIM como autocad pero de una forma fácil,
+  con el borrador»; «el área está todo el tiempo activo, no se oculta como las cotas»; «dejar más HD los botones de
+  menú … y el lienzo siga funcionando igual … ten mucho cuidado de no romper nada»; optimizar «algo verídico sin
+  suponer». También pidió alargar (extend) y empalme (fillet) «solo que no sé de qué forma»: se le propuso la forma,
+  **sin implementar** hasta que elija.
+- **Interpretaciones mías sin confirmar:** que «ocultar el área» deja visibles el nombre y la altura del local; que
+  lo gris de los botones viene de M12 (panel fijo en FAST) y no del dibujo de los botones.
+- **Lecciones:** `weld(q)` recorre `shapes`: si `q` sigue en la lista, en la segunda pasada se suelda consigo mismo y
+  duplica un vértice. Sacar la pieza antes de soldarla. (`soltarVertice` llama `weld(s)` con `s` aún en la lista: revisar.)
+- **Pruebas:** 110 pruebas de `:core` pasan. Nuevas: `RecorteTest` (4: punta con línea y muro en 4 gestos, L,
+  cruz, borrar por partes igual), `AreasOcultasTest`, `HuellaPintadoTest`, `BancoSoltarTest`. Banco (JVM, mediana de
+  60 casas de 9 cuartos, soltar por zonas): **11.89 → 9.65 ms** por casa (−19 %; el 6.º trazo 2.72 → 2.00 ms);
+  pintar en caliente 2.77 → 0.73 ms. Perfil: `chocaEtiqueta` pasó de 575 a 62 muestras. **Falta en la Viwoods:**
+  M16 (que los menús se vean nítidos y el lienzo no parpadee; marca `[M16]`), y el recorte con el lápiz real.
+- **APK:** `/mnt/project-files/apk/Trazario-viwoods-2.6.apk` y `Trazario-general-2.6.apk` (misma firma).
+- **Compilado en:** entorno de nube de esta cuenta (red sin restricción), SDK en `~/android-sdk`, firma en `~/firma/`
+  con `TRAZARIO_FIRMA` (Rafael la adjunta en cada sesión nueva; nunca a git ni a project-files).
+- **Pendiente para quien siga:** alargar y empalme según lo que elija Rafael; que pruebe M16 y el recorte; revisar
+  `soltarVertice` + `weld`; candidato medido pero no tocado: `Js.sin` (StrictMath) es lo que más tarda al soltar
+  (ruido del trazo a mano); cambiarlo a `Math.sin` movería el temblor en el último decimal y rompería la paridad.
 
 ### Documentación de traspaso · 2026-12-09 · sin versión · rama claude/project-thread-bktscd
 - **Qué cambió:** se consolidó la documentación al estado 2.5 para que cualquier cuenta siga sin preguntar: `CLAUDE.md`

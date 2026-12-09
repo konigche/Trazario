@@ -1,6 +1,6 @@
-# Mejoras de tinta electrónica · Trazario 2.1 y 2.2 (versionCode 12 y 13)
+# Mejoras de tinta electrónica · Trazario 2.1 a 2.6
 
-> Cubre M2–M15 (2.1 a 2.4). Si agregas una mejora de tinta, súmala a esta tabla con su interruptor, su marca en el
+> Cubre M2–M16 (2.1 a 2.6). Si agregas una mejora de tinta, súmala a esta tabla con su interruptor, su marca en el
 > registro y cómo se nota si falla, y anótala en `docs/BITACORA.md` (regla obligatoria de `CLAUDE.md`).
 
 Salen de la investigación del 2026-12-09 («Trazario en tinta electrónica: investigación y plan de optimización»,
@@ -30,6 +30,7 @@ Sin probar aún en la Viwoods real: compila, las 82 pruebas del núcleo pasan (3
 | 13 (2.4) | Redibujar solo lo que cambió | Al soltar, el núcleo calcula los rectángulos que cambiaron (cada lado nuevo o cambiado con su banda y sus cotas, las cotas que se movieron, las cotas totales si cambian y las etiquetas de los cuartos) y repinta solo ahí, en un recorrido con el recorte de su unión. Solo esas zonas se traman (M11) y se copian a la capa rápida; 1.5 s después, quieto, se repasa el plano completo (con 1 bit no cambia ningún píxel). Si cambió la selección o la vista, se pinta todo. `PinturaParcialTest` compara píxel por píxel con el pintado completo. | `Plano.zonasCambiadas`, `pintarZonas`, `LienzoAndroid.clipRects`, `PlanoView.alPintar`/`repaso`, `Tramado.aplicar(b, zonas)` | `…; al soltar X ms [M13] por zonas (N, P % de la pantalla)` | Restos de cotas o etiquetas viejas durante 1.5 s: apagarla y mandar el registro. |
 | 14 (2.4) | Mandar cada punto al instante | Cada segmento del trazo sale por `renderWriting` en cuanto llega (antes, de dos en dos). | `PlanoView.refrescarPanel` | `lápiz→panel X ms` en cada trazo | Trazo entrecortado o más lento: apagarla (vuelve a lotes de 2). |
 | 15 (2.4) | Guardar los trazos dibujados | El contorno a mano (ruido + PerfectFreehand) de cada lado se guarda por forma, zoom, grosor y semilla, y se dibuja desplazado; el centro de cada cuarto se guarda por contorno. La semilla de cada lado sale de su punto de inicio, no de su número, para que partir un muro no cambie el trazo del resto. En una casa de 9 cuartos el núcleo pasó de 10–25 ms a ~1–2 ms por soltar (JVM). | `Plano.inkPath`/`contornoTinta`/`semillaLado`, `Cuartos.centroDe` | — | Muros que se ven cortados o fuera de lugar al mover el plano: apagarla. |
+| 16 (2.6) | Menús nítidos | Con M12 el panel se quedaba en FAST y los botones y menús (Views con grises) se veían grises y punteados. Ahora, 900 ms quieto (y tras cada cambio de la interfaz), pasa a GL16, invalida **solo** los menús visibles (`alMenusNitidos`, recursivo) y a los 450 ms vuelve a FAST. El lienzo no se invalida (y ya es de 1 bit). Si el lápiz baja antes, `empezarEscritura` vuelve a FAST como siempre. Nunca con lápiz, dedo, gesto o candidato de presión. Solo actúa con M11 y M12 encendidas. | `PlanoView.nitidezPronto`, `pasadaNitida`, `volverRapido`; `PantallaPlano.actualizar`, `alMenusNitidos` | `[M16] menús nítidos: pasada GL16 solo en los menús` (5 primeras), `[M16] no se pudo pasar a GL16` | El lienzo destella o se ve un refresco entero al quedar quieto, o el primer punto del trazo tarda: apagarla. |
 | — (2.4) | Espera de presión firme | Elegir 30 (de fábrica), 20 o 15 ms para M10. | `AjustesLapiz.firmeMs` | `[M10] trazo confirmado tras X ms` | Si vuelven los puntos al acercar el lápiz, regresar a 30. |
 | — (2.4) | Mover vértices con el lápiz | «Manteniendo el lápiz» (de fábrica): sobre un vértice del trazo elegido el lápiz dibuja; solo lo agarra si se queda quieto ½ s (aviso «Vértice agarrado»). «Nunca»: solo el dedo. «Siempre»: como antes. El dedo agarra el vértice del trazo elegido aunque no dibuje. | `Plano.down/move/up` (`vertPendiente`), `VerticesLapizTest` | — | — |
 | — | — | Nada: sin predicción de trazo (la tinta de Viwoods ya va a ~12 ms y la predicción falla en los quiebres). | — | — | — |
@@ -43,7 +44,7 @@ rectángulo sale por `renderWriting`.
 - La regla de 1.6 sigue: nada de `onHoverEvent` ni HOVER_ENTER/EXIT para cortar trazos. El hover de Android solo se usa
   para el clic del botón (M5) y para saber que el lápiz está cerca (M4).
 - Para probar con Rafael: instalar 2.1 encima, usar normal; si algo se siente peor, apagar una por una en este orden
-  2 → 7 → 6 → 4 → 3 → 8 → 10 → 5 y mandar el registro. En 2.3, si el refresco se siente raro, apagar primero 12 y luego 11. En 2.4, si algo se ve mal al soltar: 13, luego 15, luego 14.
+  2 → 7 → 6 → 4 → 3 → 8 → 10 → 5 y mandar el registro. En 2.3, si el refresco se siente raro, apagar primero 12 y luego 11. En 2.4, si algo se ve mal al soltar: 13, luego 15, luego 14. En 2.6, si el lienzo destella al quedar quieto: 16.
 
 ## Cuartos y muros partidos en cada unión (2.3, núcleo)
 Rafael (2026-12-09) dibujó un rectángulo cerrado, luego una línea horizontal y una vertical que lo dividen: las líneas no

@@ -92,6 +92,8 @@ data class Prefs(
     var tinta: String = "auto",
     /** Cotas visibles; si están ocultas solo se ven las del trazo elegido o el que se edita. */
     var cotas: Boolean = true,
+    /** 2.6: áreas de los cuartos visibles; si están ocultas solo se ve la del trazo o cuarto elegido (el nombre y la altura siempre). */
+    var areas: Boolean = true,
     /** Barra de herramientas desplegada (false = recogida en un botón). */
     var barra: Boolean = true,
     /** Cotas totales de los locales (ancho y alto completos) cuando ningún lado las da. */

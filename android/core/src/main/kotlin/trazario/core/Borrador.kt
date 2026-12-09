@@ -36,11 +36,10 @@ private fun cruces(A: List<Pt>, B: List<Pt>, out: MutableList<Pt>) {
 }
 
 /**
- * Borrar por partes (plan §6.2): quita del lado j de s el pedazo entre los dos cruces más cercanos
- * a w con otros trazos (o el lado completo si no hay cruces). Devuelve lo que queda: 0, 1 o 2 trazos abiertos.
- * Un cerrado queda como un solo trazo abierto que conserva sus esquinas; los extremos nuevos quedan sobre la línea original.
+ * 2.6: el pedazo [t0, t1] del lado j de s donde cae w: entre los dos cruces más cercanos con otros trazos (o con lados no
+ * vecinos del mismo), o el lado completo si no hay cruces. Es lo que quita la goma.
  */
-fun recortar(s: Forma, j: Int, w: Pt, otras: List<Forma>, nuevoId: () -> Int): List<Forma> {
+fun tramo(s: Forma, j: Int, w: Pt, otras: List<Forma>): Pair<Double, Double> {
     val (a, b, bu) = segAB(s, j)
     val th = nearOnSeg(s, j, w).t
     val S = segPts(a, b, bu, .01)
@@ -57,6 +56,17 @@ fun recortar(s: Forma, j: Int, w: Pt, otras: List<Forma>, nuevoId: () -> Int): L
     val ts = X.map { nearOnSeg(s, j, it).t }.filter { it > 1e-4 && it < 1 - 1e-4 }
     val t0 = ts.filter { it < th }.maxOrNull() ?: 0.0
     val t1 = ts.filter { it > th }.minOrNull() ?: 1.0
+    return t0 to t1
+}
+
+/**
+ * Borrar por partes (plan §6.2): quita del lado j de s el pedazo entre los dos cruces más cercanos
+ * a w con otros trazos (o el lado completo si no hay cruces). Devuelve lo que queda: 0, 1 o 2 trazos abiertos.
+ * Un cerrado queda como un solo trazo abierto que conserva sus esquinas; los extremos nuevos quedan sobre la línea original.
+ */
+fun recortar(s: Forma, j: Int, w: Pt, otras: List<Forma>, nuevoId: () -> Int): List<Forma> {
+    val (t0, t1) = tramo(s, j, w, otras)
+    val m = segN(s)
     val L = lados(s); val me = L[j]
     fun parte(u0: Double, u1: Double): Lado { val (p, q, b2) = subLado(s, j, u0, u1); return Lado(p, q, b2, me.th, false, me.ref) }
     val caraAntes = ladoInterior(s)

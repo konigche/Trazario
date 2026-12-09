@@ -126,10 +126,35 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private fun calidad() {
         if (viwoods && modoPanel == 4 && pl.punteros == 0 && estadoNativo == null) {
             // M12: con el plano en 1 bit el modo rápido ya lo muestra exacto; pasar a GL16 solo repintaría lo mismo
-            if (quedarseRapido()) { if (avisosM12 < 3) { avisosM12++; Registro.log("[M12] quieto: se queda en modo rápido") } }
+            if (quedarseRapido()) { if (avisosM12 < 3) { avisosM12++; Registro.log("[M12] quieto: se queda en modo rápido") }; nitidezPronto(0) }
             else if (fijarModo(3)) modoPanel = 3
         }
         invalidate()
+    }
+
+    /**
+     * M16 (2.6): menús nítidos. Con el panel fijo en modo rápido (M12), los botones y menús (Views de Android, con grises)
+     * se ven grises y punteados. Al quedar quieto se pasa a GL16, se repintan **solo los menús** ([alMenusNitidos]; el
+     * lienzo no se invalida y además ya es de 1 bit, así que no cambia) y 450 ms después se vuelve a modo rápido. Si el
+     * lápiz baja antes, empezarEscritura() vuelve a modo rápido como siempre. Nunca durante un trazo, un gesto o un arrastre.
+     */
+    var alMenusNitidos: (() -> Unit)? = null
+    private val nitidez = Runnable { pasadaNitida() }
+    private val volverRapido = Runnable { if (viwoods && modoPanel == 3 && quedarseRapido()) { if (fijarModo(4)) modoPanel = 4 } }
+    private var avisosM16 = 0
+    /** Pide la pasada de los menús en [ms] (la interfaz la pide al cambiar algo; se junta si llegan varias). */
+    fun nitidezPronto(ms: Long = 900) {
+        if (!viwoods || !AjustesLapiz.menusNitidos || !quedarseRapido()) return
+        h.removeCallbacks(nitidez); h.postDelayed(nitidez, ms)
+    }
+    private fun pasadaNitida() {
+        if (!viwoods || !AjustesLapiz.menusNitidos || !quedarseRapido() || modoPanel != 4) return
+        if (pl.punteros > 0 || estadoNativo != null || pl.mode != null || candidato) { h.postDelayed(nitidez, 600); return }
+        if (!fijarModo(3)) { if (avisosM16 < 3) { avisosM16++; Registro.log("[M16] no se pudo pasar a GL16") }; return }
+        modoPanel = 3
+        alMenusNitidos?.invoke()
+        if (avisosM16 < 5) { avisosM16++; Registro.log("[M16] menús nítidos: pasada GL16 solo en los menús") }
+        h.removeCallbacks(volverRapido); h.postDelayed(volverRapido, 450)
     }
     private var avisosM12 = 0
     private fun quedarseRapido() = AjustesLapiz.blancoNegro && AjustesLapiz.soloRapido
@@ -368,7 +393,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private val gcAlIniciar = Runnable { limpiezaProfunda("abrir la hoja") }
 
     fun detenerTinta() {
-        h.removeCallbacks(invalidarTarde); h.removeCallbacks(gcAlIniciar); h.removeCallbacks(finGC)
+        h.removeCallbacks(invalidarTarde); h.removeCallbacks(gcAlIniciar); h.removeCallbacks(finGC); h.removeCallbacks(nitidez); h.removeCallbacks(volverRapido)
         if (viwoods) { if (modoPanel == 4 || modoPanel == 17) fijarModo(3); modoPanel = 0; enote.liberar(); Registro.log("Viwoods detenida") }
         viwoods = false; entradaNativa = false; estadoNativo = null; dibujaDirecto = false; synchronized(candado) { trazoDigital = false }; candidato = false
         synchronized(candado) { enLote = 0 }

@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **2.5** (versionCode 17, commit `eb3cfba`) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **2.6** (versionCode 18, rama `claude/project-thread-iiub2f`) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
 > (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
@@ -89,13 +89,17 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **2.4.1:** el área de cada cuarto sale siempre que quepa.
 - **2.5, interfaz:** menú ☰, Biblioteca única, barra de lo elegido con nombres, vegetación, hojas de alzado y corte
   (§3.4).
+- **2.6:** recortar con la goma como TRIM (si el gesto empieza en una punta que se pasa, solo quita puntas; la L
+  recortada se suelda), áreas ocultables (☰ → Vista → Áreas), M16 menús nítidos, cotas ~19 % más rápidas al soltar
+  con el mismo dibujo exacto.
 
 ### 1.4 Lo que falta confirmar en el dispositivo
 
 Rafael probó en la Viwoods hasta 2.3/2.4: el trazo «se siente nativo» (2.2) y «casi instantáneo» (2.3). Lo siguiente
 **no se ha confirmado** en el dispositivo real; pregúntale antes de darlo por bueno:
 
-- 2.4.1 y 2.5 completas (menús nuevos, Biblioteca, alzados y cortes): falta que diga si le gustan.
+- 2.4.1, 2.5 y 2.6 completas (menús nuevos, Biblioteca, alzados y cortes, recorte con la goma, M16 menús nítidos):
+  falta que diga si le gustan.
 - M11/M12 (plano en 1 bit, quedarse en FAST) y M13–M15: si el refresco o el soltar se ven raros, apagar en el orden de
   `MEJORAS_TINTA_2.1.md`.
 - **Distanciómetro láser (Leica/Bosch): nunca probado con un equipo real.**
@@ -115,7 +119,7 @@ Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
 
 ### 2.1 Ramas y entregas
 
-- **`main` está atrasada** (solo la web). El código Android está en ramas `claude/...` encadenadas; la tabla de ramas
+- `main` tiene hasta 2.5 (PR #2). Lo más nuevo puede estar en una rama `claude/...` con PR abierto: la tabla de ramas
   vive en `docs/BITACORA.md`. Parte siempre de la más nueva y, al crear una rama, agrégala a esa tabla.
 - Cada hilo de trabajo usa su propia rama `claude/...` y abre un PR contra `main` cuando Rafael lo pida o lo apruebe.
 - Commits, comentarios e interfaz **en español**.
@@ -125,7 +129,10 @@ Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
 ### 2.2 Compilar
 
 - **No uses GitHub Actions** (Rafael no tiene minutos).
-- La APK se compila en el entorno de nube **"Trazario"** (permite `dl.google.com`). SDK en `~/android-sdk` (cmdline-tools, `platforms;android-35`, `build-tools;35.0.0`), `android/local.properties` con `sdk.dir`.
+- La APK se compila en la nube con `dl.google.com` permitido (2.6: entorno por defecto de la cuenta de Rafael, red
+  sin restricción; también existe un entorno personal «Trazario» con ese host). SDK en `~/android-sdk` (cmdline-tools,
+  `platforms;android-35`, `build-tools;35.0.0`), `android/local.properties` con `sdk.dir`. El contenedor se borra al
+  terminar la sesión: el SDK se reinstala (pasos en `docs/PROMPT_OTRA_CUENTA.md`, ~2 min).
 - Comando (≈1.5 min):
   ```bash
   cd android
@@ -143,7 +150,10 @@ Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
 
 ### 2.3 Firma
 
-- Firma estable en `/mnt/project-files/firma/trazario.jks` + `firma.properties` (fuera de git). `build.gradle.kts` la toma sola.
+- Firma estable `trazario.jks` + `firma.properties` (fuera de git). `build.gradle.kts` la busca en
+  `-Ptrazario.firma`, en `$TRAZARIO_FIRMA` o en `/mnt/project-files/firma/`. Desde 2.6 Rafael la adjunta en el hilo:
+  se copia a `~/firma/` (permisos 600) y se exporta `TRAZARIO_FIRMA=~/firma/firma.properties`. Comprueba con
+  `apksigner verify --print-certs` que el SHA-256 del certificado empiece con `a955066c`.
 - **Nunca la regeneres.** Con otra firma Rafael tendría que desinstalar y perdería sus libretas.
 
 ### 2.4 Probar
@@ -161,6 +171,9 @@ Pruebas que importan y por qué:
 - `ArrastreTest`: 2 400 arrastres aleatorios sin excepción. Lo que cerró la app en 1.3 era esto.
 - `RendimientoTest` / `SoltarTest` / `PerfilTest`: render ≈2 ms y soltar ≈1.5 ms en JVM. Si suben, algo se rompió.
 - `SeleccionTest`: lado, punto, dedo sobre cota, cotas ocultas.
+- `RecorteTest` (2.6): la goma como TRIM; mira los PNG en `/tmp/recorte`.
+- `HuellaPintadoTest` (2.6): huella de todo lo que pinta el núcleo. **Si optimizas el pintado sin querer cambiar el
+  dibujo, la huella debe salir igual antes y después.** `BancoSoltarTest` da la mediana de soltar para comparar.
 
 Para cualquier función nueva: prueba en `:core` primero (es JVM puro), con el plano en código como en `SeleccionTest.plano()`.
 
@@ -423,8 +436,9 @@ Hace el levantamiento más rápido y más completo.
 
 ### 6.1 Siguiente trabajo
 
-1. Que Rafael pruebe 2.5 en la Viwoods y ajustar la interfaz según lo que diga.
-2. Juntar las ramas en `main` (PR desde la rama más nueva de la bitácora).
+1. Que Rafael pruebe 2.5 y 2.6 en la Viwoods (menús nítidos M16, recorte con la goma) y ajustar según lo que diga.
+2. Alargar (extend) y empalme (fillet): Rafael los pidió sin saber la forma; se le propusieron gestos (bitácora 2.6).
+   Implementar según lo que elija.
 3. Probar el distanciómetro con el láser real de Rafael (pedir modelo exacto y el registro).
 4. Recuperar una libreta desde el respaldo (`datos/` con `ACTION_OPEN_DOCUMENT_TREE`).
 5. `INSERT` (bloques con nombre) en el escritor DWG para puertas, ventanas, muebles y símbolos.
@@ -439,6 +453,7 @@ Hace el levantamiento más rápido y más completo.
 - "Puntos de anclaje" en la entrega 3 se interpretó como **vértices**; falta que Rafael lo confirme.
 - El escritor DWG aún no tiene `INSERT` (bloques con nombre): puertas, muebles y símbolos salen como líneas sueltas.
 - Recuperar libreta desde el respaldo: falta.
+- `soltarVertice` llama `weld(s)` con `s` todavía en `shapes` (ver lección de 2.6): puede duplicar un vértice al soldar arrastrando. Sin confirmar con una prueba.
 
 ---
 

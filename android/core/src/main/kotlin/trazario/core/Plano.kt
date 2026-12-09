@@ -5,7 +5,13 @@ import trazario.core.Js.cos
 import trazario.core.Js.sin
 
 /** Etiqueta de cota en pantalla (para tocarla y abrir el teclado). */
-data class Etiqueta(val cx: Double, val cy: Double, val ang: Double, val w: Double, val h: Double, val id: Int, val i: Int, val nx: Double, val ny: Double)
+data class Etiqueta(val cx: Double, val cy: Double, val ang: Double, val w: Double, val h: Double, val id: Int, val i: Int, val nx: Double, val ny: Double) {
+    /** 2.6: coseno y seno del ángulo, calculados una vez (chocaEtiqueta los usaba en cada prueba). */
+    val co = cos(ang); val si = sin(ang)
+}
+
+/** Centro y esquinas (en medios anchos y altos) que [Plano.chocaEtiqueta] prueba de cada etiqueta. */
+private val ESQUINAS_ETIQUETA = listOf(0.0 to 0.0, 1.0 to 1.0, -1.0 to 1.0, 1.0 to -1.0, -1.0 to -1.0)
 
 /** Estado del teclado flotante mientras se edita un lado. */
 class Edicion(
@@ -144,7 +150,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     var zonasUltimas: List<DoubleArray> = emptyList(); private set
     /** Lo elegido cuando se pintó por última vez: si cambió, su marca está en cualquier lado y se repinta todo. */
     private var selPintada: List<Any?>? = null
-    private fun firmaSeleccion(): List<Any?> = listOf(selId, selPunto, selLado, selVano, selElem, selCuarto, ed?.id, ed?.i, ed?.tipo, colocando, prefs.cotas)
+    private fun firmaSeleccion(): List<Any?> = listOf(selId, selPunto, selLado, selVano, selElem, selCuarto, ed?.id, ed?.i, ed?.tipo, colocando, prefs.cotas, prefs.areas)
     private var zonaPendiente: DoubleArray? = null
     /** 2.4: si el lápiz agarra vértices del trazo elegido: "mantener" (quieto [MANTENER_NS]), "nunca" o "siempre". */
     var lapizVertices = "siempre"
@@ -751,8 +757,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             fun px(n: Int) = Js.round(n * escala).toInt()
             val filas = ArrayList<Pair<String, String>>()
             if (L.nombre.isNotEmpty()) filas.add(L.nombre to "700 ${px(17)}px $font")
-            filas.add("${Js.toFixed(ar, 2)} m²" to "${px(15)}px $font")
-            L.closets.takeIf { it > 0 }?.let { filas.add("closet ${Js.toFixed(it, 2)} m²" to "${px(13)}px $font") }
+            val conArea = areaDe(L)
+            if (conArea) filas.add("${Js.toFixed(ar, 2)} m²" to "${px(15)}px $font")
+            if (conArea) L.closets.takeIf { it > 0 }?.let { filas.add("closet ${Js.toFixed(it, 2)} m²" to "${px(13)}px $font") }
+            if (filas.isEmpty() && L.altura <= 0) return
             if (L.altura > 0) filas.add("h ${Js.toFixed(L.altura, 2)} m" to "${px(14)}px $font")
             val paso = 20.0 * escala
             if (!compat) {
@@ -896,17 +904,33 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val co = cos(-ang); val si = sin(-ang)
         fun dentro(x: Double, y: Double, mw: Double, mh: Double): Boolean { val dx = x - cx; val dy = y - cy
             val lx = dx * co - dy * si; val ly = dx * si + dy * co; return abs(lx) < w / 2 + mw && abs(ly) < h / 2 + mh }
+        // 2.6: descartes exactos por distancia (no cambian el resultado, solo evitan cuentas): ningún punto a más de
+        // [radio] del centro puede caer dentro del rectángulo girado, aun con el margen de 2 px de los trazos
+        val radio = Math.hypot(w / 2 + 2, h / 2 + 2) + 1e-6
         for (L in labels) {
             // aproximación: las esquinas de la otra etiqueta o su centro dentro de esta
-            val c2 = cos(L.ang); val s2 = sin(L.ang); val hw = (L.w - 16) / 2 + 4; val hh = 11.0
-            for ((qx, qy) in listOf(0.0 to 0.0, hw to hh, -hw to hh, hw to -hh, -hw to -hh))
-                if (dentro(L.cx + qx * c2 - qy * s2, L.cy + qx * s2 + qy * c2, 0.0, 0.0)) return true
+            val hw = (L.w - 16) / 2 + 4; val hh = 11.0
+            if (Math.hypot(L.cx - cx, L.cy - cy) > radio + Math.hypot(hw, hh)) continue
+            val c2 = L.co; val s2 = L.si
+            for ((qx, qy) in ESQUINAS_ETIQUETA) { val ex = qx * hw; val ey = qy * hh
+                if (dentro(L.cx + ex * c2 - ey * s2, L.cy + ex * s2 + ey * c2, 0.0, 0.0)) return true }
         }
+        // caja de la etiqueta en mundo (para descartar lados lejanos sin muestrearlos)
+        val rw = radio / view.z; val wc = toW(Pt(cx, cy))
         for (o in shapes) {
             if (o === propio) continue
             for (j in 0 until segN(o)) { val (a, b, bu) = segAB(o, j)
-                val S = if (bu != 0.0) segPts(a, b, bu, 6 / view.z) else { val n = Js.max(1.0, Js.ceil(D(a, b) * view.z / 6)).toInt(); (0..n).map { Pt(lerp(a.x, b.x, it.toDouble() / n), lerp(a.y, b.y, it.toDouble() / n)) } }
-                for (q in S) { val p = toS(q); if (dentro(p.x, p.y, 2.0, 2.0)) return true } }
+                if (bu != 0.0) {
+                    for (q in segPts(a, b, bu, 6 / view.z)) { val p = toS(q); if (dentro(p.x, p.y, 2.0, 2.0)) return true }
+                    continue
+                }
+                if (wc.x < Js.min(a.x, b.x) - rw || wc.x > Js.max(a.x, b.x) + rw || wc.y < Js.min(a.y, b.y) - rw || wc.y > Js.max(a.y, b.y) + rw) continue
+                // mismos puntos que antes (cada 6 px a lo largo del lado), sin armar listas
+                val n = Js.max(1.0, Js.ceil(D(a, b) * view.z / 6)).toInt()
+                for (k in 0..n) { val t = k.toDouble() / n
+                    val px = lerp(a.x, b.x, t) * view.z + view.x; val py = lerp(a.y, b.y, t) * view.z + view.y
+                    if (dentro(px, py, 2.0, 2.0)) return true }
+            }
         }
         return false
     }
@@ -990,6 +1014,13 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Muestra u oculta las cotas de todo el plano (se guarda en las preferencias). */
     fun alternarCotas() { prefs.cotas = !prefs.cotas; alPrefs(prefs); alUi(); render() }
+
+    /** 2.6: muestra u oculta las áreas de los cuartos (como las cotas: ocultas, se ve solo la del cuarto elegido). */
+    fun alternarAreas() { prefs.areas = !prefs.areas; alPrefs(prefs); alUi(); render() }
+
+    /** Si se dibuja el área (y el closet) del local [L]: todas, o con las áreas ocultas solo la del trazo o cuarto elegido. */
+    fun areaDe(L: Local): Boolean = prefs.areas || (L.forma?.id ?: L.cuarto?.dueno).let { it != null && it == selId } ||
+        (selCuarto != null && L.cuarto != null && dentroDe(selCuarto!!, L.cuarto.linea))
 
     /** Vista con la que se pintó el búfer por última vez (para mover el búfer en gestos). */
     var rv: Vista? = null
@@ -1179,16 +1210,66 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         shapes = shapes.filter { it !== s }.toMutableList(); if (selId == s.id) selId = null; changed()
     }
 
+    /**
+     * 2.6 recorte (como TRIM de AutoCAD, con la goma): si el gesto empieza sobre una punta que se pasa de otro trazo
+     * («colita»), en todo ese gesto la goma solo quita colitas, y nunca el muro que cruzan. null = el gesto aún no tocó
+     * nada; true = recorta; false = borrar por partes como siempre.
+     */
+    private var gomaRecorta: Boolean? = null
+    private var consejoRecorte = false
+    var recortesGesto = 0; private set
+
     /** Borrar por partes (§6.2): quita el pedazo del lado tocado entre los cruces más cercanos. */
     private fun borrarParte(p: Pt) {
-        val (s, j) = hitLado(p.x, p.y) ?: return
+        val w = toW(p)
+        val (s, j) = (if (gomaRecorta == true) hitColita(p.x, p.y) else hitLado(p.x, p.y)) ?: return
+        if (gomaRecorta == null) gomaRecorta = esColita(s, j, w)
         if (!erased) { commit(); erased = true }
         conVanos {
-            val piezas = recortar(s, j, toW(p), shapes) { nextId++ }
+            val piezas = recortar(s, j, w, shapes) { nextId++ }
             val k = shapes.indexOf(s); shapes.removeAt(k); shapes.addAll(k, piezas)
+            // al recortar una L (las dos puntas pasadas), los dos trazos que ahora se tocan punta con punta se sueldan:
+            // la esquina queda limpia, como un trazo de dos lados
+            // (weld busca en shapes: la pieza se saca antes para que no se suelde consigo misma)
+            if (gomaRecorta == true) for (q in piezas) { val i = shapes.indexOf(q); if (i < 0) continue
+                shapes.removeAt(i); val u = weld(q); shapes.add(Js.min(i.toDouble(), shapes.size.toDouble()).toInt(), u) }
         }
+        if (gomaRecorta == true) { recortesGesto++
+            if (!consejoRecorte) { consejoRecorte = true; alAviso("Recorte: la goma quita solo la punta que se pasa, el muro se queda") } }
         if (selId == s.id) selId = null
         changed()
+    }
+
+    /** El lado más cercano (como [hitLado]) que sea una colita: una punta suelta que se pasa de otro trazo. */
+    private fun hitColita(x: Double, y: Double): Pair<Forma, Int>? {
+        val w = toW(Pt(x, y)); val tol = 16 / view.z; var best: Pair<Forma, Int>? = null; var bd = tol
+        for (s in shapes) { if (s.closed) continue
+            for (j in listOf(0, segN(s) - 1).distinct()) { val d = distBanda(s, j, w); if (d < bd && esColita(s, j, w)) { bd = d; best = s to j } } }
+        return best
+    }
+
+    /**
+     * ¿El pedazo del lado j de s que toca w es una colita? Llega a una punta del trazo abierto que no toca nada, y su
+     * otro extremo es un cruce o una unión con otro trazo. Un trazo suelto entero, o un pedazo entre dos cruces, no lo es.
+     */
+    fun esColita(s: Forma, j: Int, w: Pt): Boolean {
+        if (s.closed) return false
+        val m = segN(s)
+        val (t0, t1) = tramo(s, j, w, shapes)
+        val inicio = j == 0 && t0 <= 0.0
+        val fin = j == m - 1 && t1 >= 1.0
+        if (inicio == fin) return false
+        val E = if (inicio) s.pts[0] else s.pts[s.pts.size - 1]
+        if (tocaOtro(s, E)) return false
+        return if (inicio) t1 < 1.0 || tocaOtro(s, s.pts[1]) else t0 > 0.0 || tocaOtro(s, s.pts[j])
+    }
+
+    /** ¿P está sobre otro trazo (en un vértice o dentro de un lado)? */
+    private fun tocaOtro(s: Forma, P: Pt): Boolean {
+        for (h in shapes) { if (h === s) continue
+            if (h.pts.any { D(it, P) < 1e-4 }) return true
+            for (k in 0 until segN(h)) if (nearOnSeg(h, k, P).d < 1e-4) return true }
+        return false
     }
 
     /** Doble toque con el borrador: borra el trazo completo (deshace el pedazo del primer toque). */
@@ -1227,7 +1308,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             return
         }
         if (tool == "erase") {
-            mode = "erase"; erased = false; downAt = p; borradorLejos = false
+            mode = "erase"; erased = false; downAt = p; borradorLejos = false; gomaRecorta = null; recortesGesto = 0
             if (!compat && dobleToqueBorrador(p)) return
             erase(p); return
         }

@@ -247,9 +247,9 @@ class BotonChico(ctx: Context, val t: String, a: () -> Unit) : Control(ctx, t) {
  * Exportar · Vista · Hoja · Ajustes. Lo de la vista se cambia aquí mismo; exportar es un toque.
  */
 class PanelMenu(ctx: Context, titulo: String, sub: String,
-                hayDwg: Boolean, hayFotos: Boolean, cotas: Boolean, totales: Boolean, calco: String, clase: String,
+                hayDwg: Boolean, hayFotos: Boolean, cotas: Boolean, areas: Boolean, totales: Boolean, calco: String, clase: String,
                 alExportar: (String, Boolean) -> Unit, alPdf: () -> Unit, alFotos: () -> Unit,
-                alCotas: (Boolean) -> Unit, alTotales: (Boolean) -> Unit, alCalco: () -> Unit, alEncuadrar: () -> Unit,
+                alCotas: (Boolean) -> Unit, alAreas: (Boolean) -> Unit, alTotales: (Boolean) -> Unit, alCalco: () -> Unit, alEncuadrar: () -> Unit,
                 alClase: (String) -> Unit, alVaciar: () -> Unit, alAjustes: () -> Unit, alCerrar: () -> Unit) : Tarjeta(ctx) {
     init {
         setPadding(0, dp(4), 0, dp(6))
@@ -267,6 +267,8 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
         col.addView(Ui.titulo(ctx, "Vista"))
         val sc = Interruptor(ctx, "Cotas").apply { encendido = cotas; alCambiar = alCotas }
         col.addView(Ui.fila(ctx, "Cotas", "Ocultas: al tocar un trazo se ven las suyas", sc, false))
+        val sa = Interruptor(ctx, "Áreas").apply { encendido = areas; alCambiar = alAreas }
+        col.addView(Ui.fila(ctx, "Áreas", "Ocultas: al tocar un cuarto se ve la suya", sa, true))
         val st = Interruptor(ctx, "Cotas totales").apply { encendido = totales; alCambiar = alTotales }
         col.addView(Ui.fila(ctx, "Cotas totales", "Ancho y alto completos de lo que no es rectángulo", st, true))
         col.addView(Ui.filaNav(ctx, "calco", "Calco de otra hoja", calco, true, alCalco))

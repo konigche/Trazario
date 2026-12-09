@@ -28,7 +28,7 @@ Y transmite esta regla: si delegas trabajo a otra sesión o dejas instrucciones 
 3. `docs/MEJORAS_TINTA_2.1.md` si vas a tocar el lápiz, la tinta o el refresco (M2–M15).
 4. `HANDOFF.md` (modelo de datos y decisiones del prototipo web) y `docs/MIGRACION_KOTLIN.md` (plan del port) solo como fondo.
 
-**`main` está atrasada.** El código Android vive en ramas `claude/...`; parte de la más nueva que diga la tabla de ramas de la bitácora.
+`main` tiene hasta 2.5. Lo más nuevo puede estar en una rama `claude/...` con PR abierto: parte de la más nueva que diga la tabla de ramas de la bitácora.
 
 ## Reglas que no se negocian
 - Interfaz, comentarios, commits y documentación en **español** (México), sin jerga de programación hacia Rafael.

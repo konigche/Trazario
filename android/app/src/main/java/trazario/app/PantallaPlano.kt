@@ -187,6 +187,8 @@ class PantallaPlano(
         pl.alGuardar = { guardarPronto() }
         pl.alPrefs = { acciones.prefsCambiadas(it) }
         plano.zonasExcluidas = { zonas() }
+        // M16: la pasada de calidad repinta solo los menús visibles (y lo que llevan dentro)
+        plano.alMenusNitidos = { for (v in listOfNotNull(pHist, pTop, pMenu, pZoom, barra, teclado, popover, capa, visor, aviso)) if (v.visibility == VISIBLE) invalidarTodo(v) }
         plano.permitirViwoods = prefs.tinta != "basica"
         plano.alListo = { arrancar() }
         plano.alClicBoton = { acc -> clicBoton(acc) }
@@ -254,7 +256,11 @@ class PantallaPlano(
     var esEjemplo = false
 
     // ---------- estado → controles (ui() de la web) ----------
+    /** M16: invalida una vista y todo lo que lleva dentro. */
+    private fun invalidarTodo(v: View) { v.invalidate(); if (v is ViewGroup) for (i in 0 until v.childCount) invalidarTodo(v.getChildAt(i)) }
+
     fun actualizar() {
+        plano.nitidezPronto()
         val e = pl.estadoUi()
         for ((t, b) in herramientas) b.activo = e.tool == t
         for (b in grosores) b.activo = Js.abs(b.th - e.grosorActivo) < 1e-6
@@ -326,11 +332,12 @@ class PantallaPlano(
         val nombre = "${libreta.nombre} - ${hoja.nombre}"
         val v: View = when (tipo) {
             "menu" -> PanelMenu(context, hoja.nombre, "${libreta.nombre} · " + when (hoja.clase) { "alzado" -> "alzado"; "corte" -> "corte"; else -> "planta" },
-                Exportar.hayDwg, pl.elems.any { it.tipo == "nota" && it.foto.isNotEmpty() }, pl.prefs.cotas, pl.prefs.totales, nombreCalco(), hoja.clase,
+                Exportar.hayDwg, pl.elems.any { it.tipo == "nota" && it.foto.isNotEmpty() }, pl.prefs.cotas, pl.prefs.areas, pl.prefs.totales, nombreCalco(), hoja.clase,
                 alExportar = { f, compartir -> cerrarYActualizar(); acciones.exportar(pl, nombre, f, compartir) },
                 alPdf = { cerrarPopover(); alternarPopover("pdf") },
                 alFotos = { cerrarYActualizar(); compartirFotos(nombre) },
                 alCotas = { if (it != pl.prefs.cotas) pl.alternarCotas() },
+                alAreas = { if (it != pl.prefs.areas) pl.alternarAreas() },
                 alTotales = { pl.prefs.totales = it; acciones.prefsCambiadas(pl.prefs); pl.render() },
                 alCalco = { cerrarPopover(); alternarPopover("calco") },
                 alEncuadrar = { cerrarYActualizar(); encuadrar() },
