@@ -85,7 +85,8 @@ object Ui {
 class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean, estadoTinta: String,
                    val alCambiar: (Prefs) -> Unit, val alHojaNueva: () -> Unit, val alCotas: () -> Unit, val alRegistro: () -> Unit,
                    val alCotas2: () -> Unit = {}, calco: String? = null, val alCalco: () -> Unit = {},
-                   laser: String? = null, laserConectado: Boolean = false, val alLaser: () -> Unit = {}) : Tarjeta(ctx) {
+                   laser: String? = null, laserConectado: Boolean = false, val alLaser: () -> Unit = {},
+                   respaldo: Boolean = false, val alCarpeta: () -> Unit = {}, val alRespaldar: () -> Unit = {}) : Tarjeta(ctx) {
     private var filaLaser: LinearLayout? = null
     private val kOut = Ui.texto(ctx, "${prefs.k.toInt()}%", 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
     private var detalleTinta: TextView? = null
@@ -131,6 +132,19 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
             filaLaser = f; armarLaser(laser, laserConectado)
             col.addView(f)
             col.addView(nota("Leica DISTO o Bosch GLM con Bluetooth. Con una cota abierta, cada medida del láser se escribe sola y pasa al lado siguiente."))
+        }
+
+        if (respaldo) {
+            col.addView(Ui.titulo(ctx, "Respaldo en la nube"))
+            val hay = prefs.respaldo.isNotEmpty()
+            col.addView(Ui.fila(ctx, if (hay) "Carpeta" else "Sin carpeta", if (hay) prefs.respaldoNombre.ifEmpty { "Carpeta elegida" } else "Elige una carpeta de Drive, OneDrive o Dropbox", null, false))
+            col.addView(Ui.boton(ctx, if (hay) "Cambiar carpeta" else "Elegir carpeta", "nube", Estilo.INK, alCarpeta))
+            if (hay) {
+                val auto = Interruptor(ctx, "Respaldar al salir de la hoja").apply { encendido = prefs.respaldoAuto; alCambiar = { prefs.respaldoAuto = it; this@PanelAjustes.alCambiar(prefs) } }
+                col.addView(Ui.fila(ctx, "Al salir de la hoja", "Sube solo lo que cambió", auto, true))
+                col.addView(Ui.boton(ctx, "Respaldar esta libreta ahora", "share", Estilo.INK, alRespaldar))
+            }
+            col.addView(nota("En la carpeta queda Trazario/<libreta> con el DXF, DWG y PDF de cada hoja para abrir en la PC, y los datos y fotos para recuperar la libreta."))
         }
 
         if (mostrarTintaViwoods) {

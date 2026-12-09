@@ -40,6 +40,7 @@ class PantallaLibretas(ctx: Context, private val L: Libretas, private val accion
         fun abrirHoja(l: Libretas.InfoLibreta, hojaId: String)
         fun exportarHoja(l: Libretas.InfoLibreta, hojaId: String, formato: String, compartir: Boolean)
         fun exportarLibreta(l: Libretas.InfoLibreta, formato: String)
+        fun respaldar(lid: String, manual: Boolean)
     }
 
     private val h = Handler(Looper.getMainLooper())
@@ -131,6 +132,7 @@ class PantallaLibretas(ctx: Context, private val L: Libretas, private val accion
         ops.add(Triple("Duplicar", "doc", { cerrarCapa(); L.duplicarLibreta(l.id); avisar("Libreta duplicada"); refrescar() }))
         ops.add(Triple("Exportar todas las hojas (DXF)", "share", { cerrarCapa(); acciones.exportarLibreta(l, "dxf") }))
         if (Exportar.hayDwg) ops.add(Triple("Exportar todas las hojas (DWG)", "share", { cerrarCapa(); acciones.exportarLibreta(l, "dwg") }))
+        ops.add(Triple("Respaldar en la nube", "nube", { cerrarCapa(); acciones.respaldar(l.id, true) }))
         ops.add(Triple("Borrar", "trash", { cerrarCapa(); L.borrarLibreta(l.id); avisar("Libreta en la papelera · 30 días para recuperarla"); mostrarInicio() }))
         mostrarCapa(Menu(context, l.nombre, ops, peligrosa = "Borrar"))
     }

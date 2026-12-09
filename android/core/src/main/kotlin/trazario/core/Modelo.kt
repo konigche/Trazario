@@ -96,6 +96,10 @@ data class Prefs(
     var barra: Boolean = true,
     /** Cotas totales de los locales (ancho y alto completos) cuando ningún lado las da. */
     var totales: Boolean = true,
+    /** Carpeta de respaldo (URI de árbol de documentos de Android) y su nombre para mostrar; vacío = sin respaldo. */
+    var respaldo: String = "", var respaldoNombre: String = "",
+    /** Respaldar al salir de una hoja que cambió (si no, solo a mano desde la libreta). */
+    var respaldoAuto: Boolean = true,
 )
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

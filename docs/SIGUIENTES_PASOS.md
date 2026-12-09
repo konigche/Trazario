@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **1.9** (versionCode 10) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **2.0** (versionCode 11) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela junto con `HANDOFF.md` (modelo de datos y decisiones de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
 
@@ -49,7 +49,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - `PantallaPlano.kt`: pastillas flotantes (historial, herramientas, documento, zoom, selección), popovers, teclado, aviso, maquetación.
 - `Controles.kt`, `Estilo.kt` (colores, iconos SVG propios), `Ajustes.kt` (tarjetas, filas, Ajustes), `Teclado.kt`, `PantallaLibretas.kt` (inicio tipo libreta), `Tinta.kt` (puente por reflexión a `ENoteSetting` y `Registro`), `Medidor.kt` (tiempos por trazo al registro), `Exportar.kt`.
 
-### 1.3 Lo que ya funciona (1.9)
+### 1.3 Lo que ya funciona (2.0)
 
 - Trazo a mano alzada → rectas y curvas, orto, corrección ajustable.
 - Muros 10–30 cm, línea de referencia interior/eje/exterior (por defecto interior), por trazo o **solo un muro**.
@@ -65,6 +65,9 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **Insertar** (1.9, botón ⊕ junto al borrador): nota o foto (pin numerado; cámara o galería), eje con globo (se traza con el lápiz; letra o número solo; cotas entre ejes paralelos), nivel N.P.T. con el teclado flotante y 18 símbolos. Elegido, se arrastra con el lápiz, se gira 90°, se repite o se borra.
 - **Calco** (1.9, en Ajustes): otra hoja de la libreta en gris debajo, para levantar la planta alta sobre la baja.
 - **Distanciómetro láser** (1.9, en Ajustes): Leica DISTO o Bosch GLM por Bluetooth. Con una cota abierta, la medida se escribe sola y pasa al lado siguiente. **Sin probar con un láser real.**
+- **PDF a escala** (2.0, Exportar → PDF a escala…): Carta, Doble carta o A3; 1:50, 1:75, 1:100 o 1:200 (propone la mayor que cabe); cuadro con proyecto, hoja, fecha, escala, levantó, barra gráfica y tabla de áreas.
+- **Amueblar** (2.0, con un local elegido): catálogo por espacio (recámara, sala, comedor, cocina, baño, closet, vestíbulo, terraza, cochera). El mueble se pega al muro más cercano, gira, se repite y se mide con el teclado flotante. Los módulos de closet suman un "área de closet" aparte en el local y en el cuadro de áreas.
+- **Respaldo en la nube** (2.0, en Ajustes o en el menú de la libreta): carpeta elegida con el selector de Android (Drive, OneDrive, Dropbox). Al salir de la hoja sube solo lo que cambió.
 - Libretas con hojas, papelera, miniaturas.
 - Exportar DXF y DWG (guardar o compartir), con capas PUERTAS, VENTANAS y LOCALES y cuadro de áreas a la derecha del plano.
 - Tinta rápida de Viwoods, sin parpadeos, con defensa contra toques fantasma.
@@ -338,6 +341,11 @@ Hace el levantamiento más rápido y más completo.
 - **Plantas:** una libreta = un proyecto; cada hoja puede marcarse como "Planta baja", "Planta alta"… y se puede ver la planta de abajo en gris como calco (pintar la otra hoja con alfa en el bitmap, sin tocar el modelo).
 
 ### Bloque 3 · Entrega y proyecto (prioridad normal)
+
+> **Hecho en 2.0.** Cómo quedó:
+> - PDF (`Impresion.kt` en el núcleo, `Pdf.kt` en la app): `Impresion.componer` acomoda el plano en la hoja (horizontal si el plano es más ancho) con 1 m = 1000/escala mm; `Plano.impresion = true` quita la cuadrícula y la barra de escala de pantalla. `ImpresionTest` comprueba la escala exacta.
+> - Amueblado (`Muebles.kt`): cada mueble es un `Elemento` tipo `mueble` con `clave`, `ancho` y `fondo` (editables con el teclado, campos `anc`/`fon`). Catálogo `Muebles.ESPACIOS`; el dibujo es una función `(ancho, fondo) -> trazos`, así que se estira bien al cambiar medidas. `Plano.pegarAMuro` lo pega de espaldas a la cara del muro más cercano (0.7 m). El closet se hizo como módulos (closet con tubo, cajonera, entrepaños, zapatera) en vez de un polígono aparte: su área (`Plano.areaClosets`) se reporta aparte en el local y en el cuadro de áreas. DXF: `MOBILIARIO` (8) y `CLOSET` (32), como polilíneas (el DWG aún no tiene `INSERT`).
+> - Respaldo (`Respaldo.kt` en el núcleo, `Nube.kt` en la app): en la carpeta elegida queda `Trazario/<Libreta>/` con `<Hoja>.dxf/.dwg/.pdf` (PDF en Doble carta a la mejor escala) y `datos/` (libreta.json, hojas JSON y fotos) para recuperar. Es incremental: `datos/respaldo/<libreta>.json` guarda la firma de lo ya escrito en ese destino; si cambia la carpeta o la versión de la app, se vuelve a escribir lo necesario. Borra solo archivos que él mismo escribió (hoja renombrada o borrada). Corre en su propio hilo al volver a la libreta y al salir de la app (`onStop`) si "Al salir de la hoja" está encendido, o a mano; nunca periódico. Falta: **recuperar una libreta desde el respaldo** (leer `datos/` con `ACTION_OPEN_DOCUMENT_TREE`). `RespaldoTest` cubre lo incremental.
 
 #### 9. Exportar PDF a escala con cuadro de datos
 - **Uso:** Exportar → PDF → escala (1:50, 1:75, 1:100) y hoja (Carta, Doble carta, A3). Cuadro de datos simple: proyecto, plano, fecha, escala, levantó.

@@ -48,6 +48,9 @@ class PantallaPlano(
         fun alternarLaser()
         fun laserConectado(): Boolean
         fun estadoLaser(): String
+        /** Respaldo en la nube: elegir la carpeta (selector de Android) y respaldar una libreta. */
+        fun elegirCarpetaRespaldo()
+        fun respaldar(lid: String, manual: Boolean)
     }
 
     companion object {
@@ -297,7 +300,9 @@ class PantallaPlano(
                 alRegistro = { cerrarPopover(); actualizar(); acciones.compartirRegistro() },
                 calco = nombreCalco(), alCalco = { cerrarPopover(); alternarPopover("calco") },
                 laser = acciones.estadoLaser(), laserConectado = acciones.laserConectado(),
-                alLaser = { acciones.alternarLaser(); panelAjustes?.estadoLaser(acciones.estadoLaser(), acciones.laserConectado()) }).also { panelAjustes = it }
+                alLaser = { acciones.alternarLaser(); panelAjustes?.estadoLaser(acciones.estadoLaser(), acciones.laserConectado()) },
+                respaldo = true, alCarpeta = { cerrarPopover(); actualizar(); acciones.elegirCarpetaRespaldo() },
+                alRespaldar = { cerrarPopover(); actualizar(); guardarAhora { acciones.respaldar(libreta.id, true) } }).also { panelAjustes = it }
             "exportar" -> {
                 val n = "${libreta.nombre} - ${hoja.nombre}"
                 val ops = ArrayList<Triple<String, String?, () -> Unit>>()

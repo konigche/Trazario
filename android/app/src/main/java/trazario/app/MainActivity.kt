@@ -25,9 +25,16 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
     private lateinit var inicio: PantallaLibretas
     private var plano: PantallaPlano? = null
     private val io = Executors.newSingleThreadExecutor()
+    /** El respaldo va en su propio hilo: la nube puede tardar y no debe frenar el guardado. */
+    private val nube = Executors.newSingleThreadExecutor()
+    private val respaldo by lazy { trazario.core.Respaldo(L) }
+    /** Libreta por respaldar en cuanto se elija la carpeta. */
+    private var respaldarTras: String? = null
+    /** Para avisar una sola vez si el respaldo automático falla. */
+    private var avisoFalla = false
     private var pendiente: Pair<ByteArray, String>? = null
 
-    companion object { private const val GUARDAR = 41; private const val FOTO = 42; private const val PERMISOS_LASER = 43 }
+    companion object { private const val GUARDAR = 41; private const val FOTO = 42; private const val PERMISOS_LASER = 43; private const val CARPETA = 44 }
     private val laser by lazy { Distanciometro(this).apply {
         alMedir = { m -> plano?.let { p -> p.pl.medidaLaser(m); p.actualizar() } }
         alEstado = { e -> plano?.estadoLaser(e) }
@@ -95,7 +102,9 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         val lid = plano?.libreta?.id
         inicio.visibility = View.VISIBLE
         // la miniatura se pinta con lo guardado: se refresca cuando termina de escribirse
-        cerrarHoja { if (lid != null) inicio.abrirLibreta(lid) else inicio.refrescar() }
+        cerrarHoja {
+            if (lid != null) { inicio.abrirLibreta(lid); if (prefs.respaldoAuto) respaldar(lid, false) } else inicio.refrescar()
+        }
     }
 
     @Deprecated("Atrás del sistema")
@@ -112,6 +121,8 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
     }
 
     override fun onPause() { super.onPause(); plano?.pausar(); if (laser.conectado || laser.direccion != null) laser.desconectar(olvidar = false) }
+    // Al salir de la app con una hoja abierta (apagar la pantalla, cambiar de app) también se respalda lo que cambió.
+    override fun onStop() { super.onStop(); val p = plano ?: return; if (prefs.respaldoAuto && prefs.respaldo.isNotEmpty()) p.guardarAhora { respaldar(p.libreta.id, false) } }
     override fun onResume() { super.onResume(); plano?.reanudar(); if (laser.direccion != null && permisosLaser().isEmpty()) laser.reconectar() }
 
     // ---------- distanciómetro ----------
@@ -142,6 +153,81 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
     }
 
     override fun prefsCambiadas(p: Prefs) { prefs = p.copy(); val c = prefs; io.execute { L.guardarPrefs(c) } }
+
+    // ---------- respaldo en la nube ----------
+    override fun elegirCarpetaRespaldo() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        try { @Suppress("DEPRECATION") startActivityForResult(i, CARPETA) }
+        catch (e: Exception) { Registro.log("Sin selector de carpetas: $e"); respaldarTras = null; avisar("Este equipo no permite elegir carpetas") }
+    }
+
+    private fun carpetaElegida(res: Int, data: Intent?) {
+        val lid = respaldarTras; respaldarTras = null
+        val uri = data?.data
+        if (res != RESULT_OK || uri == null) return
+        val f = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try { contentResolver.takePersistableUriPermission(uri, f) }
+        catch (e: Exception) { Registro.log("Permiso de carpeta falló: $e"); avisar("No se pudo usar esa carpeta"); return }
+        // soltar el permiso de la carpeta anterior
+        if (prefs.respaldo.isNotEmpty() && prefs.respaldo != uri.toString())
+            try { contentResolver.releasePersistableUriPermission(android.net.Uri.parse(prefs.respaldo), f) } catch (_: Exception) {}
+        val nombre = nombreCarpeta(uri)
+        prefs.respaldo = uri.toString(); prefs.respaldoNombre = nombre
+        plano?.pl?.prefs?.let { it.respaldo = prefs.respaldo; it.respaldoNombre = nombre }
+        val c = prefs.copy(); io.execute { L.guardarPrefs(c) }
+        nube.execute { respaldo.olvidar() }
+        Registro.log("Carpeta de respaldo: $nombre")
+        if (lid != null) respaldar(lid, true)
+        else plano?.let { p -> p.guardarAhora { respaldar(p.libreta.id, true) } } ?: avisar("Respaldo en $nombre")
+    }
+
+    /** "Drive · Obras": la app de la carpeta y el nombre de la carpeta. */
+    private fun nombreCarpeta(uri: android.net.Uri): String {
+        val app = try { packageManager.resolveContentProvider(uri.authority ?: "", 0)?.loadLabel(packageManager)?.toString() } catch (_: Exception) { null }
+        val doc = try {
+            val d = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri))
+            contentResolver.query(d, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (_: Exception) { null }
+        return listOfNotNull(app, doc).distinct().joinToString(" · ").ifEmpty { "Carpeta elegida" }
+    }
+
+    /** Respalda una libreta (lo que cambió). A mano avisa siempre; el automático solo si falla. */
+    override fun respaldar(lid: String, manual: Boolean) {
+        if (prefs.respaldo.isEmpty()) { if (manual) { respaldarTras = lid; elegirCarpetaRespaldo() }; return }
+        val destino = prefs.respaldo; val nombre = prefs.respaldoNombre.ifEmpty { "la nube" }
+        val formatos = listOfNotNull("dxf", if (Exportar.hayDwg) "dwg" else null, "pdf")
+        if (manual) avisar("Respaldando…")
+        nube.execute {
+            val m = try {
+                val p = respaldo.plan(lid, destino, formatos, BuildConfig.VERSION_CODE.toString()) { pl, lib, hoja, f ->
+                    if (f == "pdf") { val h = trazario.core.Impresion.HOJAS[1]; Pdf.bytes(pl, h, trazario.core.Impresion.mejorEscala(pl, h), lib, hoja) }
+                    else Exportar.bytes(pl, f)
+                }
+                when {
+                    p == null -> null
+                    p.vacio -> if (manual) "Ya estaba respaldada en $nombre" else null
+                    else -> {
+                        val r = Nube(contentResolver, android.net.Uri.parse(destino)).respaldar(respaldo, p, destino)
+                        Registro.log("Respaldo ${p.carpeta}: ${r.escritos} escritos, ${r.borrados} borrados, ${r.fallas} fallas")
+                        when {
+                            r.fallas == 0 -> { avisoFalla = false; if (manual) "Respaldada en $nombre · ${r.escritos} ${if (r.escritos == 1) "archivo" else "archivos"}" else null }
+                            r.primeraFalla?.contains("SecurityException") == true -> "Sin permiso para la carpeta de respaldo: elígela otra vez en Ajustes"
+                            else -> "El respaldo quedó a medias (${r.fallas} sin subir); se reintenta al salir de la hoja"
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                Registro.log("Respaldo falló: $e")
+                if (e is SecurityException) "Sin permiso para la carpeta de respaldo: elígela otra vez en Ajustes" else "No se pudo respaldar"
+            }
+            if (m != null) runOnUiThread {
+                val falla = !m.startsWith("Respaldada") && !m.startsWith("Ya estaba")
+                if (manual || !avisoFalla) avisar(m)
+                if (falla && !manual) avisoFalla = true
+            }
+        }
+    }
 
     // ---------- exportar ----------
     override fun exportar(pl: Plano, nombre: String, formato: String, compartir: Boolean) {
@@ -214,6 +300,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(req, res, data)
         if (req == FOTO) { fotoLista(res, data); return }
+        if (req == CARPETA) { carpetaElegida(res, data); return }
         if (req != GUARDAR) return
         val (datos, formato) = pendiente ?: return; pendiente = null
         val uri = data?.data ?: return

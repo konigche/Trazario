@@ -64,6 +64,7 @@ object Formato {
     fun prefsJson(p: Prefs): String = JsonMin.write(linkedMapOf(
         "k" to p.k, "orto" to p.orto, "finger" to p.finger, "anc" to p.anc, "ref" to p.ref, "ajuste" to p.ajuste, "tinta" to p.tinta,
         "cotas" to p.cotas, "barra" to p.barra, "totales" to p.totales,
+        "respaldo" to p.respaldo, "respaldoNombre" to p.respaldoNombre, "respaldoAuto" to p.respaldoAuto,
     ))
 
     // ---------- leer (valida y repara) ----------
@@ -164,6 +165,9 @@ object Formato {
         (o["cotas"] as? Boolean)?.let { p.cotas = it }
         (o["barra"] as? Boolean)?.let { p.barra = it }
         (o["totales"] as? Boolean)?.let { p.totales = it }
+        (o["respaldo"] as? String)?.let { if (it.startsWith("content://")) p.respaldo = it }
+        (o["respaldoNombre"] as? String)?.let { p.respaldoNombre = it.take(120) }
+        (o["respaldoAuto"] as? Boolean)?.let { p.respaldoAuto = it }
         return p
     }
 }
