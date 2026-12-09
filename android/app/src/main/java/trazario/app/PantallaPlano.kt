@@ -61,8 +61,11 @@ class PantallaPlano(
         .map { (t, e) -> BotonGrosor(ctx, t, e.first, e.second) }
     private val refs = listOf(BotonRef(ctx, "i", "Int", "Referencia en la cara interior"), BotonRef(ctx, "c", "Eje", "Referencia en el eje"), BotonRef(ctx, "e", "Ext", "Referencia en la cara exterior"))
     private val bMuro = BotonMuro(ctx)
+    /** Recoge o despliega la barra (en tableta): recogida queda como la del celular, con el botón de muro. */
+    private val bBarra = BotonIcono(ctx, "recoger", "Recoger la barra")
     private val pTop = Pastilla(ctx)
     // documento y zoom
+    private val bCotas = BotonIcono(ctx, "cotas", "Ocultar cotas")
     private val bAjustes = BotonIcono(ctx, "sliders", "Ajustes")
     private val bExportar = BotonIcono(ctx, "share", "Exportar DXF o DWG")
     private val pDoc = Pastilla(ctx)
@@ -93,8 +96,16 @@ class PantallaPlano(
         for (b in grosores) b.alTocar = { pl.elegirGrosor(b.th); grosorSesion = pl.curTh; actualizar() }
         for (b in refs) b.alTocar = { pl.elegirRef(b.ref); if (pl.sel() == null && pl.ed == null) { pl.prefs.ref = b.ref; acciones.prefsCambiadas(pl.prefs) }; actualizar() }
         bMuro.alTocar = { alternarPopover("muro") }
+        bBarra.alTocar = {
+            if (popoverTipo == "muro") cerrarPopover()
+            pl.prefs.barra = !pl.prefs.barra; acciones.prefsCambiadas(pl.prefs); armarHerramientas(celular); actualizar()
+        }
         armarHerramientas(false)
-        pDoc.addView(bAjustes); pDoc.addView(bExportar)
+        bCotas.alTocar = {
+            pl.alternarCotas()
+            if (!pl.prefs.cotas) aviso.mostrar("Cotas ocultas · toca un trazo para ver las suyas")
+        }
+        pDoc.addView(bCotas); pDoc.addView(bAjustes); pDoc.addView(bExportar)
         val zOut = BotonIcono(ctx, "minus", "Alejar"); val fit = BotonIcono(ctx, "fit", "Encuadrar"); val zIn = BotonIcono(ctx, "plus", "Acercar")
         pZoom.addView(zOut); pZoom.addView(fit); pZoom.addView(zIn)
         zOut.alTocar = { pl.alejar() }; zIn.alTocar = { pl.acercar() }; fit.alTocar = { pl.fit() }
@@ -121,16 +132,24 @@ class PantallaPlano(
         plano.alListo = { arrancar() }
     }
 
+    /** Barra compacta: en el celular siempre; en tableta cuando el usuario la recoge. */
+    private val compacta get() = celular || !pl.prefs.barra
+
     private fun armarHerramientas(cel: Boolean) {
         celular = cel
         pTop.removeAllViews()
         for ((_, b) in herramientas) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
         pTop.addView(Divisor(context))
-        if (cel) pTop.addView(bMuro)
+        if (compacta) pTop.addView(bMuro)
         else {
             for (b in grosores) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
             pTop.addView(Divisor(context))
             for (b in refs) { (b.parent as? ViewGroup)?.removeView(b); pTop.addView(b) }
+        }
+        if (!cel) {
+            bBarra.icono = if (pl.prefs.barra) "recoger" else "desplegar"
+            bBarra.contentDescription = if (pl.prefs.barra) "Recoger la barra" else "Desplegar la barra"
+            bBarra.invalidate(); pTop.addView(bBarra)
         }
     }
 
@@ -164,6 +183,8 @@ class PantallaPlano(
         selTxt.visibility = if (celular && e.modoSel != "punto") GONE else VISIBLE
         bBorrar.visibility = if (e.modoSel == "punto" && !e.puedeBorrarPunto) GONE else VISIBLE
         bBorrar.contentDescription = when (e.modoSel) { "punto" -> "Borrar punto"; else -> "Borrar trazo" }
+        val ic = if (pl.prefs.cotas) "cotas" else "cotasNo"
+        if (bCotas.icono != ic) { bCotas.icono = ic; bCotas.contentDescription = if (pl.prefs.cotas) "Ocultar cotas" else "Mostrar cotas"; bCotas.invalidate() }
         bAjustes.activo = popoverTipo == "ajustes"; bExportar.activo = popoverTipo == "exportar"
         val t = pl.teclado()
         if (pl.padVisible && t != null) {
@@ -172,8 +193,12 @@ class PantallaPlano(
             ultimoAviso = t.aviso
         } else { teclado.visibility = GONE; ultimoAviso = null }
         if (!pl.popVisible && popover != null) cerrarPopover()
-        requestLayout()
+        // batería: solo se vuelve a maquetar si cambió algo que mueve controles
+        // (la visibilidad y los textos de cada control ya piden maquetar por su cuenta)
+        val clave = Triple(pl.padPos, popoverTipo, pl.prefs.barra)
+        if (clave != ultimaClave) { ultimaClave = clave; requestLayout() }
     }
+    private var ultimaClave: Any? = null
     private var ultimoAviso: String? = null
 
     private fun tecla(k: String) {
@@ -199,6 +224,7 @@ class PantallaPlano(
                     if (v != plano.permitirViwoods) { plano.permitirViwoods = v; panelAjustes?.estadoTinta(plano.estadoTinta) }
                 },
                 alHojaNueva = { cerrarPopover(); pl.hojaNueva(); actualizar() },
+                alCotas = { pl.alternarCotas() },
                 alRegistro = { cerrarPopover(); actualizar(); acciones.compartirRegistro() }).also { panelAjustes = it }
             "exportar" -> {
                 val n = "${libreta.nombre} - ${hoja.nombre}"

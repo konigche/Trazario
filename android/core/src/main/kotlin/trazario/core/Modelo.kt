@@ -63,6 +63,10 @@ data class Prefs(
     var ajuste: String = "v",
     /** Tinta: "auto", "viwoods", "rapida" (búfer frontal) o "basica". */
     var tinta: String = "auto",
+    /** Cotas visibles; si están ocultas solo se ven las del trazo elegido o el que se edita. */
+    var cotas: Boolean = true,
+    /** Barra de herramientas desplegada (false = recogida en un botón). */
+    var barra: Boolean = true,
 )
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

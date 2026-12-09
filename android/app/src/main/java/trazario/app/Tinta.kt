@@ -20,10 +20,26 @@ object Registro {
         val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
         archivo = File(dir, "registro.txt").also { f -> if (f.length() > 512 * 1024) f.renameTo(File(dir, "registro-anterior.txt")) }
     }
-    @Synchronized fun log(m: String) {
-        try { archivo?.appendText("${fmt.format(Date())}  $m\n") } catch (_: Exception) {}
+    /** Escribe en un hilo aparte: el disco nunca frena el lápiz ni la aparición del muro al soltar. */
+    private val escritor = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "registro").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
+    fun log(m: String) {
+        val f = archivo ?: return; val cuando = System.currentTimeMillis()
+        try { escritor.execute { try { f.appendText("${fmt.format(Date(cuando))}  $m\n") } catch (_: Exception) {} } } catch (_: Exception) {}
     }
     fun archivo(): File? = archivo
+
+    /** Los cierres de la app quedan en el registro (sin adb ni logcat en la Viwoods, es la única pista). */
+    fun vigilarCierres() {
+        val previo = Thread.getDefaultUncaughtExceptionHandler()
+        if (previo is Vigia) return
+        Thread.setDefaultUncaughtExceptionHandler(Vigia(previo))
+    }
+    private class Vigia(val previo: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(t: Thread, e: Throwable) {
+            try { archivo?.appendText("${fmt.format(Date())}  CIERRE en ${t.name}: ${android.util.Log.getStackTraceString(e).take(4000)}\n") } catch (_: Throwable) {}
+            previo?.uncaughtException(t, e)
+        }
+    }
 }
 
 /**

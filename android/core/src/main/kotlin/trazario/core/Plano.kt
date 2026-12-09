@@ -638,7 +638,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             val P = (if (compat) segPts(a, b, bu, 3 / view.z) else ejeReal(s, true).let { ej -> val (ea, eb, ebu) = segAB(ej, e.i); segPts(ea, eb, ebu, 3 / view.z) }).map { toS(it) }
             c.strokeStyle("rgba(0,0,0,.16)"); c.lineWidth(12 + thAt(s, e.i) * view.z); c.lineCap("round"); c.beginPath(); ringPath(c, P); c.stroke()
         } }
-        for (s in shapes) if (!rapido || s.id == selId) drawDims(c, s)
+        for (s in shapes) if (cotasDe(s)) drawDims(c, s)
         val sh = sel()
         if (sh != null && ed == null) {
             c.strokeStyle("#000"); c.lineWidth(1.0); c.setLineDash(listOf(5.0, 5.0)); c.beginPath(); ringPath(c, dense(sh, 3 / view.z).map { toS(it) })
@@ -665,6 +665,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             c.fillText("Al soltar se vuelve polígono · toca una cota para escribir la medida", W / 2, H / 2 + 22)
         }
     }
+
+    /** Si se dibujan las cotas de [s]: todas, o con las cotas ocultas solo las del trazo elegido o en edición. */
+    fun cotasDe(s: Forma): Boolean = if (rapido) s.id == selId else prefs.cotas || s.id == selId || s.id == ed?.id
+
+    /** Muestra u oculta las cotas de todo el plano (se guarda en las preferencias). */
+    fun alternarCotas() { prefs.cotas = !prefs.cotas; alPrefs(prefs); alUi(); render() }
 
     /** Vista con la que se pintó el búfer por última vez (para mover el búfer en gestos). */
     var rv: Vista? = null
@@ -707,6 +713,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     private val ptrs = LinkedHashMap<Int, Pt>()
     var mode: String? = null; private set
     var stroke: MutableList<Muestra>? = null; private set
+    private var toqueDedo: Pt? = null
     private var penP = false; private var last: Pt? = null; private var pinchD = 0.0; private var pinchM = Pt(0.0, 0.0); private var pinchV = Vista()
     private var dragAntes: List<Double> = emptyList()
     private var dragI = -1; private var downAt: Pt? = null; private var erased = false
@@ -794,11 +801,17 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (popVisible) { popVisible = false; alUi(); return }
         ptrs[id] = p
         if (ptrs.size == 2 && touch) {
+            toqueDedo = null
             if (mode == "draw") { stroke = null; alCancelarTinta(); alPintar() }
             mode = "pinch"; val (a, b) = ptrs.values.toList()
             pinchD = D(a, b); pinchM = Pt((a.x + b.x) / 2, (a.y + b.y) / 2); pinchV = view.copy(); return
         }
-        if (tool == "pan" || boton == 1 || boton == 2 || (touch && !prefs.finger)) { mode = "pan"; last = p; return }
+        if (tool == "pan" || boton == 1 || boton == 2 || (touch && !prefs.finger)) {
+            mode = "pan"; last = p
+            // con el dedo, un toque sin arrastrar abre la cota tocada o elige el trazo (al levantar)
+            toqueDedo = if (!compat && touch && boton == 0 && ptrs.size == 1) p else null
+            return
+        }
         if (tool == "erase") {
             mode = "erase"; erased = false; downAt = p; borradorLejos = false
             if (!compat && dobleToqueBorrador(p)) return
@@ -862,6 +875,17 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             if (sh != null) { commit(); soltar(sh); selId = null; zonaCambio = if (compat) null else zonaCambiada(undoS[undoS.size - 1]); changed() } else render()
         } else if (mode == "drag") { if (!compat) soltarVertice(); changed() }
         else if (mode == "vert") { selPunto = if (selPunto == dragI) null else dragI; selLado = null; ui(); render() }
+        else if (mode == "pan" && toqueDedo != null && ptrs.isEmpty() && D(toqueDedo!!, last ?: toqueDedo!!) < 8) {
+            val q = toqueDedo!!; toqueDedo = null; mode = null
+            val L = hitLabel(q.x, q.y)
+            if (L != null) { openPad(L.id, L.i); return }
+            if (ed != null) closePad(true)
+            val s = hitShape(q.x, q.y)
+            if (s == null) selId = null
+            else if (s.id != selId) { selId = s.id; ladoTocado = ladoCercano(s, q.x, q.y) }
+            else { val j = ladoCercano(s, q.x, q.y); ladoTocado = j; if (selPunto != null) selPunto = null else if (selLado != null && selLado != j) selLado = j else selId = null }
+            ui(); render(); return
+        }
         else if (mode == "pan" || mode == "pinch") { if (ptrs.isEmpty()) render() }
         if (ptrs.isEmpty()) mode = null else if (mode == "pinch" && ptrs.size == 1) { mode = "pan"; last = ptrs.values.first() }
     }

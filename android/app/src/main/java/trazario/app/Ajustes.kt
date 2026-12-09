@@ -41,8 +41,9 @@ object Ui {
     }
 
     /** h3 de la tarjeta: 12px 600 gris, margen 10 18 4. */
-    fun titulo(ctx: Context, t: String) = texto(ctx, t, 12f, Estilo.G1, Estilo.sistemaSemi).apply {
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(18), dp(10), dp(18), dp(4)) }
+    fun titulo(ctx: Context, t: String, seccion: Boolean = true) = texto(ctx, if (seccion) t.uppercase() else t, if (seccion) 11.5f else 12.5f, Estilo.G1, Estilo.sistemaSemi).apply {
+        if (seccion) letterSpacing = .06f
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(18), dp(14), dp(18), dp(4)) }
     }
 
     /** .row: título con detalle pequeño y un control a la derecha; padding 10 18, alto mínimo 50, línea #f2f2f2 entre filas. */
@@ -77,9 +78,12 @@ object Ui {
     }
 }
 
-/** Popover de Ajustes (mismo contenido que la web, más la tinta de Viwoods). */
+/**
+ * Popover de Ajustes, ordenado como los ajustes de iOS: secciones con título corto,
+ * filas con interruptor y una nota gris al pie de la sección (sin cajas ni colores).
+ */
 class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean, estadoTinta: String,
-                   val alCambiar: (Prefs) -> Unit, val alHojaNueva: () -> Unit, val alRegistro: () -> Unit) : Tarjeta(ctx) {
+                   val alCambiar: (Prefs) -> Unit, val alHojaNueva: () -> Unit, val alCotas: () -> Unit, val alRegistro: () -> Unit) : Tarjeta(ctx) {
     private val kOut = Ui.texto(ctx, "${prefs.k.toInt()}%", 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
     private var detalleTinta: TextView? = null
 
@@ -88,11 +92,15 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
         val col = LinearLayout(ctx).apply { orientation = VERTICAL }
         scroll.addView(col)
         addView(scroll, LayoutParams(-1, -2))
-        col.addView(Ui.titulo(ctx, "Trazo"))
+        fun nota(t: String) = Ui.texto(ctx, t, 12.5f, Estilo.G1).apply {
+            setLineSpacing(0f, 1.3f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(2), dp(18), dp(12)) }
+        }
+
+        col.addView(Ui.titulo(ctx, "Dibujo"))
         // rango de corrección
-        val rng = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(dp(18), dp(12), dp(18), dp(14)) }
+        val rng = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(12)) }
         val lab = LinearLayout(ctx).apply { orientation = HORIZONTAL }
-        lab.addView(Ui.texto(ctx, "Corrección del trazo", 15f, Estilo.INK, Estilo.sistemaMedio), LayoutParams(0, -2, 1f)); lab.addView(kOut)
+        lab.addView(Ui.texto(ctx, "Corrección del trazo", 15f), LayoutParams(0, -2, 1f)); lab.addView(kOut)
         rng.addView(lab)
         val d = Deslizador(ctx); d.valor = prefs.k.toInt()
         d.alCambiar = { v -> prefs.k = v.toDouble(); kOut.text = "$v%"; alCambiar(prefs) }
@@ -100,30 +108,30 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
         val ends = LinearLayout(ctx).apply { orientation = HORIZONTAL }
         ends.addView(Ui.texto(ctx, "Respeta tu mano", 12f, Estilo.G1), LayoutParams(0, -2, 1f))
         ends.addView(Ui.texto(ctx, "Geometría limpia", 12f, Estilo.G1))
-        rng.addView(ends, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        rng.addView(ends, LayoutParams(-1, -2).apply { topMargin = dp(6) })
         col.addView(rng)
         val orto = Interruptor(ctx, "Orto").apply { encendido = prefs.orto; alCambiar = { prefs.orto = it; this@PanelAjustes.alCambiar(prefs) } }
-        col.addView(Ui.fila(ctx, "Orto", "Endereza a 0° y 90° lo que ya va casi recto", orto, false))
+        col.addView(Ui.fila(ctx, "Orto", "Endereza a 0° y 90° lo que ya va casi recto", orto, true))
         val dedo = Interruptor(ctx, "Dibujar con el dedo").apply { encendido = prefs.finger; alCambiar = { prefs.finger = it; this@PanelAjustes.alCambiar(prefs) } }
-        col.addView(Ui.fila(ctx, "Dibujar con el dedo", "Si está apagado, el dedo mueve y hace zoom", dedo, true))
-        col.addView(Ui.titulo(ctx, "Pantalla de tinta"))
+        col.addView(Ui.fila(ctx, "Dibujar con el dedo", "Apagado: el dedo mueve, hace zoom y toca cotas", dedo, true))
+
+        col.addView(Ui.titulo(ctx, "Plano"))
+        val cotas = Interruptor(ctx, "Mostrar cotas").apply { encendido = prefs.cotas; alCambiar = { if (it != prefs.cotas) this@PanelAjustes.alCotas() } }
+        col.addView(Ui.fila(ctx, "Mostrar cotas", "Ocultas: tocar un trazo muestra solo las suyas", cotas, false))
+
         if (mostrarTintaViwoods) {
+            col.addView(Ui.titulo(ctx, "Pantalla de tinta"))
             val sw = Interruptor(ctx, "Tinta rápida de Viwoods").apply { encendido = prefs.tinta != "basica"; alCambiar = { prefs.tinta = if (it) "auto" else "basica"; this@PanelAjustes.alCambiar(prefs) } }
-            val f = Ui.fila(ctx, "Tinta rápida de Viwoods (recomendado)", estadoTinta, sw, false)
+            val f = Ui.fila(ctx, "Tinta rápida", estadoTinta, sw, false)
             detalleTinta = f.findViewWithTag("detalle")
             col.addView(f)
+            col.addView(nota("El lápiz dibuja directo en la pantalla, como en las notas de Viwoods. Al soltar, el trazo se vuelve muro."))
         }
-        col.addView(Ui.texto(ctx, if (mostrarTintaViwoods)
-            "Con la tinta rápida, el lápiz dibuja directo en la pantalla, como en las notas de Viwoods. Mientras dibujas solo se pinta el trazo nuevo; al soltar se vuelve polígono."
-            else "Mientras dibujas, la app solo pinta el trazo nuevo y no redibuja el plano: así la tinta sigue al lápiz.", 13f).apply {
-            setLineSpacing(0f, 1.4f); setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(Estilo.G3); cornerRadius = dp(12f) }
-            layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(4), dp(18), dp(10)) }
-        })
-        col.addView(Ui.boton(ctx, "Hoja nueva", "doc", Estilo.PELIGRO, alHojaNueva, lineaArriba = false))
+
+        col.addView(Ui.boton(ctx, "Hoja nueva", "doc", Estilo.PELIGRO, alHojaNueva))
         col.addView(Ui.boton(ctx, "Registro de diagnóstico", null, Estilo.G1, alRegistro))
         val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "" }
-        col.addView(Ui.texto(ctx, "Trazario $version", 12f, Estilo.G1).apply { setPadding(dp(18), dp(4), dp(18), dp(8)) })
+        col.addView(Ui.texto(ctx, "Trazario $version", 12f, Estilo.G1).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(8), dp(18), dp(8)) }, LayoutParams(-1, -2))
     }
 
     fun estadoTinta(t: String) { detalleTinta?.text = t }
@@ -132,7 +140,7 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
 /** Menú en tarjeta: una lista de opciones con icono (exportar, opciones de hoja o libreta). */
 class Menu(ctx: Context, titulo: String?, opciones: List<Triple<String, String?, () -> Unit>>, peligrosa: String? = null) : Tarjeta(ctx) {
     init {
-        if (titulo != null) addView(Ui.titulo(ctx, titulo))
+        if (titulo != null) addView(Ui.titulo(ctx, titulo, seccion = false))
         for ((i, o) in opciones.withIndex()) addView(Ui.boton(ctx, o.first, o.second, if (o.first == peligrosa) Estilo.PELIGRO else Estilo.INK, o.third, lineaArriba = i > 0 || titulo != null))
     }
 }
@@ -158,7 +166,7 @@ class DialogoNombre(ctx: Context, titulo: String, inicial: String, val alAceptar
         setBackgroundColor(0x33000000)
         isClickable = true
         val t = Tarjeta(ctx).apply { setPadding(0, dp(6), 0, dp(12)) }
-        t.addView(Ui.titulo(ctx, titulo))
+        t.addView(Ui.titulo(ctx, titulo, seccion = false))
         campo.setText(inicial); campo.setSelection(inicial.length); campo.setSingleLine(); campo.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17f)
         campo.setTextColor(Estilo.INK); campo.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         campo.imeOptions = EditorInfo.IME_ACTION_DONE

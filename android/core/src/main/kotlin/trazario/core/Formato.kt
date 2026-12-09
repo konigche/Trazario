@@ -40,6 +40,7 @@ object Formato {
 
     fun prefsJson(p: Prefs): String = JsonMin.write(linkedMapOf(
         "k" to p.k, "orto" to p.orto, "finger" to p.finger, "anc" to p.anc, "ref" to p.ref, "ajuste" to p.ajuste, "tinta" to p.tinta,
+        "cotas" to p.cotas, "barra" to p.barra,
     ))
 
     // ---------- leer (valida y repara) ----------
@@ -100,6 +101,8 @@ object Formato {
         (o["ref"] as? String)?.let { if (it in listOf("i", "c", "e")) p.ref = it }
         (o["ajuste"] as? String)?.let { if (it == "v" || it == "e") p.ajuste = it }
         (o["tinta"] as? String)?.let { if (it in listOf("auto", "viwoods", "rapida", "basica")) p.tinta = it }
+        (o["cotas"] as? Boolean)?.let { p.cotas = it }
+        (o["barra"] as? Boolean)?.let { p.barra = it }
         return p
     }
 }

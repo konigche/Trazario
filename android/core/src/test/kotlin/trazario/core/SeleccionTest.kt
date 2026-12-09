@@ -57,4 +57,29 @@ class SeleccionTest {
         // con 3 puntos ya no se puede quitar otro
         tocar(A, Pt(4.0, 1.5)); tocar(A, Pt(4.0, 0.0)); assertEquals(false, A.estadoUi().puedeBorrarPunto)
     }
+
+    @Test fun dedoAbreCota() {
+        val A = plano(); A.render()
+        val L = A.labels.first()
+        A.down(5, L.cx, L.cy, "touch"); A.up(5)
+        assertEquals(true, A.padVisible)
+        A.closePad(true)
+        // arrastrar con el dedo sigue moviendo el plano y no abre nada
+        val vx = A.view.x; A.down(5, 300.0, 300.0, "touch"); A.move(5, 360.0, 300.0); A.up(5)
+        assertEquals(false, A.padVisible); assertEquals(vx + 60, A.view.x, 1e-9)
+        // un toque con el dedo sobre un trazo lo elige
+        val p = A.toS(Pt(0.0, 1.5)); A.down(5, p.x, p.y, "touch"); A.up(5); assertEquals(A.shapes[0].id, A.selId)
+    }
+
+    @Test fun cotasOcultas() {
+        val A = plano(); A.soltar(Reconocido(mutableListOf(Pt(6.0, 0.0), Pt(9.0, 0.0), Pt(9.0, 2.0)), MutableList(2) { 0.0 }, false)); A.computeAtt(); A.fit(); A.render()
+        val todas = A.labels.size; assertEquals(true, todas >= 6)
+        A.alternarCotas(); assertEquals(false, A.prefs.cotas); assertEquals(0, A.labels.size)
+        // tocar un trazo muestra solo sus cotas, y se pueden abrir
+        tocar(A, Pt(1.0, 3.0)); val id = A.selId
+        assertEquals(true, A.labels.isNotEmpty()); assertEquals(true, A.labels.all { it.id == id })
+        A.quitarSeleccion(); assertEquals(0, A.labels.size)
+        A.alternarCotas(); assertEquals(todas, A.labels.size)
+        assertEquals(false, Formato.leerPrefs(Formato.prefsJson(Prefs(cotas = false))).cotas)
+    }
 }

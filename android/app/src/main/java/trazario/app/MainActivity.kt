@@ -31,7 +31,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        Estilo.iniciar(this); Registro.iniciar(this)
+        Estilo.iniciar(this); Registro.iniciar(this); Registro.vigilarCierres()
         Registro.log("Inicio ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} (${BuildConfig.FLAVOR} ${BuildConfig.VERSION_NAME})")
         window.statusBarColor = Color.WHITE; window.navigationBarColor = Color.WHITE
         @Suppress("DEPRECATION")
