@@ -249,53 +249,77 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
 
     fun detenerTinta() {
         if (viwoods) { enote.liberar(); Registro.log("Viwoods detenida") }
-        viwoods = false; entradaNativa = false; nativoActivo = false; dibujaDirecto = false
+        viwoods = false; entradaNativa = false; estadoNativo = null; dibujaDirecto = false; synchronized(candado) { trazoDigital = false }
         synchronized(candado) { enLote = 0 }
     }
 
     // ---------- entrada directa del digitalizador (Viwoods) ----------
     /**
-     * Hilo del digitalizador: filtra picos, pinta la tinta provisional al instante (si el hilo de la interfaz ya
-     * confirmó que este trazo es de dibujo) y pasa los puntos al núcleo en el hilo de la interfaz.
+     * Hilo del digitalizador: filtra picos, guarda los puntos y pinta la tinta provisional al instante (cuando el hilo
+     * de la interfaz ya confirmó el trazo). El hilo de la interfaz toma los puntos guardados y se los pasa al núcleo.
+     *
+     * Toques fantasma (el lápiz en el aire dibujaba, incluso tras cerrar la app): el digitalizador manda HOVER_MOVE
+     * en el aire y al escribir, y solo la presión los distingue; si esa presión se queda pegada, todo es trazo.
+     * Por eso un trazo rápido no dibuja nada hasta que Android confirma que el lápiz tocó la pantalla (su ACTION_DOWN
+     * del lápiz, unos milisegundos después). Los puntos de esa espera se pintan de golpe al confirmar. Si Android dice
+     * que el lápiz está en el aire (onHoverEvent), el trazo se descarta o se cierra. Si este equipo no manda eventos
+     * del lápiz a Android, se confirma solo tras 250 ms sin señales de aire.
      */
     private val filtro = FiltroPicos()
     @Volatile private var trazoDigital = false
     /** El hilo de la interfaz confirmó que el trazo en curso dibuja: el digitalizador pinta la tinta él mismo. */
     @Volatile private var dibujaDirecto = false
-    /** Puntos filtrados del trazo en curso (px locales y presión), y hasta dónde ya se pintaron. Con `candado`. */
+    /** Puntos filtrados del trazo en curso (px locales y presión 0–1), y hasta dónde ya se pintaron. Con `candado`. */
     private var dig = FloatArray(3 * 512); private var nDig = 0; private var pintadoDig = 0
+    private var conPresion = 0
+    private var sinPresion = 0
+    @Volatile private var inicioDigitalMs = 0L
+    private val avancePendiente = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun digitalizador(rx: Int, ry: Int, presion: Int, herr: Int, accion0: Int, botones: Int) {
         if (!viwoods || !entradaNativa) return
         val t = System.nanoTime()
         var accion = accion0
-        if (accion == MotionEvent.ACTION_HOVER_MOVE) accion = if (trazoDigital) MotionEvent.ACTION_MOVE else if (presion > 0) MotionEvent.ACTION_DOWN else return
-        if (accion == MotionEvent.ACTION_HOVER_ENTER || accion == MotionEvent.ACTION_HOVER_EXIT) return
+        when (accion) {
+            MotionEvent.ACTION_HOVER_MOVE -> {
+                if (!trazoDigital) {
+                    if (presion <= UMBRAL_PRESION) { conPresion = 0; return }
+                    if (++conPresion < 2) return
+                    accion = MotionEvent.ACTION_DOWN
+                } else {
+                    // sin presión: no se dibuja; 6 seguidos terminan el trazo aunque no llegue ACTION_UP
+                    if (presion <= 0) { if (++sinPresion >= 6) soltarDigital(rx, ry, herr, botones, t); return }
+                    sinPresion = 0; accion = MotionEvent.ACTION_MOVE
+                }
+            }
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_EXIT -> { conPresion = 0; if (trazoDigital) soltarDigital(rx, ry, herr, botones, t); return }
+        }
         val lx = (rx - origenX).toFloat(); val ly = (ry - origenY).toFloat()
         when (accion) {
             MotionEvent.ACTION_DOWN -> {
                 if (trazoDigital) return
-                trazoDigital = true
-                filtro.reiniciar(lx, ly)
-                synchronized(candado) { nDig = 0; pintadoDig = 0; agregarDig(lx, ly, presion) }
-                h.post { nativo(rx, ry, presion, herr, MotionEvent.ACTION_DOWN, botones, t) }
+                synchronized(candado) { trazoDigital = true; dibujaDirecto = false; nDig = 0; pintadoDig = 0; agregarDig(lx, ly, presion); filtro.reiniciar(lx, ly) }
+                sinPresion = 0; inicioDigitalMs = android.os.SystemClock.uptimeMillis()
+                h.post { nativoInicio(rx, ry, presion, herr, botones, t) }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!trazoDigital) return
-                val pts = filtro.pasar(lx, ly)
-                if (pts.isEmpty()) return
-                synchronized(candado) { for (q in pts) agregarDig(q[0], q[1], presion); if (dibujaDirecto) pintarDig() }
-                for (q in pts) { val x = q[0]; val y = q[1]; h.post { nativoMover(x, y, presion, t) } }
+                synchronized(candado) { if (!trazoDigital) return; for (q in filtro.pasar(lx, ly)) agregarDig(q[0], q[1], presion); if (dibujaDirecto) pintarDig() }
+                if (avancePendiente.compareAndSet(false, true)) h.post { avancePendiente.set(false); nativoAvanzar(t) }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!trazoDigital) return
-                trazoDigital = false
-                val pts = filtro.soltar()
-                synchronized(candado) { for (q in pts) agregarDig(q[0], q[1], presion); if (dibujaDirecto) { pintarDig(); vaciarLote() } }
-                for (q in pts) { val x = q[0]; val y = q[1]; h.post { nativoMover(x, y, presion, t) } }
-                h.post { nativo(rx, ry, presion, herr, MotionEvent.ACTION_UP, botones, t) }
-            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> soltarDigital(rx, ry, herr, botones, t)
         }
+    }
+
+    /** Termina el trazo del digitalizador (desde su hilo o, como red de seguridad, desde el de la interfaz). */
+    private fun soltarDigital(rx: Int, ry: Int, herr: Int, botones: Int, t: Long) {
+        synchronized(candado) {
+            if (!trazoDigital) return
+            trazoDigital = false; conPresion = 0; sinPresion = 0
+            val ult = if (nDig >= 3) dig[nDig - 1] else .5f
+            for (q in filtro.soltar()) { if (nDig + 3 > dig.size) dig = dig.copyOf(dig.size * 2); dig[nDig++] = q[0]; dig[nDig++] = q[1]; dig[nDig++] = ult }
+            if (dibujaDirecto) { pintarDig(); vaciarLote() }
+        }
+        h.post { nativoFin(t) }
     }
 
     /** Con `candado`. */
@@ -314,50 +338,118 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         }
     }
 
-    private var nativoActivo = false
-    private var nativoIgnorado = false
-    private var nativoPresion = .5
+    // --- hilo de la interfaz ---
+    /** Estado del trazo rápido: null (ninguno), "espera" (falta que Android confirme), "dibuja", "ignorado". */
+    private var estadoNativo: String? = null
+    private var finPendiente = false
+    private var alimentado = 0
+    private var nativoHerr = 0; private var nativoBotones = 0
     private var gomaTemporal: String? = null
     private var eventosNativos = 0
     private var duenoLapiz: String? = null // "nativo" o "android" durante un trazo con el lápiz
+    /** Último aviso de Android de lápiz en el aire y de lápiz apoyado (uptime ms). */
+    private var aireAndroidMs = 0L
+    private var toqueAndroidMs = 0L
+    /** Este equipo no manda a Android los eventos del lápiz: no se espera su confirmación. */
+    private var androidMudo = false
+    private val confirmarTarde = Runnable { esperaVencida() }
+    private val nativoActivo: Boolean get() = estadoNativo != null
 
-    /** Hilo de la interfaz: bajar y levantar el lápiz del digitalizador. */
-    private fun nativo(rx: Int, ry: Int, presion: Int, herr: Int, accion: Int, botones: Int, t: Long) {
+    private fun nativoInicio(rx: Int, ry: Int, presion: Int, herr: Int, botones: Int, t: Long) {
         if (!viwoods || !entradaNativa) return
-        if (eventosNativos++ < 6) Registro.log("Nativo acc=$accion x=$rx y=$ry p=$presion herr=$herr")
+        if (eventosNativos++ < 6) Registro.log("Nativo inicio x=$rx y=$ry p=$presion herr=$herr")
         nativoProbado = true
         Medidor.retraso(System.nanoTime() - t)
-        when (accion) {
-            MotionEvent.ACTION_DOWN -> {
-                if (nativoActivo) return
-                if (duenoLapiz == "android") { nativoIgnorado = true; nativoActivo = true; return }
-                leerOrigen(); zonasCopia = zonasExcluidas()
-                val lx = rx - origenX; val ly = ry - origenY
-                nativoActivo = true
-                nativoIgnorado = lx < 0 || ly < 0 || lx >= width || ly >= height || zonasCopia.any { it.contains(lx, ly) }
-                if (nativoIgnorado) return
-                duenoLapiz = "nativo"
-                Medidor.inicioTrazo()
-                empezarEscritura()
-                val goma = herr == MotionEvent.TOOL_TYPE_ERASER || (botones and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
-                if (goma && pl.tool != "erase") { gomaTemporal = pl.tool; pl.tool = "erase" }
-                nativoPresion = presionDe(presion)
-                pl.down(ID_NATIVO, lx / k.toDouble(), ly / k.toDouble(), "pen", 0, nativoPresion)
-                if (pl.mode == "draw") synchronized(candado) { dibujaDirecto = true; pintarDig() }
-            }
-            MotionEvent.ACTION_UP -> {
-                if (!nativoActivo) return
-                nativoActivo = false
-                if (nativoIgnorado) { nativoIgnorado = false; if (duenoLapiz == "nativo") duenoLapiz = null; return }
-                synchronized(candado) { vaciarLote() }
-                enote.finEscritura()
-                soltadoEn = System.nanoTime(); Medidor.finTrazo()
-                pl.up(ID_NATIVO); duenoLapiz = null; dibujaDirecto = false
-                soltadoEn = 0L // por si no hubo repintado (p. ej. un toque del borrador sin cambios)
-                gomaTemporal?.let { pl.tool = it; gomaTemporal = null }
-            }
+        if (estadoNativo != null) return
+        finPendiente = false; alimentado = 0; nativoHerr = herr; nativoBotones = botones
+        if (duenoLapiz == "android") { estadoNativo = "ignorado"; return }
+        leerOrigen(); zonasCopia = zonasExcluidas()
+        val lx = rx - origenX; val ly = ry - origenY
+        if (lx < 0 || ly < 0 || lx >= width || ly >= height || zonasCopia.any { it.contains(lx, ly) }) { estadoNativo = "ignorado"; return }
+        estadoNativo = "espera"
+        if (androidMudo || toqueAndroidMs >= inicioDigitalMs - 40) confirmar() else { h.removeCallbacks(confirmarTarde); h.postDelayed(confirmarTarde, 250) }
+    }
+
+    /** Android confirmó el lápiz apoyado (o no hay forma de saberlo): empieza el trazo en el núcleo. */
+    private fun confirmar() {
+        if (estadoNativo != "espera") return
+        h.removeCallbacks(confirmarTarde)
+        estadoNativo = "dibuja"; duenoLapiz = "nativo"
+        Medidor.inicioTrazo()
+        empezarEscritura()
+        val goma = nativoHerr == MotionEvent.TOOL_TYPE_ERASER || (nativoBotones and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+        if (goma && pl.tool != "erase") { gomaTemporal = pl.tool; pl.tool = "erase" }
+        val x0: Float; val y0: Float; val p0: Float
+        synchronized(candado) { x0 = dig[0]; y0 = dig[1]; p0 = dig[2] }
+        alimentado = 3
+        pl.down(ID_NATIVO, x0 / k.toDouble(), y0 / k.toDouble(), "pen", 0, p0.toDouble())
+        if (pl.mode == "draw") synchronized(candado) { dibujaDirecto = true; pintarDig() }
+        nativoAvanzar(System.nanoTime())
+        if (finPendiente) nativoFin(System.nanoTime())
+    }
+
+    /** Pasó el tiempo de espera sin el toque de Android. */
+    private fun esperaVencida() {
+        if (estadoNativo != "espera") return
+        val ahora = android.os.SystemClock.uptimeMillis()
+        if (ahora - aireAndroidMs > 500) { androidMudo = true; Registro.log("Android no manda eventos del lápiz: la tinta rápida ya no espera su confirmación"); confirmar() }
+        else descartar("sin toque de Android tras 250 ms")
+    }
+
+    /** Un trazo fantasma: no llega al núcleo y no se pintó nada. */
+    private fun descartar(motivo: String) {
+        h.removeCallbacks(confirmarTarde)
+        Medidor.fantasmas++
+        if (Medidor.fantasmas < 20) Registro.log("Trazo fantasma descartado ($motivo)")
+        estadoNativo = null; finPendiente = false
+        if (duenoLapiz == "nativo") duenoLapiz = null
+        synchronized(candado) { dibujaDirecto = false }
+    }
+
+    /** Pasa al núcleo los puntos nuevos del digitalizador. */
+    private fun nativoAvanzar(t: Long) {
+        if (estadoNativo != "dibuja") return
+        Medidor.retraso(System.nanoTime() - t)
+        while (true) {
+            val x: Float; val y: Float; val p: Float
+            synchronized(candado) { if (alimentado + 3 > nDig) return; x = dig[alimentado]; y = dig[alimentado + 1]; p = dig[alimentado + 2] }
+            alimentado += 3; Medidor.puntos++
+            pl.move(ID_NATIVO, x / k.toDouble(), y / k.toDouble(), p.toDouble())
         }
     }
+
+    private fun nativoFin(t: Long) {
+        when (estadoNativo) {
+            null -> return
+            "ignorado" -> { estadoNativo = null; if (duenoLapiz == "nativo") duenoLapiz = null; return }
+            // un toque muy corto: Android aún no confirma; se espera lo que falte de los 250 ms
+            "espera" -> { finPendiente = true; return }
+        }
+        nativoAvanzar(t)
+        estadoNativo = null; finPendiente = false
+        synchronized(candado) { vaciarLote() }
+        enote.finEscritura()
+        soltadoEn = System.nanoTime(); Medidor.finTrazo()
+        pl.up(ID_NATIVO); duenoLapiz = null; synchronized(candado) { dibujaDirecto = false }
+        soltadoEn = 0L // por si no hubo repintado (p. ej. un toque del borrador sin cambios)
+        gomaTemporal?.let { pl.tool = it; gomaTemporal = null }
+    }
+
+    /** Android dice que el lápiz está en el aire: un trazo rápido abierto era un fantasma. */
+    override fun onHoverEvent(e: MotionEvent): Boolean {
+        val lapiz = e.getToolType(0).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
+        if (lapiz) {
+            aireAndroidMs = e.eventTime
+            if (e.eventTime > inicioDigitalMs + 30) when (estadoNativo) {
+                "espera" -> { descartar("Android: lápiz en el aire"); soltarSiAbierto() }
+                "dibuja" -> if (e.eventTime > inicioDigitalMs + 60) { Registro.log("Trazo cerrado por Android: el lápiz estaba en el aire"); Medidor.fantasmas++; soltarSiAbierto() }
+            }
+        }
+        return super.onHoverEvent(e)
+    }
+
+    /** Cierra el trazo del digitalizador si sigue abierto (su fin llega por nativoFin). */
+    private fun soltarSiAbierto() { if (trazoDigital) soltarDigital(0, 0, 0, 0, System.nanoTime()) }
 
     /** Secuencia de la guía al bajar el lápiz: el bitmap con el origen de la vista y onWritingStart(). */
     private fun empezarEscritura() {
@@ -366,14 +458,6 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         synchronized(candado) { enPanel.clear() }
         pantallaBmp?.let { enote.configurarEscritura(it, resources.configuration.orientation, origenX, origenY) }
         enote.inicioEscritura()
-    }
-
-    /** Hilo de la interfaz: un punto del trazo del digitalizador para el núcleo. */
-    private fun nativoMover(x: Float, y: Float, presion: Int, t: Long) {
-        if (!nativoActivo || nativoIgnorado) return
-        Medidor.retraso(System.nanoTime() - t); Medidor.puntos++
-        nativoPresion = presionDe(presion)
-        pl.move(ID_NATIVO, x / k.toDouble(), y / k.toDouble(), nativoPresion)
     }
 
     private fun presionDe(v: Int): Double = if (v <= 0) .5 else Math.min(1.0, Math.max(.1, v / 1024.0))
@@ -389,6 +473,8 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val a = e.actionMasked
         val lapiz = e.getToolType(e.actionIndex).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
+        // El toque real del lápiz según Android: confirma el trazo rápido que espera (ver toques fantasma).
+        if (lapiz && a == MotionEvent.ACTION_DOWN) { toqueAndroidMs = e.eventTime; if (estadoNativo == "espera") confirmar() }
         // Con la entrada directa de Viwoods probada, el lápiz llega por ella: aquí se ignora para no dibujar dos veces.
         if (lapiz && viwoods && entradaNativa && (nativoProbado || duenoLapiz == "nativo")) { if (duenoLapiz != "android") return true }
         when (a) {
@@ -452,5 +538,9 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     /** El plano completo como imagen (para la miniatura de la hoja). */
     fun planoBitmap(): Bitmap? = planoBmp
 
-    companion object { const val ID_NATIVO = 9001 }
+    companion object {
+        const val ID_NATIVO = 9001
+        /** Presión mínima (de 1024) para que un evento en el aire cuente como lápiz apoyado. */
+        const val UMBRAL_PRESION = 6
+    }
 }

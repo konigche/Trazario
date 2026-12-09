@@ -21,16 +21,20 @@ android {
         applicationId = "app.trazario"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     flavorDimensions += "equipo"
     productFlavors {
         // Viwoods: la tinta rápida (API oculta ENoteSetting) exige targetSdk 30. Se instala desde el APK.
-        create("viwoods") { dimension = "equipo"; targetSdk = 30 }
+        create("viwoods") {
+            dimension = "equipo"; targetSdk = 30
+            // icono plano (sin capas adaptables): el lanzador de la Viwoods ponía las capas sobre fondo negro
+            manifestPlaceholders["icono"] = "@mipmap/ic_launcher_viwoods"
+        }
         // Cualquier tableta o celular.
-        create("general") { dimension = "equipo"; applicationIdSuffix = ".general" }
+        create("general") { dimension = "equipo"; applicationIdSuffix = ".general"; manifestPlaceholders["icono"] = "@mipmap/ic_launcher" }
     }
 
     signingConfigs {

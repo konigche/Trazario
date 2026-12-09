@@ -29,6 +29,8 @@ class UnionesTest {
         png(plano(cuarto, listOf(Pt(2.0, 0.0), Pt(2.0, 4.0)) to false, listOf(Pt(0.0, 2.0), Pt(2.0, 2.0)) to false), "7-cuarto-T-sobre-divisorio")
         png(plano(cuarto, listOf(Pt(2.0, 0.0), Pt(2.0, 4.0)) to false, listOf(Pt(0.0, 2.0), Pt(5.0, 2.0)) to false), "8-cuarto-cruz")
         png(plano(cuarto, listOf(Pt(5.0, 0.0), Pt(7.0, 0.0)) to false), "9-desde-esquina")
+        png(plano(cuarto, listOf(Pt(2.0, -3.0), Pt(2.0, 0.0)) to false), "11-T-desde-afuera")
+        png(plano(cuarto, listOf(Pt(2.0, 4.0), Pt(2.0, 2.0)) to false), "12-T-desde-adentro")
         png(plano(muro, listOf(Pt(3.0, 0.0), Pt(3.0, 3.0)) to false, listOf(Pt(3.0, 3.0), Pt(5.0, 3.0)) to false, listOf(Pt(3.0, 3.0), Pt(1.0, 3.0)) to false), "10-T-en-extremo-de-unido")
     }
 }

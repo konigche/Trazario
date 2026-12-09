@@ -9,6 +9,8 @@ object Medidor {
     @Volatile var puntos = 0
     @Volatile var rects = 0
     @Volatile var omitidos = 0
+    /** Trazos cerrados porque el lápiz estaba en el aire (toques fantasma evitados). */
+    @Volatile var fantasmas = 0
     private var retrasoSuma = 0L; private var retrasoMax = 0L; private var retrasoN = 0
     private var dibujoMax = 0L; private var dibujos = 0
     private var trazos = 0
@@ -16,7 +18,7 @@ object Medidor {
     private var pendiente: String? = null
 
     fun inicioTrazo() {
-        puntos = 0; rects = 0; omitidos = 0; retrasoSuma = 0; retrasoMax = 0; retrasoN = 0; dibujoMax = 0; dibujos = 0
+        puntos = 0; rects = 0; omitidos = 0; fantasmas = 0; retrasoSuma = 0; retrasoMax = 0; retrasoN = 0; dibujoMax = 0; dibujos = 0
         inicio = System.nanoTime()
     }
 
@@ -30,7 +32,7 @@ object Medidor {
         val dur = (System.nanoTime() - inicio) / 1e6; inicio = 0L
         val medio = if (retrasoN > 0) retrasoSuma / retrasoN / 1e6 else 0.0
         pendiente = "Trazo ${"%.0f".format(dur)} ms: $puntos puntos, retraso medio ${"%.1f".format(medio)} ms (máx ${"%.1f".format(retrasoMax / 1e6)}), " +
-            "panel $rects rect ($omitidos omitidos por menús), vista dibujada $dibujos veces (máx ${"%.1f".format(dibujoMax / 1e6)} ms)"
+            "panel $rects rect ($omitidos omitidos por menús), fantasmas $fantasmas, vista dibujada $dibujos veces (máx ${"%.1f".format(dibujoMax / 1e6)} ms)"
     }
 
     /** Milisegundos desde que se levantó el lápiz hasta que el plano quedó pintado (reconocer + pintar). */

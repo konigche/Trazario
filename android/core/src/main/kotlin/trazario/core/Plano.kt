@@ -380,7 +380,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 val (l0, l1) = bandaExtremo(s, end); val q0 = l0 + .6 / view.z; val q1 = l1 - .6 / view.z
                 val (p0, p1) = tramoAnfitrion(a, E, u); val d0 = p0; val d1 = p1 + 1.6 / view.z
                 // y las caras del muro que llega, en lo que queda dentro del anfitrión (en una cruz se veían seguidas)
-                val r0 = l0 - 1.6 / view.z; val r1 = l1 + 1.6 / view.z; val e0 = Js.min(0.0, p0) - 1.6 / view.z; val e1 = p1 - .6 / view.z
+                val r0 = l0 - 1.6 / view.z; val r1 = l1 + 1.6 / view.z; val lejana = 2 * p0 - p1
+                // empieza pasando la cara lejana del anfitrión: esa cara no se toca (si no, la T se veía abierta como cruz)
+                val e0 = lejana + 1.6 / view.z; val e1 = p1 - .6 / view.z
                 if (e1 > e0) { val Q2 = listOf(Pt(E.x + nx * r1 + u.x * e0, E.y + ny * r1 + u.y * e0), Pt(E.x + nx * r1 + u.x * e1, E.y + ny * r1 + u.y * e1),
                     Pt(E.x + nx * r0 + u.x * e1, E.y + ny * r0 + u.y * e1), Pt(E.x + nx * r0 + u.x * e0, E.y + ny * r0 + u.y * e0)).map { toS(it) }
                     c.fillStyle(Lienzo.PATRON); c.beginPath(); ringPath(c, Q2); c.closePath(); c.fill() }
