@@ -171,3 +171,27 @@ fun polylabel(P: List<Pt>, precision: Double = .01, obstaculos: List<Pair<Pt, Pt
     }
     return Pt(best.x, best.y)
 }
+
+/** Intersección de dos polígonos convexos (Sutherland–Hodgman). Sirve con cualquier orientación. */
+fun recortarConvexo(sujeto: List<Pt>, recorte: List<Pt>): List<Pt> {
+    if (sujeto.size < 3 || recorte.size < 3) return emptyList()
+    val o = if (areaOf(recorte) >= 0) 1.0 else -1.0
+    var out = sujeto
+    for (i in recorte.indices) {
+        val a = recorte[i]; val b = recorte[(i + 1) % recorte.size]
+        fun dentro(p: Pt) = o * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) >= 0
+        fun corte(p: Pt, q: Pt): Pt {
+            val d1 = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); val d2 = (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)
+            val t = if (d1 == d2) 0.0 else d1 / (d1 - d2); return Pt(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t)
+        }
+        val ent = out; if (ent.isEmpty()) return ent
+        val sal = ArrayList<Pt>()
+        for (k in ent.indices) {
+            val p = ent[k]; val q = ent[(k + 1) % ent.size]
+            val pd = dentro(p); val qd = dentro(q)
+            if (pd) { sal.add(p); if (!qd) sal.add(corte(p, q)) } else if (qd) sal.add(corte(p, q))
+        }
+        out = sal
+    }
+    return out
+}

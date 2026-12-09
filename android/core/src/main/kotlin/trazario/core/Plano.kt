@@ -112,10 +112,38 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 for (h in shapes) {
                     if (h === s) continue
                     val v = h.pts.indexOfFirst { D(it, E) < 1e-4 }
-                    if (v >= 0) { val u = Union(end, h.id, v = v); mejor(u, 0, hostTh(u, h), h.id); continue }
+                    // la punta suelta de otro trazo abierto pierde contra un lado: en una cruz, cada brazo se une al muro de en medio
+                    if (v >= 0) { val u = Union(end, h.id, v = v); mejor(u, if (!h.closed && (v == 0 || v == h.pts.size - 1)) 2 else 0, hostTh(u, h), h.id); continue }
                     for (j in 0 until segN(h)) { val r = nearOnSeg(h, j, E); if (r.d < 1e-4 && r.t > 1e-4 && r.t < 1 - 1e-4) { mejor(Union(end, h.id, seg = j, t = r.t), 1, thAt(h, j), h.id); break } }
                 }
                 best?.let { s.att.add(it) }
+            }
+        }
+        // Un extremo que llega a la punta de otro muro ya unido (p. ej. el otro brazo de una cruz) se une a lo mismo
+        // que esa punta: así cada brazo hace su propia T con el muro de en medio.
+        for (s in shapes) for (k in s.att.indices) {
+            val u = s.att[k]; val v = u.v ?: continue; val h = byId(u.host) ?: continue
+            if (h.closed || h.id == s.id) continue
+            val endH = if (v == 0) 0 else if (v == h.pts.size - 1) 1 else continue
+            val r = h.att.firstOrNull { it.end == endH && it.host != s.id } ?: continue
+            s.att[k] = r.copy(end = u.end)
+        }
+        // Un muro recto que sigue en línea a otro (desde una esquina o una punta) toma su lado interior: si no, con
+        // referencia interior quedaba centrado y desfasado del muro que continúa.
+        for (s in shapes) {
+            if (s.closed || s.cara != 0 || !hasWall(s) || s.refs.all { it == "c" } || ladoInterior(s) != 0) continue
+            for (u in s.att) {
+                val h = byId(u.host) ?: continue; val sh = ladoInterior(h); if (sh == 0) continue
+                val js = if (u.end == 0) 0 else segN(s) - 1
+                val (sa, sb) = segAB(s, js); val ls = D(sa, sb).let { if (it == 0.0) 1e-9 else it }
+                val ds = Pt((sb.x - sa.x) / ls, (sb.y - sa.y) / ls)
+                val m = segN(h)
+                val cands = if (u.seg != null) listOf(u.seg) else listOfNotNull(u.v, if (h.closed) ((u.v ?: 0) - 1 + m) % m else (u.v ?: 0) - 1)
+                val j = cands.filter { it in 0 until m && Js.o0(h.bulge.getOrNull(it)) == 0.0 }.firstOrNull { jj ->
+                    val (ha, hb) = segAB(h, jj); val lh = D(ha, hb).let { if (it == 0.0) 1e-9 else it }
+                    abs((ds.x * (hb.y - ha.y) - ds.y * (hb.x - ha.x)) / lh) < .02 } ?: continue
+                val (ha, hb) = segAB(h, j)
+                s.cara = sh * (if (ds.x * (hb.x - ha.x) + ds.y * (hb.y - ha.y) >= 0) 1 else -1); break
             }
         }
     }
@@ -178,6 +206,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 if (D(ce, os) < tol) { A = cur; B = o } else if (D(ce, oe) < tol) { A = cur; B = reversed(o) }
                 else if (D(cs, oe) < tol) { A = o; B = cur } else if (D(cs, os) < tol) { A = reversed(o); B = cur }
                 if (A == null || B == null) continue
+                // no se suelda en un punto donde ya llega a otro muro: ahí va una T o una cruz, no una esquina
+                if (!compat && puntaUnida(o, if (D(cs, os) < tol || D(ce, os) < tol) 0 else 1)) continue
                 val junta = A.pts.size - 1
                 cur = Forma(o.id, false, (A.pts + B.pts.drop(1)).toMutableList(), (A.bulge + B.bulge).toMutableList(),
                     (A.ths + B.ths).toMutableList(), (A.fixed + B.fixed).toMutableList(), o.seed, mutableListOf(),
@@ -193,6 +223,17 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             if (!compat) { cur.cara = 0; unirColineal(cur, 0) }
         }
         return cur
+    }
+
+    /** ¿La punta end del trazo abierto o está unida a un tercer muro (sobre un lado o en un vértice)? */
+    private fun puntaUnida(o: Forma, end: Int): Boolean {
+        val E = if (end != 0) o.pts[o.pts.size - 1] else o.pts[0]
+        for (h in shapes) {
+            if (h === o) continue
+            if (h.pts.withIndex().any { (i, p) -> D(p, E) < 1e-4 && (h.closed || (i != 0 && i != h.pts.size - 1)) }) return true
+            for (j in 0 until segN(h)) { val r = nearOnSeg(h, j, E); if (r.d < 1e-4 && r.t > 1e-4 && r.t < 1 - 1e-4) return true }
+        }
+        return false
     }
 
     /** Bug #8: al soldar, quita el vértice de la junta si los dos lados son rectos, colineales y del mismo muro. */
@@ -328,10 +369,56 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 // banda del muro que llega (en su normal) y cara del anfitrión del lado por donde llega
                 val (l0, l1) = bandaExtremo(s, end); val q0 = l0 + .6 / view.z; val q1 = l1 - .6 / view.z
                 val (p0, p1) = tramoAnfitrion(a, E, u); val d0 = p0; val d1 = p1 + 1.6 / view.z
+                // y las caras del muro que llega, en lo que queda dentro del anfitrión (en una cruz se veían seguidas)
+                val r0 = l0 - 1.6 / view.z; val r1 = l1 + 1.6 / view.z; val e0 = Js.min(0.0, p0) - 1.6 / view.z; val e1 = p1 - .6 / view.z
+                if (e1 > e0) { val Q2 = listOf(Pt(E.x + nx * r1 + u.x * e0, E.y + ny * r1 + u.y * e0), Pt(E.x + nx * r1 + u.x * e1, E.y + ny * r1 + u.y * e1),
+                    Pt(E.x + nx * r0 + u.x * e1, E.y + ny * r0 + u.y * e1), Pt(E.x + nx * r0 + u.x * e0, E.y + ny * r0 + u.y * e0)).map { toS(it) }
+                    c.fillStyle(Lienzo.PATRON); c.beginPath(); ringPath(c, Q2); c.closePath(); c.fill() }
                 listOf(Pt(E.x + nx * q1 + u.x * d0, E.y + ny * q1 + u.y * d0), Pt(E.x + nx * q1 + u.x * d1, E.y + ny * q1 + u.y * d1),
                     Pt(E.x + nx * q0 + u.x * d1, E.y + ny * q0 + u.y * d1), Pt(E.x + nx * q0 + u.x * d0, E.y + ny * q0 + u.y * d0))
             }.map { toS(it) }
             c.fillStyle(Lienzo.PATRON); c.beginPath(); ringPath(c, Q); c.closePath(); c.fill()
+        }
+    }
+
+    /** Banda de un lado recto de un muro: cara izquierda (l0→l1) y derecha (r0→r1). */
+    private class Banda(val s: Forma, val j: Int, val l0: Pt, val l1: Pt, val r0: Pt, val r1: Pt) {
+        val x0 = minOf(l0.x, l1.x, r0.x, r1.x); val x1 = maxOf(l0.x, l1.x, r0.x, r1.x)
+        val y0 = minOf(l0.y, l1.y, r0.y, r1.y); val y1 = maxOf(l0.y, l1.y, r0.y, r1.y)
+        /** El cuadrilátero con las caras corridas e hacia afuera (e < 0: hacia adentro). */
+        fun quad(e: Double): List<Pt> {
+            fun mover(p: Pt, q: Pt): Pt { val d = D(p, q); if (d < 1e-12) return p; return Pt(p.x + (p.x - q.x) / d * e, p.y + (p.y - q.y) / d * e) }
+            return listOf(mover(l0, r0), mover(l1, r1), mover(r1, l1), mover(r0, l0))
+        }
+    }
+
+    /**
+     * Cruces de muros que no se unen por un extremo (una cruz, o un muro que atraviesa otro): se tapan con el
+     * rayado las caras que quedan dentro del otro muro, como en ArchiCAD. Las T las limpia patchT.
+     */
+    private fun limpiarCruces(c: Lienzo) {
+        val bs = ArrayList<Banda>()
+        for (s in shapes) {
+            if (!hasWall(s)) continue
+            val L = caraDe(s, 1); val R = caraDe(s, -1); val n = L.pts.size
+            if (R.pts.size != n || n != s.pts.size) continue
+            for (j in 0 until segN(s)) {
+                if (thAt(s, j) <= 0 || Js.o0(s.bulge.getOrNull(j)) != 0.0) continue
+                bs.add(Banda(s, j, L.pts[j], L.pts[(j + 1) % n], R.pts[j], R.pts[(j + 1) % n]))
+            }
+        }
+        if (bs.size < 2) return
+        val ei = .6 / view.z; val eo = 1.6 / view.z
+        fun unidos(a: Forma, b: Forma) = a.att.any { it.host == b.id } || b.att.any { it.host == a.id }
+        for (i in bs.indices) for (k in i + 1 until bs.size) {
+            val A = bs[i]; val B = bs[k]
+            if (A.x1 < B.x0 - eo || B.x1 < A.x0 - eo || A.y1 < B.y0 - eo || B.y1 < A.y0 - eo) continue
+            if (A.s === B.s) { val m = segN(A.s); val d = if (A.j > B.j) A.j - B.j else B.j - A.j; if (d <= 1 || (A.s.closed && d == m - 1)) continue }
+            else if (unidos(A.s, B.s)) continue
+            for (Q in listOf(recortarConvexo(B.quad(-ei), A.quad(eo)), recortarConvexo(A.quad(-ei), B.quad(eo)))) {
+                if (Q.size < 3 || abs(areaOf(Q)) * view.z * view.z < 4) continue
+                c.fillStyle(Lienzo.PATRON); c.beginPath(); ringPath(c, Q.map { toS(it) }); c.closePath(); c.fill()
+            }
         }
     }
 
@@ -342,10 +429,21 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         return if (end == 0) (c - t / 2) to (c + t / 2) else (-c - t / 2) to (-c + t / 2)
     }
 
+    /**
+     * Unión en un vértice: el lado del anfitrión contra el que choca el muro que llega es el más atravesado respecto
+     * a su dirección u (antes era el más grueso, y si era colineal la unión no limpiaba nada). Empate: el más grueso.
+     */
+    fun ladoEnVertice(h: Forma, v: Int, u: Pt): Int {
+        val m = segN(h); val cands = listOf(v, (v - 1 + m) % m).filter { it in 0 until m && (h.closed || it == v || it == v - 1) }.distinct()
+        if (cands.isEmpty()) return 0
+        fun cruce(j: Int): Double { val (a, b) = segAB(h, j); val L = D(a, b).let { if (it == 0.0) 1e-9 else it }; return abs(((b.x - a.x) * u.y - (b.y - a.y) * u.x) / L) }
+        return cands.maxWithOrNull(compareBy<Int>({ Math.round(cruce(it) * 20) }, { thAt(h, it) }))!!
+    }
+
     /** Desde E y hacia u (hacia el cuerpo del muro que llega): dónde termina el muro anfitrión [0 .. cara cercana]. */
     fun tramoAnfitrion(a: Union, E: Pt, u: Pt): Pair<Double, Double> {
         val h = byId(a.host) ?: return 0.0 to 0.0
-        val j = a.seg ?: run { val v = a.v ?: 0; val m = segN(h); if (thAt(h, v) >= thAt(h, (v - 1 + m) % m)) v else (v - 1 + m) % m }
+        val j = a.seg ?: ladoEnVertice(h, a.v ?: 0, u)
         if (j >= segN(h)) return 0.0 to 0.0
         val (ha, hb, hbu) = segAB(h, j)
         // normal izquierda del anfitrión en el punto de unión
@@ -521,6 +619,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         for (s in shapes) fillShape(c, s)
         for (s in shapes) inkShape(c, s)
         for (s in shapes) if (!s.closed) patchT(c, s)
+        if (!compat) limpiarCruces(c)
         ed?.let { e -> byId(e.id)?.let { s ->
             val (a, b, bu) = segAB(s, e.i)
             val P = (if (compat) segPts(a, b, bu, 3 / view.z) else ejeReal(s, true).let { ej -> val (ea, eb, ebu) = segAB(ej, e.i); segPts(ea, eb, ebu, 3 / view.z) }).map { toS(it) }
