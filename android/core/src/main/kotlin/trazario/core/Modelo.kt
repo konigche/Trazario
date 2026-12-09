@@ -1,0 +1,105 @@
+package trazario.core
+
+/**
+ * Puerta, ventana o vano en el lado [lado] (recto) de un trazo. [d]: distancia en m del inicio del lado (su primer
+ * vértice, sobre la línea dibujada) al centro del vano; así, si el lado cambia de medida, el vano queda a la misma
+ * distancia de esa esquina. [abre]: hacia qué cara abre la hoja (+1 la de la normal izquierda, −1 la otra).
+ * [mano]: +1 bisagra del lado del inicio, −1 del lado del final. Alturas en m (0 = sin dato).
+ */
+data class Vano(
+    val lado: Int, val d: Double, val ancho: Double, val tipo: String,
+    val abre: Int = 1, val mano: Int = 1, val alfeizar: Double = 0.0, val dintel: Double = 0.0,
+) {
+    companion object {
+        /** Tipos, en el orden del menú: clave, nombre y ancho por defecto. */
+        val TIPOS = listOf(
+            Triple("puerta", "Puerta", .90), Triple("doble", "Puerta doble", 1.40), Triple("corrediza", "Puerta corrediza", 1.60),
+            Triple("ventana", "Ventana", 1.20), Triple("vcorrediza", "Ventana corrediza", 1.50), Triple("vano", "Vano", .90),
+        )
+        fun nombre(tipo: String) = TIPOS.firstOrNull { it.first == tipo }?.second ?: "Vano"
+        fun esPuerta(tipo: String) = tipo == "puerta" || tipo == "doble" || tipo == "corrediza"
+        fun esVentana(tipo: String) = tipo == "ventana" || tipo == "vcorrediza"
+    }
+}
+
+/** Punto en metros (eje Y hacia abajo). Inmutable: la web nunca modifica un punto en su lugar. */
+data class Pt(val x: Double, val y: Double)
+
+/** Unión de un extremo de un trazo abierto con otro trazo: en un vértice (v) o sobre un lado (seg, t). */
+data class Union(val end: Int, val host: Int, val v: Int? = null, val seg: Int? = null, val t: Double? = null)
+
+/**
+ * Polilínea con arcos: pts, bulge por lado (tan(θ/4), convención DXF) y cerrada o abierta.
+ * Es lo que devuelve offsetPoly; Forma le agrega lo de un trazo del plano.
+ */
+open class Poli(
+    var pts: MutableList<Pt>,
+    var bulge: MutableList<Double>,
+    var closed: Boolean,
+)
+
+/** Línea de referencia del muro: interior, eje o exterior (como ArchiCAD). */
+enum class Ref(val clave: String) { INTERIOR("i"), EJE("c"), EXTERIOR("e");
+    companion object { fun de(c: String?) = entries.firstOrNull { it.clave == c } ?: EJE }
+}
+
+class Forma(
+    var id: Int,
+    closed: Boolean,
+    pts: MutableList<Pt>,
+    bulge: MutableList<Double>,
+    var ths: MutableList<Double>,
+    var fixed: MutableList<Boolean>,
+    var seed: Double,
+    var att: MutableList<Union> = mutableListOf(),
+    /** Línea de referencia por lado: "i" interior, "c" eje, "e" exterior. Datos viejos: todo "c". */
+    var refs: MutableList<String> = MutableList(bulge.size) { "c" },
+    /** Trazos abiertos: hacia qué lado (+1/−1 respecto a la normal izquierda) está "adentro"; 0 = deducirlo. */
+    var cara: Int = 0,
+    /** Local (trazo cerrado): nombre ("Recámara 1") y altura de piso a plafón en m (0 = sin dato). */
+    var nombre: String = "",
+    var altura: Double = 0.0,
+    /** Puertas, ventanas y vanos en los lados rectos del trazo. */
+    var vanos: MutableList<Vano> = mutableListOf(),
+) : Poli(pts, bulge, closed) {
+    /** Copia profunda, como JSON.parse(JSON.stringify(s)): -0 pasa a 0. */
+    fun copia(): Forma = Forma(id, closed, pts.map { Pt(z(it.x), z(it.y)) }.toMutableList(),
+        bulge.map { z(it) }.toMutableList(), ths.map { z(it) }.toMutableList(), fixed.toMutableList(), z(seed),
+        att.map { it.copy(t = it.t?.let(::z)) }.toMutableList(), refs.toMutableList(), cara, nombre, z(altura), vanos.toMutableList())
+
+    fun ref(i: Int) = refs.getOrNull(i) ?: "c"
+
+    override fun equals(other: Any?): Boolean = other is Forma && id == other.id && closed == other.closed &&
+        pts == other.pts && bulge == other.bulge && ths == other.ths && fixed == other.fixed && seed == other.seed && att == other.att &&
+        refs == other.refs && cara == other.cara && nombre == other.nombre && altura == other.altura && vanos == other.vanos
+    override fun hashCode(): Int = id
+    override fun toString() = "Forma(id=$id, closed=$closed, pts=$pts, bulge=$bulge, ths=$ths, fixed=$fixed, att=$att)"
+
+    private companion object { fun z(v: Double) = if (v == 0.0) 0.0 else v }
+}
+
+/** Vista: pantalla = mundo·z + (x, y), en px CSS (dp en Android). */
+data class Vista(var x: Double = 0.0, var y: Double = 0.0, var z: Double = 60.0)
+
+/** Preferencias guardadas: corrección k (0–100), orto, dibujar con el dedo y ancla por defecto. */
+data class Prefs(
+    var k: Double = 50.0, var orto: Boolean = true, var finger: Boolean = false, var anc: String = "a",
+    /** Línea de referencia para muros nuevos (por defecto interior, como se levanta en obra). */
+    var ref: String = "i",
+    /** Ajuste al cambiar una medida: "v" Vértice (solo se mueve lo afectado) o "e" Escuadra (conserva ángulos). */
+    var ajuste: String = "v",
+    /** Tinta: "auto", "viwoods", "rapida" (búfer frontal) o "basica". */
+    var tinta: String = "auto",
+    /** Cotas visibles; si están ocultas solo se ven las del trazo elegido o el que se edita. */
+    var cotas: Boolean = true,
+    /** Barra de herramientas desplegada (false = recogida en un botón). */
+    var barra: Boolean = true,
+    /** Cotas totales de los locales (ancho y alto completos) cuando ningún lado las da. */
+    var totales: Boolean = true,
+    /** Carpeta de respaldo (URI de árbol de documentos de Android) y su nombre para mostrar; vacío = sin respaldo. */
+    var respaldo: String = "", var respaldoNombre: String = "",
+    /** Respaldar al salir de una hoja que cambió (si no, solo a mano desde la libreta). */
+    var respaldoAuto: Boolean = true,
+)
+
+fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

@@ -1,0 +1,451 @@
+# Trazario · Guía para continuar el proyecto
+
+> Estado al 9 de diciembre de 2026, versión **2.5** (versionCode 17, commit `eb3cfba`) de la app Android.
+> Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
+> Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
+> (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
+>
+> **Regla obligatoria (ver `CLAUDE.md`):** al terminar cualquier cambio, documenta en `docs/BITACORA.md` y corrige
+> aquí lo que haya quedado viejo. Un cambio sin documentar no está terminado.
+
+---
+
+## 0. Cómo usar esta guía
+
+1. Lee `docs/BITACORA.md`, luego §1 (estado) y §2 (cómo se trabaja). Con eso ya puedes compilar y entregar.
+2. Antes de tocar la interfaz, lee §3 (calidad gráfica). Antes de tocar entrada o pintado, lee §4 (Viwoods).
+3. Las 11 funciones de §6 ya están hechas (1.8 a 2.0). Lo que sigue está en §6.1 «Siguiente trabajo».
+4. Reglas que no se negocian: §2.6.
+5. Al terminar: §2.7 (documentar).
+
+---
+
+## 1. Estado actual
+
+### 1.1 Qué es
+
+App de levantamientos arquitectónicos. Se dibuja a mano alzada con el lápiz; al soltar, el trazo se vuelve polígono de rectas y curvas con muros con grosor, cotas editables con un teclado flotante y exportación a DXF y DWG. **Se ve dibujada a mano pero por dentro es exacta como un CAD.** Dispositivo principal: tableta de tinta electrónica **Viwoods AiPaper** (Android 13). También funciona en tabletas y celulares Android normales.
+
+### 1.2 Dónde está cada cosa
+
+| Ruta | Qué es |
+|---|---|
+| `web/` | Prototipo web original ("Trazo"). Es el **oráculo de paridad**: el núcleo Kotlin se portó 1:1 desde `web/src/app.js`. |
+| `android/core/` | Módulo JVM puro (sin Android): geometría, reconocimiento, solver, uniones, render a un `Lienzo` abstracto, DXF, DWG R2000, libretas. Todo se prueba con JUnit. |
+| `android/app/` | App Android con Views propias (sin AndroidX ni Compose). Pantallas, controles, tinta rápida de Viwoods, exportar. |
+| `android/app/src/viwoods/` | Recursos solo de la variante Viwoods (icono PNG de fondo blanco). |
+| `testdata/` | Vectores JSON de la web para las pruebas de paridad. |
+| `tools/` | Prueba de humo de la web, validadores de DXF y DWG. |
+| `diseno/icono/` | Icono fuente (1024 px). |
+| `docs/` | Planes y esta guía. |
+
+Archivos clave del núcleo (`android/core/src/main/kotlin/trazario/core/`):
+
+- `Plano.kt` (≈1 200 líneas): el estado del plano y toda la interacción. Entrada (`down/move/up`), selección (`selId`, `selLado`, `selPunto`), teclado flotante (`openPad`, `key`, `closePad`), pintado (`pintar`, `render`, `pintarPedido`), uniones (`computeAttNuevo`, `weld`, `patchT`, `limpiarCruces`), estado para la UI (`estadoUi()`, `teclado()`). Callbacks hacia la app: `alPintar`, `alPedirPintar`, `alGesto`, `alTinta`, `alCancelarTinta`, `alUi`, `alAviso`, `alGuardar`, `alPrefs`.
+- `Modelo.kt`: `Pt`, `Poli`, `Forma` (pts, bulge, ths, fixed, att, refs, cara), `Union`, `Vista`, `Prefs`.
+- `Formato.kt`: JSON guardado (hoja v2) y preferencias. **Todo campo nuevo se lee con valor por defecto** para que los archivos viejos sigan abriendo.
+- `Reconocimiento.kt`, `Solver.kt`, `Muros.kt`, `Geometria.kt`: lo exacto.
+- `DxfNuevo.kt`: DXF R12 en metros (capas MUROS, EJES, LINEAS, COTAS). `EscritorDwg.kt`: lee ese DXF y escribe DWG R2000 propio (validado en el AutoCAD de Rafael).
+- `Libreta.kt`: libretas y hojas en disco, papelera.
+
+Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
+
+- `PlanoView.kt`: el lienzo. Bitmap del plano, tinta provisional, **entrada nativa de Viwoods** con defensa contra toques fantasma, reconciliación de la capa rápida. Lo más delicado del proyecto (§4).
+- `PantallaPlano.kt`: pastillas flotantes (historial, herramientas, documento, zoom, selección), popovers, teclado, aviso, maquetación.
+- `Controles.kt`, `Estilo.kt` (colores, iconos SVG propios), `Ajustes.kt` (tarjetas, filas, Ajustes), `Teclado.kt`, `PantallaLibretas.kt` (inicio tipo libreta), `Tinta.kt` (puente por reflexión a `ENoteSetting` y `Registro`), `Medidor.kt` (tiempos por trazo al registro), `Exportar.kt`.
+
+### 1.3 Lo que ya funciona (hasta 2.0; lo de 2.1 a 2.5 está abajo)
+
+- Trazo a mano alzada → rectas y curvas, orto, corrección ajustable.
+- Muros 10–30 cm, línea de referencia interior/eje/exterior (por defecto interior), por trazo o **solo un muro**.
+- Uniones en L, T y cruz limpias (`patchT` + `limpiarCruces`), soldado de extremos cercanos.
+- Cotas editables con teclado flotante, ancla, "la medida manda" (solo se mueve lo afectado) o Escuadra.
+- Elegir y borrar vértices sin romper el polígono; borrador por partes.
+- **Ocultar cotas** (botón en la pastilla de documento y en Ajustes): ocultas, al tocar un trazo se ven solo las suyas.
+- **Tocar una cota con el dedo** abre el teclado (el dedo no dibuja salvo que se active en Ajustes).
+- **Barra que se recoge** en tableta (queda como la del celular, con el botón de muro). Desplegada, los 7 grosores van agrupados en un botón con lista.
+- **Puertas y ventanas** (1.8): tocar un muro → botón de puerta en la pastilla → tipo (puerta, doble, corrediza, ventana, ventana corrediza, vano) → ancho y distancia a la esquina en el teclado flotante. Se arrastran a lo largo del muro, se voltean (abatir hacia dentro/fuera y mano izquierda/derecha) y se borran. Ventanas con alféizar y dintel.
+- **Locales** (1.8): tocar un trazo cerrado → botón de local → nombre de la lista rápida u otro, y altura de piso a plafón. El nombre, el área y la altura se ven aunque las cotas estén ocultas.
+- **Cotas encadenadas y totales** (1.8): los lados con puertas o ventanas llevan una cadena de cotas más afuera; las cotas totales salen solas cuando ningún lado da el ancho o el alto completos (se apagan en Ajustes).
+- **Insertar** (1.9, botón ⊕ junto al borrador): nota o foto (pin numerado; cámara o galería), eje con globo (se traza con el lápiz; letra o número solo; cotas entre ejes paralelos), nivel N.P.T. con el teclado flotante y 18 símbolos. Elegido, se arrastra con el lápiz, se gira 90°, se repite o se borra.
+- **Calco** (1.9, en Ajustes): otra hoja de la libreta en gris debajo, para levantar la planta alta sobre la baja.
+- **Distanciómetro láser** (1.9, en Ajustes): Leica DISTO o Bosch GLM por Bluetooth. Con una cota abierta, la medida se escribe sola y pasa al lado siguiente. **Sin probar con un láser real.**
+- **PDF a escala** (2.0, Exportar → PDF a escala…): Carta, Doble carta o A3; 1:50, 1:75, 1:100 o 1:200 (propone la mayor que cabe); cuadro con proyecto, hoja, fecha, escala, levantó, barra gráfica y tabla de áreas.
+- **Amueblar** (2.0, con un local elegido): catálogo por espacio (recámara, sala, comedor, cocina, baño, closet, vestíbulo, terraza, cochera). El mueble se pega al muro más cercano, gira, se repite y se mide con el teclado flotante. Los módulos de closet suman un "área de closet" aparte en el local y en el cuadro de áreas.
+- **Respaldo en la nube** (2.0, en Ajustes o en el menú de la libreta): carpeta elegida con el selector de Android (Drive, OneDrive, Dropbox). Al salir de la hoja sube solo lo que cambió.
+- Libretas con hojas, papelera, miniaturas.
+- Exportar DXF y DWG (guardar o compartir), con capas PUERTAS, VENTANAS y LOCALES y cuadro de áreas a la derecha del plano.
+- Tinta rápida de Viwoods, sin parpadeos, con defensa contra toques fantasma.
+
+**De 2.1 a 2.5** (detalle en `docs/BITACORA.md` y `docs/MEJORAS_TINTA_2.1.md`):
+
+- **2.1–2.4, tinta y rendimiento:** mejoras M2–M15, cada una con interruptor en Ajustes → «Lápiz y pantalla» y marca
+  `[Mx]` en el registro: refresco por app, descartar gestos cancelados, ignorar la palma, botón del lápiz a elegir,
+  limpiar la capa al salir, limpieza GC, presión calibrada («Probar lápiz»), recuperar la tinta rápida, **presión firme**
+  (M10, quitó el punto al acercar el lápiz), plano tramado a 1 bit (M11) y quedarse en FAST (M12), redibujar por zonas
+  (M13), mandar cada punto (M14), trazos guardados (M15).
+- **2.3, cuartos:** cada muro se parte en cada T y cruce; cada cuarto sale con su área, nombre y altura (`Cuartos.kt`).
+- **2.4:** el lápiz no agarra vértices salvo quieto ½ s («Nunca» / «Siempre» en Ajustes); barra de abajo con «Más».
+- **2.4.1:** el área de cada cuarto sale siempre que quepa.
+- **2.5, interfaz:** menú ☰, Biblioteca única, barra de lo elegido con nombres, vegetación, hojas de alzado y corte
+  (§3.4).
+
+### 1.4 Lo que falta confirmar en el dispositivo
+
+Rafael probó en la Viwoods hasta 2.3/2.4: el trazo «se siente nativo» (2.2) y «casi instantáneo» (2.3). Lo siguiente
+**no se ha confirmado** en el dispositivo real; pregúntale antes de darlo por bueno:
+
+- 2.4.1 y 2.5 completas (menús nuevos, Biblioteca, alzados y cortes): falta que diga si le gustan.
+- M11/M12 (plano en 1 bit, quedarse en FAST) y M13–M15: si el refresco o el soltar se ven raros, apagar en el orden de
+  `MEJORAS_TINTA_2.1.md`.
+- **Distanciómetro láser (Leica/Bosch): nunca probado con un equipo real.**
+- Recuperar una libreta desde el respaldo en la nube: no existe aún.
+- Interpretaciones sin confirmar: «puntos de anclaje» = vértices (1.2); «lo de eje» = alcance y cara del muro (2.4).
+
+Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
+
+- Que la tinta rápida dibuje trazos largos completos (1.6 deshizo la regresión de 1.5, ver §4.2), que no vuelvan los toques fantasma y que arrastrar un vértice no cierre la app (1.4).
+- Icono con fondo blanco en el lanzador de Viwoods.
+- Que el muro y las cotas aparezcan "al instante" al soltar (1.4) y que la barra recogida y las cotas ocultas (1.5) se sientan bien.
+- El registro (`Ajustes → Registro de diagnóstico`) ahora guarda los **cierres de la app** con su traza: pídeselo si algo falla.
+
+---
+
+## 2. Cómo se trabaja
+
+### 2.1 Ramas y entregas
+
+- **`main` está atrasada** (solo la web). El código Android está en ramas `claude/...` encadenadas; la tabla de ramas
+  vive en `docs/BITACORA.md`. Parte siempre de la más nueva y, al crear una rama, agrégala a esa tabla.
+- Cada hilo de trabajo usa su propia rama `claude/...` y abre un PR contra `main` cuando Rafael lo pida o lo apruebe.
+- Commits, comentarios e interfaz **en español**.
+- Rafael prefiere **pocas entregas grandes** y le cuesta aprobar permisos desde el celular: junta cambios y entrega APK completa.
+- **Sube `versionCode` y `versionName` en cada APK** (`android/app/build.gradle.kts`). Si no, la Viwoods no instala encima.
+
+### 2.2 Compilar
+
+- **No uses GitHub Actions** (Rafael no tiene minutos).
+- La APK se compila en el entorno de nube **"Trazario"** (permite `dl.google.com`). SDK en `~/android-sdk` (cmdline-tools, `platforms;android-35`, `build-tools;35.0.0`), `android/local.properties` con `sdk.dir`.
+- Comando (≈1.5 min):
+  ```bash
+  cd android
+  ./gradlew -Ptrazario.espejo=true :app:assembleViwoodsRelease :app:assembleGeneralRelease
+  ```
+- Sin `dl.google.com` puedes compilar y probar `:core` (solo Maven Central) y revisar tipos de `:app` contra `org.robolectric:android-all` en un proyecto Gradle aparte (ver memoria del proyecto).
+- APK para Rafael: `/mnt/project-files/apk/Trazario-viwoods-X.Y.apk` (y `Trazario-general-X.Y.apk` para tabletas y
+  celulares normales), una por versión desde 1.5. Las de nombre sin versión (`Trazario-viwoods.apk`) se quedaron en
+  2.0: no las uses como «la última». Se instala por sideload; no va a Google Play (la tinta rápida exige `targetSdk 30`).
+- Variantes: `viwoods` (targetSdk 30, tinta rápida `ENoteSetting`) y `general` (paquete `.general`).
+- **Desde otra cuenta o entorno:** pasos completos (SDK, red, firma con `TRAZARIO_FIRMA`) y prompt listo en
+  `docs/PROMPT_OTRA_CUENTA.md`.
+- Si tu entorno no tiene `dl.google.com`, compila y prueba `:core` (solo Maven Central) y pide la APK al hilo o entorno
+  «Trazario» del proyecto; o instala el SDK si tu red lo permite.
+
+### 2.3 Firma
+
+- Firma estable en `/mnt/project-files/firma/trazario.jks` + `firma.properties` (fuera de git). `build.gradle.kts` la toma sola.
+- **Nunca la regeneres.** Con otra firma Rafael tendría que desinstalar y perdería sus libretas.
+
+### 2.4 Probar
+
+```bash
+cd android && ./gradlew :core:test          # ~100 pruebas: paridad, uniones, cuartos, selección, arrastre, alzado, rendimiento
+python3 tools/smoke_test.py                 # si tocas la web
+python3 tools/leer_dwg.py android/core/build/salidas/dwg/*.dwg
+python3 tools/comparar_dwg_dxf.py android/core/build/salidas/dwg
+```
+
+Pruebas que importan y por qué:
+
+- `UnionesTest`: 12 escenarios de L, T y cruz; escribe PNG en `/tmp/uni` para mirarlos. Si tocas `patchT` o `limpiarCruces`, **mira los PNG**.
+- `ArrastreTest`: 2 400 arrastres aleatorios sin excepción. Lo que cerró la app en 1.3 era esto.
+- `RendimientoTest` / `SoltarTest` / `PerfilTest`: render ≈2 ms y soltar ≈1.5 ms en JVM. Si suben, algo se rompió.
+- `SeleccionTest`: lado, punto, dedo sobre cota, cotas ocultas.
+
+Para cualquier función nueva: prueba en `:core` primero (es JVM puro), con el plano en código como en `SeleccionTest.plano()`.
+
+### 2.5 Sin adb en la Viwoods
+
+No hay `adb shell` ni `logcat`. Todo diagnóstico va a `registro.txt` (`Registro.log`, se escribe en otro hilo) y Rafael lo comparte desde Ajustes. Si agregas algo riesgoso, regístralo.
+
+### 2.6 Reglas que no se negocian
+
+- **Interfaz:** desde 2.5 Rafael pidió reorganizar los menús «nivel AAA» (§3.4); la regla vieja de «conservar la
+  interfaz de la web tal cual» ya no aplica. Lo que sí sigue: nada se encima en celular, la barra de arriba no empuja a
+  las de los lados, agrupar en vez de mover.
+- **Lápiz y tinta:** un cambio a la entrada del lápiz va solo en su APK, con interruptor y marca en el registro (§4.2).
+- "**No rompas lo que sirve**": cada cambio con pruebas y sin tocar lo que no hace falta.
+- Unidades internas en **metros**, eje **Y hacia abajo**, arcos como **bulge** por lado.
+- Formato guardado: todo campo nuevo con valor por defecto en `Formato.leer*`.
+- Durante el trazo **nunca** se redibuja el plano completo.
+- Nunca se abre el teclado del sistema para medidas; solo el teclado flotante.
+- Lo que no se ve es exacto; lo que se ve parece hecho a mano.
+
+### 2.7 Al terminar: documentar (obligatorio)
+
+Antes de entregar o cerrar tu trabajo: entrada en `docs/BITACORA.md` (con la plantilla), corrige este archivo si algo
+quedó viejo, actualiza la memoria del proyecto si la tienes y copia los docs a `/mnt/project-files/docs/`. Incluye
+decisiones de Rafael con sus palabras, lo que interpretaste sin confirmar y las lecciones. Detalle en `CLAUDE.md`.
+
+---
+
+## 3. Estándares de calidad gráfica
+
+Rafael pide "nivel Apple o superior" y "que todo se vea hermoso". En tinta electrónica eso significa **orden, aire y contraste**, no efectos.
+
+### 3.1 Paleta y tipografía (`Estilo.kt`)
+
+| Uso | Color |
+|---|---|
+| Tinta (texto, iconos, trazos) | `INK #0D0D0D` |
+| Texto secundario, notas | `G1 #6B6B6B` |
+| Bordes, divisores | `G2 #D6D6D6` |
+| Fondos de botón apretado, separadores | `G3 #F2F2F2` |
+| Deshabilitado | `#BCBCBC` |
+| Peligro (borrar, hoja nueva) | `#CC0000` (en tinta electrónica se ve gris oscuro: **nunca** dependas solo del color) |
+
+- Interfaz en tipografía del sistema; números con cifras tabulares (`tnum`). El plano usa "Architects Daughter" para que se vea a mano.
+- Títulos de sección en mayúsculas pequeñas (11.5 dp, espaciado .06) como iOS; filas de 15 dp con detalle de 12.5 dp en gris.
+
+### 3.2 Componentes
+
+- **Pastilla**: blanca, radio 14, borde 1 dp `G2`, sombra suave (en tinta electrónica la sombra se omite sola: `Estilo.tintaElectronica`).
+- **Tarjeta / popover**: radio 18, borde `G2`, padding 6 dp; filas con línea `G3` de 1 dp entre ellas; altura mínima 50 dp.
+- **Botón de icono**: 44×44 dp; activo = fondo `INK` y icono blanco, radio 10; apretado = `G3`.
+- **Iconos**: SVG propios en `Iconos.defs`, caja de 24, trazo 1.7, puntas y uniones redondas. Un icono nuevo se dibuja con ese mismo trazo; nada de iconos de Material.
+- **Segmentado**: gris `G3` con la opción elegida en blanco.
+- **Interruptor** estilo iOS, en negro.
+- **Aviso**: fondo tinta, texto blanco, 2.6 s, abajo al centro.
+
+### 3.3 Reglas
+
+0. **La barra de arriba no empuja a las de los lados.** Si algo no cabe, se agrupa (como los grosores en un botón con lista desplegable), nunca se mueven las pastillas de los lados. Rafael lo rechazó en 1.6.
+
+1. **Objetivos táctiles ≥ 44 dp** (en obra se usa de pie, con una mano).
+2. **Sin animaciones** ni transiciones; la tinta electrónica las vuelve fantasmas.
+3. Estado activo con **forma** (fondo negro, icono distinto, tachado), nunca solo con color o sombra.
+4. Nada tapa el dibujo sin necesidad: popovers al costado, teclado junto a la cota, barra recogible.
+5. Textos cortos, en español natural, sin jerga de programación ("Solo este muro", no "Alcance: segmento").
+6. Un icono nuevo se prueba en 22 dp y en tinta electrónica (sin grises finos: trazo ≥ 1.5 en la caja de 24).
+7. Cada pantalla nueva respeta el celular (`celular` = ancho < 600 dp) y la tableta angosta (≤ 820 dp).
+8. Lo que se dibuja en el plano (puertas, muebles, símbolos) debe tener el mismo **trazo a mano** (`perfect-freehand`, semilla por forma) que los muros: exacto por dentro, a mano por fuera.
+
+### 3.4 Organización de la interfaz (desde 2.5)
+
+- **Arriba a la izquierda**: libretas, deshacer, rehacer. **Arriba a la derecha**: solo ☰ (menú de la hoja: exportar DXF/DWG/PDF, cotas, calco, encuadrar, tipo de hoja, vaciar, y Ajustes de la app al final).
+- **Herramientas** (arriba al centro en tableta, abajo al pulgar en celular): lápiz, mano, goma | **Biblioteca** | grosor | Int/Eje/Ext (se esconden con «Línea»).
+- **Biblioteca** (`Biblioteca.kt`): un solo lugar para todo lo que se coloca. En planta: Muebles (por cuarto), Vegetación, Símbolos, Anotar (nota, eje, nivel, foto). En alzado/corte: Fachada, Entorno (terreno, nivel, persona, árbol) y Anotar. Se elige la pieza y luego se toca el plano; nunca se toca un polígono para «abrir» muebles.
+- **Barra de lo elegido** (`BarraSeleccion`): abajo, con icono y nombre en cada acción. Si no cabe, se van a «Más» las de menor prioridad; nunca se encima con el zoom ni con la escala gráfica.
+- **Hojas** con tipo: planta, alzado o corte (`Hoja.clase`). En alzado y corte no se calculan locales ni áreas.
+- Capturas de referencia con Paparazzi (`tools/capturas/`): revisar celular y tableta antes de entregar.
+
+---
+
+## 4. Cómo manejar la Viwoods (tinta, rendimiento y batería)
+
+### 4.1 Tinta rápida (`ENoteSetting`)
+
+La Viwoods trae una API oculta (`android.os.enote.ENoteSetting`) que dibuja la tinta directo en el panel desde el hilo del digitalizador, sin pasar por Android. `Tinta.kt → EnoteViwoods` la llama **por reflexión** (si falta, la app sigue con la entrada normal). Exige `targetSdk 30`.
+
+Secuencia al bajar el lápiz (`PlanoView.empezarEscritura`):
+1. Si un gesto dejó el plano desplazado, `render()` primero.
+2. `configurarEscritura(bitmap de pantalla, orientación, origen)` y `inicioEscritura()`.
+3. Los puntos llegan por `alEntrar` en el hilo del digitalizador → arreglo `dig` → el hilo principal los pasa al núcleo (`nativoAvanzar`).
+4. Al soltar: `pl.up` (el núcleo reconoce, aplica uniones y pinta) → se reconcilia la capa rápida → `finEscritura()`.
+
+**Lecciones aprendidas (no repetir errores):**
+
+- **Nunca** `renderWriting` de pantalla completa ni sobre los controles flotantes: parpadea todo. Recorta con `Region.Op.DIFFERENCE` alrededor de las pastillas (`zonasExcluidas`).
+- **Sin `invalidate` durante el trazo.** La capa rápida conserva la tinta provisional.
+- Al soltar, se reenvían por la capa rápida **solo** los rectángulos que tuvieron tinta más la zona que cambió (`zonaCambio`: caja de las formas modificadas + 64 dp, recortada alrededor de los menús). Así el muro con grosor y las cotas aparecen al instante sin refresco completo.
+- **Orden al soltar:** primero `pl.up` (el núcleo pinta el muro y se manda por la capa rápida) y **después** `finEscritura()` (onWritingEnd). En 1.6 se probó al revés y el muro tardaba: onWritingEnd apaga la capa rápida y el muro esperaba al refresco lento de Android. Rafael lo notó de inmediato.
+- **Modo de refresco del panel** (`ENoteSetting.setPictureMode`): FAST = 4 (1 bit, ~12 ms), GL16 = 3 (16 grises, ~300 ms, el de fábrica), GC = 17 (completo, con destello). Desde 1.7 la app pone FAST al bajar el lápiz, al arrastrar y al mover el plano, y vuelve a GL16 900 ms después de quedar quieta, con un refresco que devuelve los grises. Al pausar se deja en GL16 para no afectar a otras apps. Fuentes: guía de la API de AiPaper y `ViwoodsBackend` de ForestNote, y el SDK no oficial `vw_ink_sdk_unofficial` (todo en GitHub, usuario jdkruzr).
+- Investigación de referencia (Onyx Boox, documentación no oficial de su SDK): trazo en vivo en modo A2/rápido, nunca `invalidate` por cada punto, al soltar pintar el trazo final en la vista y hacer el refresco completo (GC) solo al cambiar de página o a petición, nunca por trazo.
+- Un `invalidate` 900 ms después de soltar deja el plano firme (la capa rápida termina su refresco antes).
+- Al arrastrar un vértice, el render se **agrupa una vez por cuadro** (`alPedirPintar` → `postOnAnimation` → `pintarPedido`) y en modo ligero (`rapido`: trazos simples, cotas solo del trazo elegido). Un render completo por cada punto del digitalizador era lo que cerraba la app.
+
+### 4.2 Toques fantasma y la regresión de 1.5 (lección importante)
+
+Síntoma (1.2): la Viwoods trazaba sin que el lápiz tocara, y seguía así al reabrir la app.
+
+**Lo que salió mal (1.3 a 1.5):** para frenar los fantasmas, el trazo rápido esperaba a que Android confirmara el toque (`ACTION_DOWN`) y se cerraba si Android decía "lápiz en el aire" (`onHoverEvent`) o si el digitalizador mandaba `HOVER_ENTER/EXIT`. En la Viwoods eso **cortaba los trazos reales**: Rafael solo dibujaba un momento y la tinta se detenía. La causa es que la Viwoods reporta el lápiz que escribe como **HOVER con presión**, tanto al oyente de `ENoteSetting` como a Android. Para Android, "hover" no quiere decir "en el aire".
+
+**Defensa actual (1.6), que no corta trazos:**
+
+- Para empezar se piden 2 eventos seguidos con presión > 6 (de 1024). Esto frena el ruido de presión del lápiz que se acerca.
+- El trazo termina con `ACTION_UP` del digitalizador o con 10 eventos seguidos sin presión.
+- `HOVER_ENTER/EXIT` y los eventos de Android **no** cortan ni descartan trazos. Solo se registran los primeros hovers de Android durante un trazo, para diagnóstico.
+- Al pausar la app se apaga la escritura; al volver se reconfigura.
+
+**Reglas que salen de esto:**
+
+1. Nunca uses los eventos de Android para decidir si el lápiz toca en la Viwoods. Usa solo la presión del digitalizador.
+2. Si cambias algo de la entrada del lápiz, sube primero una APK **solo con ese cambio** y pide a Rafael que dibuje varios trazos largos y suaves antes de juntarlo con otras cosas. Las pruebas de JVM no ven este tipo de fallas.
+3. Si Rafael dice "antes funcionaba bien", compara con el último commit que él probó (1.2 = `985d5e7`) y vuelve a ese comportamiento antes de inventar otra cosa.
+
+Si reaparece: pide el registro (cada trazo anota puntos, retraso y si fue fantasma) y como paliativo apagar **Tinta rápida** en Ajustes y reiniciar la tableta.
+
+### 4.3 Rendimiento: presupuestos
+
+| Momento | Presupuesto |
+|---|---|
+| Punto de tinta (lápiz → pantalla) | lo pinta el digitalizador; la app no debe hacer nada costoso en `alEntrar` |
+| Soltar → muro y cotas visibles | < 16 ms de núcleo (hoy ≈1.5 ms JVM) + reconciliación por zonas |
+| Render completo | < 8 ms (hoy ≈2 ms) |
+| Arrastre | 1 render ligero por cuadro como máximo |
+
+Trucos ya hechos: caché de etiquetas de área por firma de geometría (`firmaGeo`), `polylabel` corregido, pintado de cotas solo donde hace falta, sin asignaciones en el bucle de tinta.
+
+### 4.4 Batería
+
+- **En reposo la app no hace nada**: sin temporizadores, sin animaciones, sin `WakeLock` ni pantalla siempre encendida.
+- `actualizar()` solo vuelve a maquetar si algo cambió de lugar (teclado, popover, barra).
+- El registro se escribe en un hilo de baja prioridad.
+- La escritura de Viwoods se apaga en `onPause`.
+- Reglas para lo nuevo: nada de sondeo; Bluetooth solo conectado mientras se usa el distanciómetro; sincronizar con la nube al cerrar la hoja o a mano, nunca en bucle; fotos comprimidas una sola vez al tomarlas.
+
+---
+
+## 5. Arquitectura para agregar funciones
+
+Patrón que siguen todas las funciones nuevas:
+
+1. **Modelo** (`Modelo.kt` o un archivo nuevo en `:core`): datos en metros. Si algo cuelga de un muro, guárdalo como `(formaId, lado, t)` con `t` 0–1 a lo largo del eje, así sobrevive cuando se cambia una medida.
+2. **Formato** (`Formato.kt`): agrega el campo a la hoja con valor por defecto. Sube `VERSION` solo si cambia el significado de algo existente.
+3. **Núcleo** (`Plano.kt`): estado, entrada (modo nuevo como `"vert"`), pintado en `pintar()` en el orden correcto (rellenos → muros → uniones → elementos → cotas → selección), y lo que la UI necesita en `estadoUi()`.
+4. **Deshacer**: todo cambio pasa por `push()` antes de mutar (como `elegirGrosor`).
+5. **App**: botón o popover en `PantallaPlano`, reusando `Pastilla`, `Tarjeta`, `Ui.fila`, `Segmentado`, `Interruptor`.
+6. **Exportar**: capa nueva en `DxfNuevo.kt`; el DWG la hereda porque `EscritorDwg` lee ese DXF. Para **bloques** (`INSERT`) hay que agregar el objeto `INSERT` (tipo 7) y los `BLOCK_HEADER` con nombre al escritor DWG; los bloques anónimos de cota ya existen como guía.
+7. **Pruebas** en `:core` y validación con `tools/check_dxf.py` y `tools/leer_dwg.py`. Pide a Rafael que abra el DWG en su AutoCAD antes de dar por buena una capa nueva.
+
+Capas sugeridas (todas en mayúsculas, color 7 salvo que se indique): `PUERTAS`, `VENTANAS`, `LOCALES` (nombres y áreas), `COTAS` (ya existe), `EJES` (ya existe), `NIVELES`, `SIMBOLOS`, `MOBILIARIO`, `CLOSET`, `NOTAS`.
+
+---
+
+## 6. Hoja de ruta: 11 funciones en 3 bloques
+
+Cada bloque deja la app entregable. Dentro de cada bloque, el orden es el sugerido.
+
+### Bloque 1 · Levantar completo en obra (prioridad alta)
+
+Lo mínimo para que un levantamiento salga de la obra listo para CAD.
+
+> **Hecho en 1.8.** Cómo quedó (difiere un poco del plan de abajo):
+> - Los vanos viven dentro de la forma: `Forma.vanos: List<Vano(lado, d, ancho, tipo, abre, mano, alfeizar, dintel)>`, y el local es la propia forma cerrada (`Forma.nombre`, `Forma.altura`). Así el deshacer, el guardado y las copias los llevan solos. Formato: solo se escriben si no están vacíos; los archivos viejos cargan igual.
+> - `d` es la distancia del **inicio del lado** al centro del vano: al cambiar una medida, el vano conserva su distancia a esa esquina. `vanoGeo()` (en `Vanos.kt`) lo recorre para que quepa; en lados curvos no se pinta.
+> - Al partir, soldar o borrar lados, `reubicarVanos()` vuelve a colgar cada vano del lado recto paralelo que pasa por su centro (a 2 cm). Si el muro desaparece, el vano se va con él.
+> - En el teclado: "Ancho", "Desde la esquina" (con "Medir desde" en la fila de ancla), "Alféizar" y "Dintel"; en un local, "Altura". Si no cabe avisa "No cabe: el muro mide X m".
+> - Exportar: el escritor DWG aún no hace `INSERT`, así que el símbolo va como líneas y polilíneas sueltas (no bloque). Pasar a bloques cuando se agregue `INSERT` (§5.6).
+> - Pruebas: `VanosTest` (9 pruebas; escribe `build/salidas/dwg/vanos.dxf/.dwg`, validados con `check_dxf.py`, `leer_dwg.py` y `comparar_dwg_dxf.py`).
+
+#### 1. Puertas y ventanas
+- **Uso:** tocar un muro → elegir tipo (puerta sencilla, doble, corrediza; ventana fija, corrediza, abatible) → escribir el ancho en el teclado flotante. Se coloca donde tocaste; se arrastra a lo largo del muro; una cota a la esquina más cercana.
+- **Modelo:** `Abertura(id, formaId, lado, t, ancho, tipo, abre: +1/−1, mano: izq/der, alfeizar?, dintel?)`. Lista en la hoja.
+- **Pintado:** recorta el muro (como los huecos de `huecosDeUniones` en `DxfNuevo`) y dibuja el abatimiento a mano (arco de 90° para puertas, doble línea para ventanas).
+- **Exportar:** hueco en `MUROS` + **bloque** con su abatimiento en `PUERTAS` / `VENTANAS` (requiere `INSERT` en el DWG, §5.6).
+- **Pruebas:** la abertura sigue al muro al cambiar una medida; no se sale del lado; DXF con el hueco y el bloque.
+
+#### 2. Alturas
+- **Uso:** en un local (trazo cerrado), "Altura" en la pastilla de selección → piso a plafón. En una ventana, alféizar y dintel.
+- **Modelo:** `Local.altura`; `Abertura.alfeizar`, `Abertura.dintel`.
+- **Exportar:** texto bajo el nombre del local ("h = 2.60") y atributos en el bloque de ventana.
+
+#### 3. Nombre y área automática por local
+- **Uso:** cada trazo cerrado es un local. Ya se pinta el área (`etiquetaArea`); agrega el nombre editable ("Recámara 1") con lista rápida (Sala, Comedor, Cocina, Recámara, Baño, Vestíbulo, Terraza, Cochera, Closet) y texto libre con el diálogo de nombre.
+- **Modelo:** `Local(formaId, nombre, altura?)`.
+- **Exportar:** nombre y área en `LOCALES`; **tabla de áreas** al costado del plano (texto alineado: local, área, total) en DXF/DWG y en el PDF del bloque 3.
+- **Nota:** el área ya está bien calculada y en caché (`firmaGeo`); el área debe ser la **interior** (a la cara interior del muro), como se levanta.
+
+#### 4. Cotas encadenadas y totales automáticas
+- **Uso:** botón en Ajustes / pastilla de cotas: "Cotas parciales | Encadenadas | Con totales". Encadenadas: una línea de cota por fachada con todos los tramos (y aberturas) seguidos; totales: una cota exterior con el largo total.
+- **Implementación:** se calcula al pintar desde la geometría (no se guarda), alineado al eje del lado; respeta "ocultar cotas".
+- **Exportar:** `DIMENSION` alineadas en `COTAS` (el escritor ya sabe hacer cotas con bloque anónimo).
+
+### Bloque 2 · Velocidad y contexto en campo (prioridad media)
+
+Hace el levantamiento más rápido y más completo.
+
+> **Hecho en 1.9.** Cómo quedó:
+> - Notas, símbolos, ejes y niveles son `Elemento` (inmutables) en `Plano.elems` y `Hoja.elems` (`Elementos.kt`). El paso de deshacer es `Snap`: una lista de trazos (como siempre) que además lleva los elementos; en el archivo, un paso con elementos se guarda como `{"f": trazos, "e": elementos}` y uno sin ellos queda igual que antes.
+> - `Plano.colocando` dice qué pone el siguiente toque ("nota", "nivel", "simbolo:<clave>") o trazo ("eje"). Se hace en `elegirConToque` y en `up()`; **no se tocó la entrada del lápiz** de `PlanoView`.
+> - Símbolos: catálogo `Simbolos.TODOS` en metros (polilíneas, círculos y textos). La paleta de la app, el plano y el DXF lo dibujan del mismo catálogo. Para agregar uno basta con una entrada.
+> - Fotos: `Libretas.fotos(lid)` (carpeta `fotos/` de la libreta, la comparten sus hojas y se copia al duplicar la libreta). `Fotos.guardar` endereza (EXIF), reduce a 1600 px y guarda JPEG 80. La cámara escribe por `ProveedorArchivos` (ruta `camara`, la única escribible). La Viwoods no tiene cámara: ahí solo sale "Elegir foto".
+> - Distanciómetro (`Distanciometro.kt`), protocolos de la comunidad: Leica, servicio `3ab10100-f831-4395-b29d-570977d5bf94`, distancia float32 LE en metros por indicación en `…10101` (y `…1010d` en algunos modelos). Bosch GLM, servicio `02a6c0d0-0451-4000-b000-fb3210111989`, característica `02a6c0d1-…`, escribir `C0 55 02 01 00 1A` y leer `C0 55 10 06 …` con float32 LE en los bytes 7–10. Fuentes: gist ketan/054e9f4173aa53a04218fc545241f634 (Bosch) y el hilo de b4x.com 984849 (Leica). Se desconecta al pausar y se reconecta al volver. Permisos: en la variante Viwoods (targetSdk 30) ubicación precisa; en la general, BLUETOOTH_SCAN y BLUETOOTH_CONNECT. **Falta probarlo con el láser de Rafael**; el registro de diagnóstico anota cada medida ("Láser: …").
+> - DXF/DWG: NOTAS (pin y número, y cuadro de notas a la derecha), SIMBOLOS, NIVELES; los ejes van en EJES en rojo con globo y sus cotas en COTAS. Pruebas: `ElementosTest` (escribe `build/salidas/dwg/elementos.dxf/.dwg`).
+
+#### 5. Distanciómetro láser Bluetooth (Leica DISTO, Bosch GLM)
+- **Uso:** "Conectar distanciómetro" en Ajustes. Con una cota abierta en el teclado flotante, medir en el láser escribe la medida sola y pasa al siguiente lado.
+- **Implementación:** BLE con `BluetoothLeScanner` + GATT. Leica DISTO expone un servicio de distancia con notificaciones; Bosch GLM usa su protocolo propio sobre BLE. Haz una interfaz `Distanciometro { conectar(); alMedir: (metros) -> Unit }` y una clase por marca. Permisos `BLUETOOTH_SCAN`/`CONNECT` (Android 12+) con explicación previa.
+- **Batería:** conecta solo mientras el teclado está abierto o el usuario lo pide; desconecta al pausar.
+- **Pruebas:** un falso distanciómetro en `:core` que inyecta medidas al teclado (`key`).
+- **Ojo:** consigue de Rafael el modelo exacto que usa antes de implementar.
+
+#### 6. Fotos y notas ancladas a un punto
+- **Uso:** herramienta "Nota": tocar un punto → texto o foto (cámara del sistema). En el plano queda un pin numerado; al tocarlo se abre.
+- **Modelo:** `Nota(id, pt, texto?, foto?: nombre de archivo)`; las fotos en la carpeta de la hoja, comprimidas a 1600 px JPEG 80 una sola vez.
+- **Exportar:** pin y número en `NOTAS`; un ZIP opcional con las fotos numeradas.
+
+#### 7. Símbolos rápidos
+- **Uso:** paleta de símbolos (escalera, columna, muebles fijos, contactos, apagadores, registros, salidas de agua, centros de carga). Tocar para colocar; girar con dos dedos o con 90° fijos.
+- **Modelo:** `Simbolo(id, tipo, pt, rot, escala)`; catálogo en `:core` como polilíneas en metros.
+- **Pintado:** a mano, como los muros. **Exportar:** bloques en `SIMBOLOS` (mismo trabajo de `INSERT` que puertas).
+
+#### 8. Ejes y niveles; varias plantas por proyecto
+- **Ejes:** líneas de eje con globo (A, B, C / 1, 2, 3) y cotas entre ejes, capa `EJES`.
+- **Niveles:** marca de nivel (N.P.T. +0.00) en `NIVELES`.
+- **Plantas:** una libreta = un proyecto; cada hoja puede marcarse como "Planta baja", "Planta alta"… y se puede ver la planta de abajo en gris como calco (pintar la otra hoja con alfa en el bitmap, sin tocar el modelo).
+
+### Bloque 3 · Entrega y proyecto (prioridad normal)
+
+> **Hecho en 2.0.** Cómo quedó:
+> - PDF (`Impresion.kt` en el núcleo, `Pdf.kt` en la app): `Impresion.componer` acomoda el plano en la hoja (horizontal si el plano es más ancho) con 1 m = 1000/escala mm; `Plano.impresion = true` quita la cuadrícula y la barra de escala de pantalla. `ImpresionTest` comprueba la escala exacta.
+> - Amueblado (`Muebles.kt`): cada mueble es un `Elemento` tipo `mueble` con `clave`, `ancho` y `fondo` (editables con el teclado, campos `anc`/`fon`). Catálogo `Muebles.ESPACIOS`; el dibujo es una función `(ancho, fondo) -> trazos`, así que se estira bien al cambiar medidas. `Plano.pegarAMuro` lo pega de espaldas a la cara del muro más cercano (0.7 m). El closet se hizo como módulos (closet con tubo, cajonera, entrepaños, zapatera) en vez de un polígono aparte: su área (`Plano.areaClosets`) se reporta aparte en el local y en el cuadro de áreas. DXF: `MOBILIARIO` (8) y `CLOSET` (32), como polilíneas (el DWG aún no tiene `INSERT`).
+> - Respaldo (`Respaldo.kt` en el núcleo, `Nube.kt` en la app): en la carpeta elegida queda `Trazario/<Libreta>/` con `<Hoja>.dxf/.dwg/.pdf` (PDF en Doble carta a la mejor escala) y `datos/` (libreta.json, hojas JSON y fotos) para recuperar. Es incremental: `datos/respaldo/<libreta>.json` guarda la firma de lo ya escrito en ese destino; si cambia la carpeta o la versión de la app, se vuelve a escribir lo necesario. Borra solo archivos que él mismo escribió (hoja renombrada o borrada). Corre en su propio hilo al volver a la libreta y al salir de la app (`onStop`) si "Al salir de la hoja" está encendido, o a mano; nunca periódico. Falta: **recuperar una libreta desde el respaldo** (leer `datos/` con `ACTION_OPEN_DOCUMENT_TREE`). `RespaldoTest` cubre lo incremental.
+
+#### 9. Exportar PDF a escala con cuadro de datos
+- **Uso:** Exportar → PDF → escala (1:50, 1:75, 1:100) y hoja (Carta, Doble carta, A3). Cuadro de datos simple: proyecto, plano, fecha, escala, levantó.
+- **Implementación:** `android.graphics.pdf.PdfDocument` con el mismo `pintar()` del núcleo a través de un `Lienzo` que escribe en el `Canvas` del PDF, con la vista fijada a la escala (1 m = 1000/escala mm). Sin cuadrícula. Tabla de áreas del bloque 1.
+- **Pruebas:** medir en el PDF que 1 m a 1:100 son 10 mm.
+
+#### 10. Respaldo en la nube (abrir en PC)
+- **Uso:** "Respaldar" por libreta: sube las hojas (JSON) y el DXF/DWG/PDF a una carpeta. En la PC se abre el DWG o el PDF.
+- **Implementación más sencilla y sin servidor propio:** usar el selector de documentos de Android (`ACTION_OPEN_DOCUMENT_TREE`) para que Rafael elija una carpeta de Google Drive, OneDrive o Dropbox, y escribir ahí con SAF. No requiere claves ni cuentas en la app.
+- **Batería:** respaldo al salir de la hoja (si hubo cambios) o a mano; nunca periódico.
+
+#### 11. Amueblado con muebles modulares
+- **Espacios:** Sala, Comedor, Cocina, Vestíbulo, Recámara, Baño, Terraza, Cochera, Closet.
+- **Uso:** con un local elegido, "Amueblar" muestra el catálogo de ese espacio (por ejemplo, Recámara: cama individual, matrimonial, queen, king, buró, cómoda, escritorio; Baño: WC, lavabo, regadera, tina; Cocina: tarja, estufa, refrigerador, alacena modular de 60 cm…). Tocar para colocar; se pega a muros y gira de 90° en 90°.
+- **Closet:** marcar el área del closet (rectángulo o polígono dentro del local) con achurado propio y sus módulos (tubo, entrepaños, cajonera); el área del closet se resta o se reporta aparte en la tabla de áreas.
+- **Modelo:** `Mueble(id, tipo, pt, rot, ancho, fondo)`; catálogo en `:core` con medidas estándar en metros, editables con el teclado flotante.
+- **Exportar:** bloques en `MOBILIARIO`; closet en `CLOSET`.
+
+---
+
+### 6.1 Siguiente trabajo
+
+1. Que Rafael pruebe 2.5 en la Viwoods y ajustar la interfaz según lo que diga.
+2. Juntar las ramas en `main` (PR desde la rama más nueva de la bitácora).
+3. Probar el distanciómetro con el láser real de Rafael (pedir modelo exacto y el registro).
+4. Recuperar una libreta desde el respaldo (`datos/` con `ACTION_OPEN_DOCUMENT_TREE`).
+5. `INSERT` (bloques con nombre) en el escritor DWG para puertas, ventanas, muebles y símbolos.
+6. Confirmar las interpretaciones pendientes (§1.4).
+
+---
+
+## 7. Bugs y deudas conocidos
+
+- `HANDOFF.md §8` y `docs/MIGRACION_KOTLIN.md` (bugs #1–#24): la mayoría resueltos en el port; revisa antes de reabrir.
+- Pendiente de confirmar en el dispositivo: §1.4.
+- "Puntos de anclaje" en la entrega 3 se interpretó como **vértices**; falta que Rafael lo confirme.
+- El escritor DWG aún no tiene `INSERT` (bloques con nombre): puertas, muebles y símbolos salen como líneas sueltas.
+- Recuperar libreta desde el respaldo: falta.
+
+---
+
+## 8. Contexto de Rafael
+
+- Arquitecto; usa la Viwoods en obra y AutoCAD en la oficina.
+- Habla español (México). Tono cercano, directo, sin tecnicismos.
+- Pide "súper optimizado", "sin lag", "que se vea hermoso", "no rompas lo que sirve". Prueba él mismo y reporta con frases cortas; cuando algo falla, pide el registro.
+- Prefiere pocas entregas grandes y le cuesta aprobar permisos desde el celular.
+- Decisiones ya tomadas: APK por sideload; DWG propio (no ODA, salvo consulta); referencia interior por defecto; "la medida manda" con opción Escuadra; libreta de inicio; también tabletas y celulares normales.
