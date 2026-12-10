@@ -20,7 +20,7 @@ import trazario.app.Estilo.dp
 
 /**
  * Mejoras de tinta electrónica de la versión 2.1 (investigación del 2026-12-09). Cada una tiene su interruptor en
- * Ajustes → Lápiz y pantalla, y deja su huella en el registro con la etiqueta [M2]…[M21]: si algo falla en la Viwoods
+ * Ajustes → Lápiz y pantalla, y deja su huella en el registro con la etiqueta [M2]…[M23]: si algo falla en la Viwoods
  * se apaga esa sola y el registro dice dónde atacar.
  *
  * M2 modo de refresco por app · M3 gesto cancelado se descarta · M4 palma (dedo ignorado con el lápiz cerca)
@@ -66,6 +66,13 @@ object AjustesLapiz {
      * alineas y una rayita donde el lápiz entró a la guía), cada una del tamaño de un punto de tinta. Manda sobre M20.
      */
     @Volatile var guiaMarcas = true
+    /** M22 (2.13): el tramado de M11 se reparte entre los núcleos (los mismos píxeles, en menos tiempo). */
+    @Volatile var tramaNucleos = true
+    /**
+     * M23 (2.13): con el lápiz cerca de la pantalla (el digitalizador lo ve en el aire) se espera para el repaso del
+     * plano (M13) y el refresco de calidad: así no ocupan a la app justo cuando empieza el trazo siguiente.
+     */
+    @Volatile var esperarLapiz = true
     /** M10: ms que la presión debe sostenerse (con al menos 3 lecturas). 30 de fábrica; 2.4 deja elegir 15 o 20. */
     @Volatile var firmeMs = 30L
     val OPCIONES_FIRME = listOf("30" to "30 ms (seguro)", "20" to "20 ms", "15" to "15 ms (más rápido)")
@@ -100,28 +107,28 @@ object AjustesLapiz {
         umbralCalibrado = s.getBoolean("m8", true); recuperar = s.getBoolean("m9", true); presionFirme = s.getBoolean("m10", true)
         blancoNegro = s.getBoolean("m11", true); soloRapido = s.getBoolean("m12", true)
         porZonas = s.getBoolean("m13", true); puntoAPunto = s.getBoolean("m14", true); guardarTrazos = s.getBoolean("m15", true)
-        comoNativas = s.getBoolean("m17", true); soloPresion = s.getBoolean("m18", true); ejeGuia = s.getBoolean("m19", true); guiaSinPintar = s.getBoolean("m20", true); guiaMarcas = s.getBoolean("m21", true)
+        comoNativas = s.getBoolean("m17", true); soloPresion = s.getBoolean("m18", true); ejeGuia = s.getBoolean("m19", true); guiaSinPintar = s.getBoolean("m20", true); guiaMarcas = s.getBoolean("m21", true); tramaNucleos = s.getBoolean("m22", true); esperarLapiz = s.getBoolean("m23", true)
         firmeMs = s.getLong("firmeMs", 30L); lapizVertices = s.getString("vertices", "mantener")!!
         umbral = Math.max(UMBRAL_BASE, s.getInt("umbral", UMBRAL_BASE))
         botonMantener = s.getString("mantener", "borrador")!!; botonClic = s.getString("clic", "nada")!!; goma = s.getString("goma", "borrador")!!
-        Registro.log("Lápiz 2.12.2: ${resumen()}")
+        Registro.log("Lápiz 2.13: ${resumen()}")
     }
 
     fun guardar() {
         sp?.edit()?.putBoolean("m2", modoPorApp)?.putBoolean("m3", cancelarGesto)?.putBoolean("m4", palmaCerca)?.putBoolean("m5", botonConfig)
             ?.putBoolean("m6", limpiarCapa)?.putBoolean("m7", limpiezaGC)?.putBoolean("m8", umbralCalibrado)?.putBoolean("m9", recuperar)?.putBoolean("m10", presionFirme)
             ?.putBoolean("m11", blancoNegro)?.putBoolean("m12", soloRapido)
-            ?.putBoolean("m13", porZonas)?.putBoolean("m14", puntoAPunto)?.putBoolean("m15", guardarTrazos)?.putBoolean("m17", comoNativas)?.putBoolean("m18", soloPresion)?.putBoolean("m19", ejeGuia)?.putBoolean("m20", guiaSinPintar)?.putBoolean("m21", guiaMarcas)
+            ?.putBoolean("m13", porZonas)?.putBoolean("m14", puntoAPunto)?.putBoolean("m15", guardarTrazos)?.putBoolean("m17", comoNativas)?.putBoolean("m18", soloPresion)?.putBoolean("m19", ejeGuia)?.putBoolean("m20", guiaSinPintar)?.putBoolean("m21", guiaMarcas)?.putBoolean("m22", tramaNucleos)?.putBoolean("m23", esperarLapiz)
             ?.putLong("firmeMs", firmeMs)?.putString("vertices", lapizVertices)
             ?.putInt("umbral", umbral)?.putString("mantener", botonMantener)?.putString("clic", botonClic)?.putString("goma", goma)?.apply()
-        Registro.log("Lápiz 2.12.2 cambiado: ${resumen()}")
+        Registro.log("Lápiz 2.13 cambiado: ${resumen()}")
     }
 
     /** Presión mínima que usa el digitalizador ahora. */
     val umbralActivo: Int get() = if (umbralCalibrado) Math.max(UMBRAL_BASE, umbral) else UMBRAL_BASE
 
     fun resumen() = "M2=${b(modoPorApp)} M3=${b(cancelarGesto)} M4=${b(palmaCerca)} M5=${b(botonConfig)} M6=${b(limpiarCapa)} " +
-        "M7=${b(limpiezaGC)} M8=${b(umbralCalibrado)}(umbral $umbral) M9=${b(recuperar)} M10=${b(presionFirme)} M11=${b(blancoNegro)} M12=${b(soloRapido)} M13=${b(porZonas)} M14=${b(puntoAPunto)} M15=${b(guardarTrazos)} M17=${b(comoNativas)} M18=${b(soloPresion)} M19=${b(ejeGuia)} M20=${b(guiaSinPintar)} M21=${b(guiaMarcas)} firme=${firmeMs}ms vértices=$lapizVertices botón=$botonMantener clic=$botonClic goma=$goma"
+        "M7=${b(limpiezaGC)} M8=${b(umbralCalibrado)}(umbral $umbral) M9=${b(recuperar)} M10=${b(presionFirme)} M11=${b(blancoNegro)} M12=${b(soloRapido)} M13=${b(porZonas)} M14=${b(puntoAPunto)} M15=${b(guardarTrazos)} M17=${b(comoNativas)} M18=${b(soloPresion)} M19=${b(ejeGuia)} M20=${b(guiaSinPintar)} M21=${b(guiaMarcas)} M22=${b(tramaNucleos)}(${trazario.core.Trama.nucleos} núcleos) M23=${b(esperarLapiz)} firme=${firmeMs}ms vértices=$lapizVertices botón=$botonMantener clic=$botonClic goma=$goma"
     private fun b(v: Boolean) = if (v) "sí" else "no"
 }
 
@@ -161,6 +168,8 @@ object SeccionLapiz {
             sw("Refresco solo de Trazario", "El modo rápido no cambia el de otras apps", A.modoPorApp, true) { A.modoPorApp = it }
             sw("Limpiar la tinta al salir", "Sin restos del plano en Libretas, avisos o la cortina", A.limpiarCapa, true) { A.limpiarCapa = it }
             sw("Limpieza profunda", "Un destello al abrir la hoja y al Encuadrar quita las sombras", A.limpiezaGC, true) { A.limpiezaGC = it }
+            sw("Tramar con todos los núcleos", "El plano en blanco y negro se calcula repartido en ${trazario.core.Trama.nucleos} núcleos: mismo dibujo, más rápido. Apagado = 2.12.2", A.tramaNucleos, true) { A.tramaNucleos = it }
+            sw("Esperar con el lápiz cerca", "Con el lápiz cerca de la pantalla, el repaso del plano y el refresco esperan a que lo alejes. Apagado = 2.12.2", A.esperarLapiz, true) { A.esperarLapiz = it }
             sw("Plano en blanco y negro", "Grises tramados: al soltar el trazo solo cambia lo nuevo, sin refrescar todo el lienzo", A.blancoNegro, true) { A.blancoNegro = it }
             sw("Quedarse en modo rápido", "Sin la segunda pasada de grises al quedar quieto (solo con el plano en blanco y negro y sin «Como las apps nativas»)", A.soloRapido, true) { A.soloRapido = it }
             sw("Esperar presión firme", "Sin puntos sueltos al acercar el lápiz; el trazo se ve unos ms después", A.presionFirme, true) { A.presionFirme = it }

@@ -117,7 +117,22 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
 
     // ---------- pintar ----------
     private var soltadoEn = 0L
-    private val invalidarTarde = Runnable { calidad() }
+    private val invalidarTarde: Runnable = object : Runnable { override fun run() { if (esperarPorLapiz(this, "refresco")) return; calidad() } }
+
+    /**
+     * M23 (2.13): el lápiz está cerca (el digitalizador lo vio, en el aire o apoyado, hace menos de 500 ms). El registro
+     * de Rafael mostró que un trazo que empieza menos de 0.9 s después de otro esperaba 54 ms de mediana (p90 146 ms)
+     * porque la app seguía con el refresco y el repaso del anterior; pasados 1.7 s, 10 ms.
+     */
+    private fun lapizCerca() = viwoods && AjustesLapiz.esperarLapiz && android.os.SystemClock.uptimeMillis() - lapizVistoMs < 500
+    private var esperaDesde = 0L; private var avisosM23 = 0
+    /** Si el lápiz está cerca, vuelve a programar [r] y devuelve true. Nunca espera más de 10 s seguidos. */
+    private fun esperarPorLapiz(r: Runnable, que: String): Boolean {
+        val ahora = android.os.SystemClock.uptimeMillis()
+        if (!lapizCerca() || (esperaDesde != 0L && ahora - esperaDesde > 10_000)) { esperaDesde = 0L; return false }
+        if (esperaDesde == 0L) { esperaDesde = ahora; if (avisosM23 < 5) { avisosM23++; Registro.log("[M23] $que en espera: el lápiz está cerca") } }
+        h.removeCallbacks(r); h.postDelayed(r, 300); return true
+    }
 
     /**
      * Modo de refresco del panel (ENoteSetting.setPictureMode, como ForestNote y la guía de la API de AiPaper):
@@ -218,6 +233,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
      */
     private val repaso: Runnable = object : Runnable { override fun run() {
         if (pl.punteros > 0 || estadoNativo != null || pl.mode != null) { h.postDelayed(this, 800); return }
+        if (esperarPorLapiz(this, "repaso del plano")) return
         pl.render()
     } }
 

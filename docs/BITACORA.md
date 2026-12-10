@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.12.2** (versionCode 29, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.12.1 + **solo M21** «Eje guía con marcas chicas»: en la Viwoods la guía se ve como un cuadro en el vértice y una rayita junto al lápiz, del tamaño de un punto de tinta. Si se frena, apagar M21 = 2.12.1.
+**Última versión: 2.13** (versionCode 30, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.12.2 + M22 «Tramar con todos los núcleos» + M23 «Esperar con el lápiz cerca» (R1a y R4 del análisis de lag). No toca la entrada del lápiz.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.12.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M21; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.12.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,25 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.13 · 2026-12-10 · versionCode 30 · rama claude/project-thread-iiub2f
+- **Qué cambió:** las dos primeras recomendaciones del análisis (`docs/ANALISIS_VIWOODS_2026-12-10.md`), cada una con
+  interruptor en Ajustes → Lápiz y pantalla:
+  - **M22 «Tramar con todos los núcleos»:** el blanco y negro del plano se calcula en 8 partes a la vez, con los mismos
+    píxeles.
+  - **M23 «Esperar con el lápiz cerca»:** el repaso del plano y el refresco de calidad esperan mientras el
+    digitalizador ve el lápiz.
+- **Dónde:** `core/Trama.kt` (nuevo; el tramado sale de `Tramado.kt` para poder probarlo), `TramaTest`, `Tramado.kt`,
+  `Lapiz.kt` (`m22`, `m23`), `PlanoView.kt` (`lapizCerca`, `esperarPorLapiz`).
+- **Decisiones de Rafael:** pidió el análisis antes de probar. Le dejé a elegir por dónde empezar (2.13 recomendada);
+  la armé mientras decide.
+- **Interpretaciones mías sin confirmar:** las ganancias son estimadas. Toques de ~120 a ~50 ms y tramado de 80–140 a
+  20–40 ms, pero no se midió en la Viwoods. Los 500 ms para decidir «lápiz cerca» también son míos.
+- **Pruebas:** `:core:test` 126 pasan (`TramaTest`: paralelo = un núcleo en 4 tamaños, incluido 1920×2500). Compilan
+  las dos APK, firma a955066c…cb985e. Falta: que Rafael trace y toque, y mande el registro; comparar `[M11] plano
+  tramado en …` y «al soltar» contra 2.12.2.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.13.apk`.
+- **Pendiente:** 2.14 con R2 y R3 (arrastrar, colocar y tocar por zonas).
 
 ### Análisis de lag en la Viwoods (sin versión) · 2026-12-10 · rama claude/project-thread-iiub2f
 - **Qué es:** análisis completo pedido por Rafael antes de probar 2.12.2: `docs/ANALISIS_VIWOODS_2026-12-10.md`.
