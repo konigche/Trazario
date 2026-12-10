@@ -43,7 +43,7 @@ Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Entradas (lo más nuevo arriba)
 
-### 2.15 · 2026-12-10 · versionCode 33 · rama claude/project-thread-iiub2f
+### 2.15 · 2026-12-10 · versionCode 33 · commit 336fa3f · rama claude/project-thread-iiub2f
 - **Qué cambió:**
   1. **Cotas de cómo se divide un lado con vanos:** cada tramo de la cadena (esquina→vano, ancho del vano, entre dos
      vanos, vano→esquina) se toca y abre el teclado con esa medida. Entre dos vanos se mueve el de después; el ancho
