@@ -43,6 +43,25 @@ Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Entradas (lo más nuevo arriba)
 
+### Propuestas para aprobar (sin versión) · 2026-12-10 · rama claude/project-thread-iiub2f
+- **Qué es:** dos imágenes para que Rafael elija antes de programar nada.
+  - **Menús en islas, como Shapr3D** (`diseno/propuestas/menus-islas.html`, imagen en
+    `/mnt/project-files/diseno/menus-islas-propuesta.png`): (1) arriba a la izquierda Libretas, nombre y tipo de hoja,
+    deshacer y rehacer; (2) arriba a la derecha Buscar, Vista, Exportar y Menú; (3) riel de herramientas a la izquierda
+    (Lápiz, Mano, Goma, Biblioteca, Cota, Texto); (4) modos abajo a la izquierda (Orto, Eje guía, Imán, grosor,
+    Int/Eje/Ext); (5) barra de lo elegido abajo al centro; (6) zoom y Encuadrar abajo a la derecha. En celular, herramientas
+    abajo al pulgar y «Modos» agrupa los interruptores. Botones de 64 dp con nombre; lo activo relleno en negro.
+  - **Tres ideas de icono** (`diseno/propuestas/icono-tres-ideas.html`, imagen en
+    `/mnt/project-files/diseno/icono-tres-ideas.png`): A «Un muro de 15» (muro rayado con cota 15), B «Del trazo al
+    muro» (línea a mano que se vuelve muro), C «Esquina con cota» (L de muro con cota y abatimiento de puerta).
+- **Decisiones de Rafael:** pidió «los menús… como el Shapr3D que se vea ordenado y bonito» y «Cambia el icono solo con
+  una línea de 15 o dame alguna idea mejor». Falta que elija.
+- **Interpretaciones mías sin confirmar:** «una línea de 15» = un muro de 15 cm. «Buscar», «Cota», «Texto» e «Imán» en
+  los menús son propuestas; hoy no existen como botones sueltos (Imán sería el pegado a vértices/guías).
+- **Pendiente para quien siga:** cuando Rafael elija, programar el icono con `diseno/icono/generar.mjs` (trazo a mano real)
+  y los menús en `PantallaPlano.kt` con capturas Paparazzi en celular y tableta. Los menús nuevos deben quedar en las
+  zonas excluidas de la tinta rápida (`zonasCopia`).
+
 ### 2.10 · 2026-12-10 · versionCode 24 · rama claude/project-thread-iiub2f
 - **Qué cambió:** la Biblioteca pasa de 58 piezas y 19 símbolos a **212 piezas y 52 símbolos** (264 en total).
   - Planta, por cuarto: Recámara 21, Sala 20, Comedor 14, Cocina 23, Baño 16, Closet 9, Vestíbulo 7, Terraza 12,

@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><style>
+body{margin:0;width:1500px;font-family:Inter,Arial,sans-serif;background:#f1f1ef;color:#111}
+h1{font-size:30px;margin:28px 40px 4px}.sub{margin:0 40px 18px;font-size:17px;color:#333}
+.fila{display:flex;align-items:center;gap:34px;padding:22px 40px;border-top:2px solid #ccc}
+.n{width:300px}.n b{font-size:24px;display:block;margin-bottom:6px}.n span{font-size:15px;line-height:1.35;color:#333}
+.ic{border-radius:22%;background:#fff;box-shadow:0 0 0 1.5px #bbb;overflow:hidden;flex:none}
+.ic svg{width:100%;height:100%;display:block}
+.os{background:#1d1d1d;padding:16px 18px;border-radius:16px;display:flex;gap:18px;align-items:center}
+.ci{border-radius:50%}
+.mono{background:#d9d9d4}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+ <filter id="mano" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="14"/></filter>
+ <pattern id="ray" width="44" height="44" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="44" height="44" fill="#fff"/><rect width="11" height="44" fill="#111"/></pattern>
+ <pattern id="rayM" width="44" height="44" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="11" height="44" fill="#000"/></pattern>
+
+ <!-- A · un muro de 15 -->
+ <symbol id="A" viewBox="0 0 1024 1024"><g transform="translate(512 512) scale(1.32) translate(-512 -440)"><g filter="url(#mano)">
+  <rect x="232" y="500" width="560" height="120" fill="url(#ray)" stroke="#111" stroke-width="30" stroke-linejoin="round"/>
+  <path d="M232 410 H792" stroke="#111" stroke-width="16" fill="none"/>
+  <path d="M232 380 V440 M792 380 V440 M210 432 L254 388 M770 432 L814 388" stroke="#111" stroke-width="16" fill="none"/>
+ </g>
+ <text x="512" y="372" font-family="Inter,Arial" font-weight="800" font-size="170" text-anchor="middle" fill="#111">15</text></g></symbol>
+
+ <!-- B · del trazo al muro -->
+ <symbol id="B" viewBox="0 0 1024 1024"><g transform="translate(512 512) scale(1.3) translate(-510 -578)"><g filter="url(#mano)">
+  <path d="M190 640 C240 560 270 700 320 610 S400 560 430 560" stroke="#111" stroke-width="28" fill="none" stroke-linecap="round"/>
+  <path d="M470 505 H830 V615 H470 Z" fill="url(#ray)" stroke="#111" stroke-width="30" stroke-linejoin="round"/>
+  <path d="M430 560 L470 560" stroke="#111" stroke-width="22" stroke-dasharray="2 18" stroke-linecap="round"/>
+ </g></g>
+</symbol>
+
+ <!-- C · esquina con cota -->
+ <symbol id="C" viewBox="0 0 1024 1024"><g transform="translate(512 512) scale(1.22) translate(-522 -494)"><g filter="url(#mano)">
+  <path d="M262 352 H782 V462 H372 V752 H262 Z" fill="url(#ray)" stroke="#111" stroke-width="30" stroke-linejoin="round"/>
+  <path d="M262 272 H782" stroke="#111" stroke-width="16" fill="none"/>
+  <path d="M262 236 V300 M782 236 V300 M240 294 L284 250 M760 294 L804 250" stroke="#111" stroke-width="16" fill="none"/>
+  <path d="M460 752 A 300 300 0 0 0 760 462" stroke="#111" stroke-width="14" fill="none" stroke-dasharray="26 18"/>
+ </g></g></symbol>
+</defs></svg>
+
+<h1>Trazario · tres ideas de icono</h1>
+<div class="sub">Cada una en grande, en los tamaños del celular y de la Viwoods (48 y 24 dp), sobre fondo oscuro y en círculo. Todo en negro sobre blanco: se ve igual en tinta electrónica.</div>
+
+<!-- filas -->
+<div class="fila"><div class="n"><b>A · Un muro de 15</b><span>Lo que pediste: una sola línea convertida en muro de 15 cm, con su rayado y la cota «15». Es la más simple; el número se lee hasta en 24 dp.</span></div><div class="ic " style="width:260px;height:260px"><svg viewBox="0 0 1024 1024"><use href="#A"/></svg></div><div class="ic " style="width:144px;height:144px"><svg viewBox="0 0 1024 1024"><use href="#A"/></svg></div><div class="ic " style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#A"/></svg></div><div class="ic " style="width:48px;height:48px"><svg viewBox="0 0 1024 1024"><use href="#A"/></svg></div><div class="os"><div class="ic " style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#A"/></svg></div><div class="ic ci" style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#A"/></svg></div><div class="ic " style="width:48px;height:48px"><svg viewBox="0 0 1024 1024"><use href="#A"/></svg></div><div class="ic " style="width:24px;height:24px"><svg viewBox="0 0 1024 1024"><use href="#A"/></svg></div></div></div><div class="fila"><div class="n"><b>B · Del trazo al muro</b><span>Cuenta lo que hace la app: una línea a mano que se vuelve muro con grosor. Es la más tuya; en 24 dp la línea a mano se pierde un poco.</span></div><div class="ic " style="width:260px;height:260px"><svg viewBox="0 0 1024 1024"><use href="#B"/></svg></div><div class="ic " style="width:144px;height:144px"><svg viewBox="0 0 1024 1024"><use href="#B"/></svg></div><div class="ic " style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#B"/></svg></div><div class="ic " style="width:48px;height:48px"><svg viewBox="0 0 1024 1024"><use href="#B"/></svg></div><div class="os"><div class="ic " style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#B"/></svg></div><div class="ic ci" style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#B"/></svg></div><div class="ic " style="width:48px;height:48px"><svg viewBox="0 0 1024 1024"><use href="#B"/></svg></div><div class="ic " style="width:24px;height:24px"><svg viewBox="0 0 1024 1024"><use href="#B"/></svg></div></div></div><div class="fila"><div class="n"><b>C · Esquina con cota</b><span>Una L de muro rayado con su cota y el abatimiento punteado de una puerta. Se lee como arquitectura de un vistazo y aguanta bien chico.</span></div><div class="ic " style="width:260px;height:260px"><svg viewBox="0 0 1024 1024"><use href="#C"/></svg></div><div class="ic " style="width:144px;height:144px"><svg viewBox="0 0 1024 1024"><use href="#C"/></svg></div><div class="ic " style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#C"/></svg></div><div class="ic " style="width:48px;height:48px"><svg viewBox="0 0 1024 1024"><use href="#C"/></svg></div><div class="os"><div class="ic " style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#C"/></svg></div><div class="ic ci" style="width:96px;height:96px"><svg viewBox="0 0 1024 1024"><use href="#C"/></svg></div><div class="ic " style="width:48px;height:48px"><svg viewBox="0 0 1024 1024"><use href="#C"/></svg></div><div class="ic " style="width:24px;height:24px"><svg viewBox="0 0 1024 1024"><use href="#C"/></svg></div></div></div></body></html>
