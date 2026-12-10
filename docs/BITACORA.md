@@ -51,8 +51,8 @@ Cuando crees una rama nueva, agrégala a la tabla.
   `guiaRefV/H`, `guiaPunta`, `refDe` solo al cambiar la guía), `PlanoView.kt` (`mostrarMarcas`), `GuiasTest.guiaDiceSuVertice`.
 - **Decisiones de Rafael:** «Pero como vamos a resolver el eje en Viwoods? Para que no cause lag?». Le puse a elegir
   marcas chicas (recomendada), guía al detenerse 1 s, o solo pegar al soltar.
-- **Interpretaciones mías sin confirmar:** armé las marcas chicas antes de que eligiera (es la que recomendé). Si elige
-  «guía al detenerse», va en otra APK aparte con su propio interruptor.
+  **Rafael eligió «Marcas chicas»** en la tarjeta (2026-12-10).
+- **Interpretaciones mías sin confirmar:** el tamaño de las marcas (cuadro de 12 dp, rayita de 16 dp).
 - **Lecciones:** el costo en la capa rápida va por área: un rect de 20 × 20 px cuesta lo que un punto de tinta; una
   franja de toda la pantalla, no. Las marcas se mandan una por una, nunca la caja que las junta.
 - **Pruebas:** `:core:test` 125 pasan. Compilan las dos APK, firma a955066c…cb985e. Falta: Rafael traza con el Eje guía
