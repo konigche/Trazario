@@ -71,6 +71,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         pl.alTinta = { a, q -> tintaA(a, q) }
         aplicarAjustesNucleo()
         pl.alCancelarTinta = { dibujaDirecto = false; synchronized(candado) { nTinta = 0 }; invalidate() }
+        pl.alGuia = { gx, gy -> mostrarGuia(gx, gy) }
     }
 
     override fun onSizeChanged(w: Int, hh: Int, ow: Int, oh: Int) {
@@ -101,6 +102,8 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                 while (i < nTinta) { pincel.strokeWidth = tinta[i + 4]; c.drawLine(tinta[i], tinta[i + 1], tinta[i + 2], tinta[i + 3], pincel); i += 5 }
                 c.restore()
             }
+            guiaVx?.let { c.drawLine(it, 0f, it, height.toFloat(), pincelGuia) }
+            guiaHy?.let { c.drawLine(0f, it, width.toFloat(), it, pincelGuia) }
         }
         Medidor.dibujo(System.nanoTime() - t0)
     }
@@ -241,6 +244,54 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     }
 
     private fun anchoTinta(p: Double) = (1.3 + p * 2.2).toFloat()
+
+    // ---------- M19 (2.9): eje guía al trazar ----------
+    /** Guías que se ven ahora (px locales). Con `candado`. */
+    private var guiaVx: Float? = null; private var guiaHy: Float? = null
+    private val pincelGuia = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.2f * Estilo.densidad
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * Estilo.densidad, 5f * Estilo.densidad), 0f) }
+    private var avisosM19 = 0
+
+    /**
+     * El núcleo cambió la guía (px de pantalla en dp; null = ninguna). Con la tinta rápida de Viwoods se pinta en el
+     * bitmap de la capa rápida y se manda solo la tira de la guía, recortada alrededor de los menús; al quitarla, la
+     * tira se repone desde el plano y se le vuelve a pintar la tinta que la cruzaba. Sin invalidar la vista.
+     */
+    private fun mostrarGuia(gx: Double?, gy: Double?) {
+        val nx = gx?.let { (it * k).toFloat() }; val ny = gy?.let { (it * k).toFloat() }
+        if (avisosM19 < 5 && (nx != null || ny != null)) { avisosM19++; Registro.log("[M19] eje guía: ${if (nx != null) "vertical" else ""} ${if (ny != null) "horizontal" else ""}") }
+        if (!viwoods) {
+            synchronized(candado) { guiaVx = nx; guiaHy = ny }
+            invalidate(); return
+        }
+        val tiras = ArrayList<Rect>()
+        synchronized(candado) {
+            val c = cPantalla ?: return; val p = planoBmp ?: return
+            val m = (2 * k).toInt() + 1
+            fun tiraV(x: Float) = Rect(x.toInt() - m, 0, x.toInt() + m + 1, height)
+            fun tiraH(y: Float) = Rect(0, y.toInt() - m, width, y.toInt() + m + 1)
+            // quitar las que ya no van: se repone el plano y la tinta que pasaba por ahí
+            val viejas = ArrayList<Rect>()
+            guiaVx?.let { if (it != nx) viejas.add(tiraV(it)) }; guiaHy?.let { if (it != ny) viejas.add(tiraH(it)) }
+            for (r in viejas) {
+                c.drawBitmap(p, r, r, null)
+                c.save(); c.clipRect(r); c.scale(k, k)
+                var i = 0
+                while (i < nTinta) { pincelRapido.strokeWidth = tinta[i + 4]; c.drawLine(tinta[i], tinta[i + 1], tinta[i + 2], tinta[i + 3], pincelRapido); i += 5 }
+                c.restore(); tiras.add(r)
+            }
+            nx?.let { if (it != guiaVx) { c.drawLine(it, 0f, it, height.toFloat(), pincelGuia); tiras.add(tiraV(it)) } }
+            ny?.let { if (it != guiaHy) { c.drawLine(0f, it, width.toFloat(), it, pincelGuia); tiras.add(tiraH(it)) } }
+            guiaVx = nx; guiaHy = ny
+            // al soltar se vuelven a mandar con el plano final (reconciliarPanel)
+            for (r in tiras) enPanel.add(Rect(r))
+        }
+        val reg = android.graphics.Region()
+        for (r in tiras) reg.op(r, android.graphics.Region.Op.UNION)
+        for (z in zonasCopia) reg.op(z, android.graphics.Region.Op.DIFFERENCE)
+        val it = android.graphics.RegionIterator(reg); val q = Rect()
+        while (it.next(q)) { val r = Rect(q); r.offset(origenX, origenY); if (!enote.pintar(r)) pidioRecuperar(); Medidor.rects++ }
+    }
 
     /** Con `candado`. */
     private fun agregarTinta(x0: Float, y0: Float, x1: Float, y1: Float, w: Float) {
@@ -396,7 +447,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     /** Cambió algo en Ajustes → Lápiz y pantalla: lo que se lee al vuelo no necesita nada; el modo por app sí. */
     /** Los ajustes del lápiz que vive en el núcleo (M13, M15 y los vértices con el lápiz). */
     private fun aplicarAjustesNucleo() {
-        pl.pinturaParcial = AjustesLapiz.porZonas; pl.guardarTrazos = AjustesLapiz.guardarTrazos
+        pl.pinturaParcial = AjustesLapiz.porZonas; pl.guardarTrazos = AjustesLapiz.guardarTrazos; pl.ejeGuia = AjustesLapiz.ejeGuia
         trazario.core.Cuartos.guardarCentros = AjustesLapiz.guardarTrazos; pl.lapizVertices = AjustesLapiz.lapizVertices
     }
 

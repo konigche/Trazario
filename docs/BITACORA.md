@@ -6,10 +6,10 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.8.1** (versionCode 22, rama `claude/project-thread-iiub2f`, 2026-12-09): 2.8 + solo M18 «Tocar solo con presión».
+**Última versión: 2.9** (versionCode 23, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.8.1 + Orto al arrastrar vértices y M19 «Eje guía al trazar».
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
-`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.8.1 están en su rama con el PR #4 abierto.
+`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.9 están en su rama con el PR #4 abierto.
 
 ## Ramas
 
@@ -42,6 +42,37 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.9 · 2026-12-10 · versionCode 23 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Orto al arrastrar un vértice:** si el lado hacia un vértice vecino queda a menos de 12 px de ser horizontal,
+     vertical, o a escuadra/paralelo con el lado siguiente del vecino (sirve en cuartos girados), el vértice se pega
+     ahí y se ve una guía punteada con un cuadrito en el vecino. Con los dos vecinos pegados queda en el cruce (esquina
+     a 90° exacta). Se apaga con **Orto** (Ajustes). No toca la tinta.
+  2. **M19 «Eje guía al trazar»** (Ajustes → Lápiz y pantalla, encendida): al bajar el lápiz se guardan, ordenadas, las
+     x y y en pantalla de los vértices visibles y del punto de arranque; en cada punto se busca la más cercana por
+     búsqueda binaria (entra a 8 px, sale a 14 px). Si hay alineación sale una línea punteada vertical u horizontal.
+     En Viwoods se pinta en el bitmap de la capa rápida y se manda solo la tira (recortada alrededor de los menús); al
+     quitarla se repone la tira desde el plano y se repinta la tinta que la cruzaba. Al soltar, cada vértice del trazo a
+     menos de 10 px de la línea de un vértice existente se pega a ella, y los lados rectos verticales/horizontales que
+     salen de él se mueven juntos.
+- **Dónde:** `Plano.ortoVertice`, `guias`, `pintarGuias`, `prepararGuias`, `cercano`, `guiaEn`, `quitarGuias`,
+  `alinearConGuias`, `alGuia`, `ejeGuia`; `PlanoView.mostrarGuia`, `pincelGuia`; `AjustesLapiz.ejeGuia` (`m19`).
+- **Decisiones de Rafael:** «Cuando toco el vértice quiero que en algún momento se alinee con el otro vértice para que
+  quede en 90° modo orto y que se pueda desactivar»; «si quiero trazar una nueva línea salga un eje guía … bien
+  optimizado … respuesta casi inmediata». En el mismo mensaje pidió: icono nuevo («solo con una línea de 15 o dame
+  alguna idea mejor»), «muchísimo más biblioteca de muebles y de toda la galería», ideas AAA y menús «como el Shapr3D».
+- **Interpretaciones mías sin confirmar:** que «se pueda desactivar» es con el Orto que ya existe; que las guías son
+  verticales/horizontales de pantalla (no a lo largo de muros girados); «una línea de 15» = un muro de 15 cm.
+- **Lecciones:** la guía durante el trazo no puede invalidar la vista: va por la capa rápida igual que la tinta.
+- **Pruebas:** 119 pruebas de `:core` pasan. Nueva `GuiasTest` (esquina que se pega a 90° con dos guías, cuarto
+  girado 0.5 rad, nada con Orto apagado, trazo que se pega a la x de un vértice y la guía que aparece y se quita).
+  **Falta en la Viwoods:** que la guía salga sin retraso, que desaparezca limpia y que el trazo no se sienta más lento.
+  Marca `[M19] eje guía: vertical/horizontal` (5 primeras).
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.9.apk`.
+- **Pendiente para quien siga:** 2.10 biblioteca grande; imagen de los menús tipo Shapr3D (islas en las esquinas,
+  herramientas según lo elegido, esquina de modos con estado, iconos rellenos) para que Rafael la apruebe antes de
+  programarla; tres propuestas de icono; Rafael no ha dicho si 2.8.1 quitó el punto.
 
 ### 2.8.1 · 2026-12-09 · versionCode 22 · rama claude/project-thread-iiub2f (y 2.5.1, versionCode 21)
 - **Qué cambió (solo esto, encima de 2.8):** **M18 «Tocar solo con presión»** (Ajustes → Lápiz y pantalla, encendida,

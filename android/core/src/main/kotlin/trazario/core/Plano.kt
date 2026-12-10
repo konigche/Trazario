@@ -138,6 +138,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     var alGesto: () -> Unit = {}           // gesture(): mover el búfer ya pintado; render diferido
     var alTinta: (Muestra, Muestra) -> Unit = { _, _ -> } // inkTo(): un segmento nuevo, sin redibujar el plano
     var alCancelarTinta: () -> Unit = {}
+    /** 2.9 eje guía: cambió la guía mientras se traza (x de la vertical y y de la horizontal, px de pantalla; null = sin guía). */
+    var alGuia: (Double?, Double?) -> Unit = { _, _ -> }
+    /** 2.9: al trazar, guías alineadas con los vértices que ya existen; al soltar, el trazo se pega a ellas. */
+    var ejeGuia = false
 
     fun snap(): List<Forma> = Snap(deepCopy(shapes), elems.toList())
     /** Vuelve a un paso de deshacer: trazos y elementos. */
@@ -980,6 +984,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         } }
         for (s in shapes) if (cotasDe(s)) drawDims(c, s)
         if (!compat) for (L in locales()) if (!rapido || (L.forma?.id ?: L.cuarto?.dueno) == selId) pintarLocal(c, L)
+        if (guias.isNotEmpty() && mode == "drag") pintarGuias(c)
         if (!compat) cuartoElegido()?.let { L -> L.cuarto?.let { q ->
             // el cuarto elegido: contorno punteado sobre sus líneas
             c.strokeStyle("#000"); c.lineWidth(1.0); c.setLineDash(listOf(5.0, 5.0)); c.beginPath(); ringPath(c, q.linea.map { toS(it) }); c.closePath(); c.stroke(); c.setLineDash(emptyList()) } }
@@ -1206,7 +1211,74 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         return best
     }
 
-    private fun inkTo(q: Muestra) { val st = stroke ?: return; val a = st[st.size - 1]; st.add(q); alTinta(a, q) }
+    private fun inkTo(q: Muestra) { val st = stroke ?: return; val a = st[st.size - 1]; st.add(q); alTinta(a, q); if (ejeGuia && !compat) guiaEn(q.x, q.y) }
+
+    // ---------- 2.9: eje guía al trazar ----------
+    /** x y y (px de pantalla, ordenados) de los vértices al empezar el trazo; la vista no cambia mientras se traza. */
+    private var guiaXs = DoubleArray(0); private var guiaYs = DoubleArray(0)
+    /** Guías mostradas ahora (px de pantalla). */
+    var guiaX: Double? = null; private set
+    var guiaY: Double? = null; private set
+    private fun prepararGuias(inicio: Pt) {
+        val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
+        for (sh in shapes) for (v in sh.pts) { val q = toS(v)
+            if (q.x < -50 || q.y < -50 || q.x > W + 50 || q.y > H + 50) continue
+            xs.add(q.x); ys.add(q.y) }
+        // el punto donde empezó el trazo también guía (para cerrar a escuadra o trazar recto desde ahí)
+        xs.add(inicio.x); ys.add(inicio.y)
+        guiaXs = xs.toDoubleArray().also { it.sort() }; guiaYs = ys.toDoubleArray().also { it.sort() }
+        guiaX = null; guiaY = null
+    }
+    /** El valor de [a] (ordenado) más cercano a v, si está a menos de [tol]. Búsqueda binaria: sin costo por punto. */
+    private fun cercano(a: DoubleArray, v: Double, tol: Double): Double? {
+        if (a.isEmpty()) return null
+        var lo = 0; var hi = a.size - 1
+        while (lo < hi) { val m = (lo + hi) ushr 1; if (a[m] < v) lo = m + 1 else hi = m }
+        var mejor: Double? = null; var md = tol
+        for (i in intArrayOf(lo - 1, lo)) if (i in a.indices) { val d = abs(a[i] - v); if (d < md) { md = d; mejor = a[i] } }
+        return mejor
+    }
+    /** Con histéresis: entra a 8 px y sale a 14 px, para que la guía no parpadee con el temblor de la mano. */
+    private fun guiaEn(x: Double, y: Double) {
+        val st = stroke ?: return
+        val d0 = st[0]; if (abs(x - d0.x) < 24 && abs(y - d0.y) < 24) { if (guiaX != null || guiaY != null) { guiaX = null; guiaY = null; alGuia(null, null) }; return }
+        val gx = guiaX?.takeIf { abs(it - x) < 14 } ?: cercano(guiaXs, x, 8.0)
+        val gy = guiaY?.takeIf { abs(it - y) < 14 } ?: cercano(guiaYs, y, 8.0)
+        if (gx != guiaX || gy != guiaY) { guiaX = gx; guiaY = gy; alGuia(gx, gy) }
+    }
+    private fun quitarGuias() { if (guiaX != null || guiaY != null) { guiaX = null; guiaY = null; alGuia(null, null) }; guiaXs = DoubleArray(0); guiaYs = DoubleArray(0) }
+
+    /**
+     * Al soltar, cada vértice del trazo reconocido que quedó a menos de 10 px de la línea de un vértice existente se
+     * pega a ella; los lados rectos verticales u horizontales que salen de él se mueven juntos para no torcerse.
+     */
+    fun alinearConGuias(sh: Reconocido) {
+        val tol = 10 / view.z
+        val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
+        for (o in shapes) for (v in o.pts) { xs.add(v.x); ys.add(v.y) }
+        if (xs.isEmpty()) return
+        val ax = xs.toDoubleArray().also { it.sort() }; val ay = ys.toDoubleArray().also { it.sort() }
+        val n = sh.pts.size
+        fun lado(i: Int, j: Int): Boolean { // ¿i y j vecinos por un lado recto?
+            val k = if ((i + 1) % n == j) i else if ((j + 1) % n == i) j else return false
+            if (!sh.closed && k == n - 1) return false
+            return Js.o0(sh.bulge.getOrNull(k)) == 0.0 }
+        for (eje in 0..1) {
+            val hecho = BooleanArray(n)
+            for (i in 0 until n) { if (hecho[i]) continue
+                val v = if (eje == 0) sh.pts[i].x else sh.pts[i].y
+                val g = cercano(if (eje == 0) ax else ay, v, tol) ?: continue
+                val d = g - v; if (abs(d) < 1e-9) { hecho[i] = true; continue }
+                // el grupo: los vecinos por lados verticales (eje x) u horizontales (eje y) se mueven juntos
+                val grupo = arrayListOf(i); hecho[i] = true; var c = 0
+                while (c < grupo.size) { val a = grupo[c++]
+                    for (b in listOf((a + 1) % n, (a - 1 + n) % n)) { if (hecho[b] || !lado(a, b)) continue
+                        val va = if (eje == 0) sh.pts[a].x else sh.pts[a].y; val vb = if (eje == 0) sh.pts[b].x else sh.pts[b].y
+                        if (abs(va - vb) < 1e-9) { hecho[b] = true; grupo.add(b) } } }
+                for (k in grupo) { val p0 = sh.pts[k]; sh.pts[k] = if (eje == 0) Pt(p0.x + d, p0.y) else Pt(p0.x, p0.y + d) }
+            }
+        }
+    }
 
     private var toqueBorrador: Triple<Long, Pt, Int>? = null
     private var borradorLejos = false
@@ -1301,7 +1373,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         ptrs[id] = p
         if (ptrs.size == 2 && touch) {
             toqueDedo = null
-            if (mode == "draw") { stroke = null; alCancelarTinta(); alPintar() }
+            if (mode == "draw") { stroke = null; quitarGuias(); alCancelarTinta(); alPintar() }
             mode = "pinch"; val (a, b) = ptrs.values.toList()
             pinchD = D(a, b); pinchM = Pt((a.x + b.x) / 2, (a.y + b.y) / 2); pinchV = view.copy(); return
         }
@@ -1336,6 +1408,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         } }
         mode = "draw"; penP = tipo == "pen"; downAt = p
         stroke = mutableListOf(Muestra(p.x, p.y, if (penP) Js.o0(presion).let { if (it == 0.0) .5 else it } else .5))
+        if (ejeGuia && !compat) prepararGuias(p)
     }
 
     /** pointermove (o pointerrawupdate) con sus muestras agrupadas, en orden. */
@@ -1347,7 +1420,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                     if (D(p, downAt!!) > 7) vertPendiente = -1
                     else if (lapizVertices == "mantener" && reloj() - vertDesde >= MANTENER_NS) {
                         // el lápiz se quedó quieto sobre el vértice: se agarra y el punto que se pintó se borra
-                        stroke = null; alCancelarTinta(); mode = "vert"; dragI = vertPendiente; vertPendiente = -1
+                        stroke = null; quitarGuias(); alCancelarTinta(); mode = "vert"; dragI = vertPendiente; vertPendiente = -1
                         alAviso("Vértice agarrado: arrástralo"); render(); return
                     }
                 }
@@ -1359,7 +1432,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 val k = Js.min(Js.max(pinchV.z * d / pinchD, 3.0), 2000.0) / pinchV.z
                 view.z = pinchV.z * k; view.x = m.x - (pinchM.x - pinchV.x) * k; view.y = m.y - (pinchM.y - pinchV.y) * k; alGesto()
             }
-            "vert" -> if (D(p, downAt ?: p) >= 7) { val s = sel(); if (s != null) { commit(); mode = "drag"; selPunto = null; dragAntes = (0 until segN(s)).map { segLen(s, it) }; s.pts[dragI] = toW(p); follow(setOf(s.id)); pintarArrastre() } }
+            "vert" -> if (D(p, downAt ?: p) >= 7) { val s = sel(); if (s != null) { commit(); mode = "drag"; selPunto = null; dragAntes = (0 until segN(s)).map { segLen(s, it) }; s.pts[dragI] = ortoVertice(s, dragI, toW(p)); follow(setOf(s.id)); pintarArrastre() } }
             "vano" -> if (vanoMovido || D(p, downAt ?: p) >= 7) { val s = sel(); val k = selVano
                 if (s != null && k != null && k < s.vanos.size) { val v = s.vanos[k]; val g = vanoGeo(s, v)
                     if (g != null) { if (!vanoMovido) { commit(); vanoMovido = true }
@@ -1368,7 +1441,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             "elem" -> if (elemMovido || D(p, downAt ?: p) >= 7) { val a = elemAntes; val k = elems.indexOfFirst { it.id == a?.id }
                 if (a != null && k >= 0) { if (!elemMovido) { commit(); elemMovido = true }
                     val w0 = toW(downAt!!); val w = toW(p); elems[k] = a.movido(w.x - w0.x, w.y - w0.y); pintarArrastre() } }
-            "drag" -> { val s = sel(); if (s != null) { s.pts[dragI] = toW(p); follow(setOf(s.id)); if (compat) render() else pintarArrastre() } }
+            "drag" -> { val s = sel(); if (s != null) { s.pts[dragI] = ortoVertice(s, dragI, toW(p)); follow(setOf(s.id)); if (compat) render() else pintarArrastre() } }
             "erase" -> if (compat) erase(p) else {
                 // un toque con temblor no borra de más: hay que arrastrar al menos 8 px
                 if (!borradorLejos && D(p, downAt ?: p) >= 8) borradorLejos = true
@@ -1381,6 +1454,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun up(id: Int) {
         if (!ptrs.containsKey(id)) return; ptrs.remove(id)
         val st = stroke
+        if (mode == "draw" && st != null) quitarGuias()
+        if (mode == "drag") guias = emptyList()
         if (mode == "draw" && st != null) {
             val d0 = downAt!!
             val moved = st.fold(0.0) { m, q -> Js.max(m, D(Pt(q.x, q.y), d0)) }
@@ -1395,6 +1470,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 else elegirConToque(d0)
                 stroke = null; ui(); render(); mode = null; return }
             val sh = recognize(st, view, prefs, mejorado = !compat); stroke = null
+            if (sh != null && ejeGuia && !compat) alinearConGuias(sh)
             if (sh != null) { commit(); soltar(sh); selId = null; zonaCambio = if (compat) null else zonaCambiada(undoS[undoS.size - 1]); zonaPendiente = zonaCambio; changed() } else render()
         } else if (mode == "drag") { if (!compat) soltarVertice(); changed() }
         else if (mode == "vano") { if (vanoMovido) changed() else { selVano = null; ui(); render() } }
@@ -1421,7 +1497,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun cancelar(id: Int) {
         if (!ptrs.containsKey(id)) return
         when (mode) {
-            "draw" -> { ptrs.remove(id); stroke = null; if (ptrs.isEmpty()) mode = null; alCancelarTinta(); render(); return }
+            "draw" -> { ptrs.remove(id); stroke = null; quitarGuias(); if (ptrs.isEmpty()) mode = null; alCancelarTinta(); render(); return }
             "vert" -> { ptrs.remove(id); if (ptrs.isEmpty()) mode = null; render(); return }
             "vano" -> if (!vanoMovido) { ptrs.remove(id); if (ptrs.isEmpty()) mode = null; render(); return }
             "elem" -> if (!elemMovido) { ptrs.remove(id); if (ptrs.isEmpty()) mode = null; render(); return }
@@ -1484,6 +1560,58 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** Bugs #2 y #3: al soltar un vértice, los lados que cambiaron pasan a "~" y un extremo se pega y se suelda. */
+    /** Las guías del arrastre: punteadas, de lado a lado de la pantalla, y un cuadrito en el vértice vecino. */
+    private fun pintarGuias(c: Lienzo) {
+        c.save(); c.strokeStyle("#000"); c.lineWidth(1.2); c.setLineDash(listOf(6.0, 5.0)); c.beginPath()
+        val L = (W + H) / view.z
+        for ((A, u) in guias) { val a = toS(Pt(A.x - u.x * L, A.y - u.y * L)); val b = toS(Pt(A.x + u.x * L, A.y + u.y * L)); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y) }
+        c.stroke(); c.setLineDash(emptyList()); c.lineWidth(1.6); c.beginPath()
+        for ((A, _) in guias) { val q = toS(A); c.rect(q.x - 4, q.y - 4, 8.0, 8.0) }
+        c.stroke(); c.restore()
+    }
+
+    /** 2.9: líneas guía del arrastre con Orto (mundo): por dónde pasa y su dirección unitaria. Se pintan punteadas. */
+    var guias: List<Pair<Pt, Pt>> = emptyList(); private set
+
+    /**
+     * 2.9 Orto al arrastrar un vértice: si el lado hacia un vértice vecino queda a menos de 12 px de ser horizontal,
+     * vertical, o a escuadra / paralelo con el lado siguiente del vecino, el vértice se pega a esa línea. Con dos
+     * vecinos que pegan, queda en el cruce (esquina a 90° exacta). Se apaga con Orto.
+     */
+    fun ortoVertice(s: Forma, i: Int, w: Pt): Pt {
+        guias = emptyList()
+        if (compat || !prefs.orto) return w
+        val n = s.pts.size; val m = segN(s); val tol = 12 / view.z
+        val lineas = ArrayList<Triple<Pt, Pt, Double>>()
+        fun vecino(k: Int, lado: Int, otroLado: Int?, otro: Int?) {
+            if (Js.o0(s.bulge.getOrNull(lado)) != 0.0) return
+            val N = s.pts[k]; if (D(N, w) < 1e-6) return
+            val dirs = arrayListOf(Pt(1.0, 0.0), Pt(0.0, 1.0))
+            if (otroLado != null && otro != null && Js.o0(s.bulge.getOrNull(otroLado)) == 0.0) {
+                val O = s.pts[otro]; val L = D(N, O)
+                if (L > 1e-6) { val u = Pt((O.x - N.x) / L, (O.y - N.y) / L); dirs.add(u); dirs.add(Pt(-u.y, u.x)) } }
+            var mejor: Triple<Pt, Pt, Double>? = null
+            for (u in dirs) { val d = abs((w.x - N.x) * -u.y + (w.y - N.y) * u.x)
+                if (d < tol && (mejor == null || d < mejor.third)) mejor = Triple(N, u, d) }
+            mejor?.let { lineas.add(it) }
+        }
+        val prev = if (i > 0) i - 1 else if (s.closed) n - 1 else -1
+        val next = if (i < n - 1) i + 1 else if (s.closed) 0 else -1
+        if (prev >= 0) { val lado = (prev) % m; val pp = if (prev > 0) prev - 1 else if (s.closed) n - 1 else -1
+            vecino(prev, lado, if (pp >= 0) (pp % m) else null, if (pp >= 0 && pp != i) pp else null) }
+        if (next >= 0) { val lado = i % m; val nn = if (next < n - 1) next + 1 else if (s.closed) 0 else -1
+            vecino(next, lado, if (nn >= 0) (next % m) else null, if (nn >= 0 && nn != i) nn else null) }
+        if (lineas.isEmpty()) return w
+        lineas.sortBy { it.third }
+        val (A, u, _) = lineas[0]
+        if (lineas.size >= 2) { val (B, v, _) = lineas[1]
+            val X = interLines(A, u, B, v)
+            if (X != null && D(X, w) < tol * 1.5) { guias = listOf(A to u, B to v); return X } }
+        val t = (w.x - A.x) * u.x + (w.y - A.y) * u.y
+        guias = listOf(A to u)
+        return Pt(A.x + u.x * t, A.y + u.y * t)
+    }
+
     private fun soltarVertice() {
         val s = sel() ?: return; val m = segN(s); val n = s.pts.size
         for (j in listOf((dragI - 1 + m) % m, dragI % m)) {

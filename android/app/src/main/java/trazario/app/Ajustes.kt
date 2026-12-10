@@ -174,7 +174,7 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
         rng.addView(ends, LayoutParams(-1, -2).apply { topMargin = dp(6) })
         col.addView(rng)
         val orto = Interruptor(ctx, "Orto").apply { encendido = prefs.orto; alCambiar = { prefs.orto = it; this@PanelAjustes.alCambiar(prefs) } }
-        col.addView(Ui.fila(ctx, "Orto", "Endereza a 0° y 90° lo que ya va casi recto", orto, true))
+        col.addView(Ui.fila(ctx, "Orto", "Endereza a 0° y 90° lo que ya va casi recto, también al mover un vértice", orto, true))
         val dedo = Interruptor(ctx, "Dibujar con el dedo").apply { encendido = prefs.finger; alCambiar = { prefs.finger = it; this@PanelAjustes.alCambiar(prefs) } }
         col.addView(Ui.fila(ctx, "Dibujar con el dedo", "Apagado: el dedo mueve, hace zoom y toca cotas", dedo, true))
 
