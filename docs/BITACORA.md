@@ -43,6 +43,26 @@ Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Entradas (lo más nuevo arriba)
 
+### Análisis de lag en la Viwoods (sin versión) · 2026-12-10 · rama claude/project-thread-iiub2f
+- **Qué es:** análisis completo pedido por Rafael antes de probar 2.12.2: `docs/ANALISIS_VIWOODS_2026-12-10.md`.
+- **Decisiones de Rafael:** «antes de que yo lo pruebe des un análisis completo… no inventes, investiga, y si tienes
+  alguna teoría respaldarla y explicámela».
+- **Hallazgos medidos con su registro del 2026-12-09:**
+  - Tinta del lápiz al panel: 2–5 ms por punto.
+  - «Al soltar» subió de 26–48 ms (2.1/2.2) a 120–170 ms desde 2.3, por el tramado completo de M11 (79–240 ms).
+  - Un trazo que empieza menos de 0.9 s después del anterior tiene un retraso máximo de 54 ms de mediana (p90 146 ms);
+    pasada 1.7 s, el retraso es de 10 ms.
+- **Visto en el código:** cada cuadro de un arrastre (vértice, vano o mueble) repinta y trama la pantalla entera.
+- **Recomendaciones, en orden:**
+  - R1a: tramado en 8 núcleos, mismos píxeles.
+  - R4: no hacer los trabajos de fondo con el lápiz cerca.
+  - R2/R3: arrastrar, colocar y tocar por zonas.
+  - R1b: dibujar el plano ya en blanco y negro.
+  - R5: que la tinta arranque sin esperar al hilo principal (cambio de lápiz, va aparte).
+  - R6: invalidar por rectángulos (teoría).
+  - R7: biblioteca por páginas en tinta.
+- **Pendiente:** que Rafael elija si se arranca con 2.13 (R1a + R4).
+
 ### 2.12.2 · 2026-12-10 · versionCode 29 · rama claude/project-thread-iiub2f
 - **Qué cambió:** 2.12.1 + **solo M21** «Eje guía con marcas chicas» (Ajustes → Lápiz y pantalla, encendida). En tinta
   electrónica, en vez de la línea punteada de lado a lado: un cuadro de 12 dp en el vértice con el que te alineas y una

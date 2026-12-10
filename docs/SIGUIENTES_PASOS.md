@@ -454,6 +454,8 @@ Hace el levantamiento más rápido y más completo.
 
 ### 6.1 Siguiente trabajo
 
+- **Rendimiento en la Viwoods (2026-12-10):** ver `docs/ANALISIS_VIWOODS_2026-12-10.md`. Lo más caro hoy es el tramado completo de M11 (79–240 ms al tocar, al soltar sin zonas y en cada cuadro de arrastre) y el trabajo de fondo después de soltar, que retrasa el trazo siguiente. Orden propuesto: R1a + R4 → R2 + R3 → R1b → R5 (lápiz, sola).
+
 1. Que Rafael pruebe 2.8.1 (M18: sin punto ni escritura fantasma) y, si hace falta, 2.5.1 para comparar; luego M17 (tinta igual de rápida, botones nítidos, sin parpadeo; si falla, apagarla = 2.7), luego recorte con la goma, alargar, redondear, esquina y diagonal.
 2. Diagonal en cuartos de más de 4 lados y la diagonal medida como cota visible.
 3. Probar el distanciómetro con el láser real de Rafael (pedir modelo exacto y el registro).
