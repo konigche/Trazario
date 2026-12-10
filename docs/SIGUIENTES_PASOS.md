@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 9 de diciembre de 2026, versión **2.8** (versionCode 20, rama `claude/project-thread-iiub2f`) de la app Android.
+> Estado al 9 de diciembre de 2026, versión **2.8.1** (versionCode 22, rama `claude/project-thread-iiub2f`) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
 > (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
@@ -92,6 +92,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **2.6:** recortar con la goma como TRIM (si el gesto empieza en una punta que se pasa, solo quita puntas; la L
   recortada se suelda), áreas ocultables (☰ → Vista → Áreas), cotas ~19 % más rápidas al soltar con el mismo dibujo
   exacto. (M16 menús nítidos se quitó en 2.7: parpadeaba.)
+- **2.8.1:** M18 «Tocar solo con presión» (solo eso): la bajada del lápiz también espera la presión firme. 2.5.1 = 2.5 exacta para comparar.
 - **2.8:** M17 «Como las apps nativas» (solo eso): el lápiz no cambia el modo del panel; botones nítidos en GL16.
 - **2.7:** en la barra de lo elegido: **Alargar** (punta suelta hasta el muro de enfrente), **Redondear** (esquina con
   radio en el teclado), **Esquina** (dos puntas sueltas cercanas al cruce, soldadas) y **Diagonal** (cuarto de 4
@@ -293,7 +294,7 @@ Síntoma (1.2): la Viwoods trazaba sin que el lápiz tocara, y seguía así al r
 
 **Defensa actual (1.6), que no corta trazos:**
 
-- Para empezar se piden 2 eventos seguidos con presión > 6 (de 1024). Esto frena el ruido de presión del lápiz que se acerca.
+- Para empezar se piden 2 eventos seguidos con presión > 6 (de 1024). Esto frena el ruido de presión del lápiz que se acerca. Desde 2.2 (M10) la presión debe sostenerse 3 lecturas y 30 ms; desde 2.8.1 (M18) también cuando el digitalizador manda ACTION_DOWN, que antes empezaba el trazo al instante. El ruido del lápiz que se acerca llega con presión de 350–416: lo separa el tiempo, no el umbral.
 - El trazo termina con `ACTION_UP` del digitalizador o con 10 eventos seguidos sin presión.
 - `HOVER_ENTER/EXIT` y los eventos de Android **no** cortan ni descartan trazos. Solo se registran los primeros hovers de Android durante un trazo, para diagnóstico.
 - Al pausar la app se apaga la escritura; al volver se reconfigura.
@@ -444,7 +445,7 @@ Hace el levantamiento más rápido y más completo.
 
 ### 6.1 Siguiente trabajo
 
-1. Que Rafael pruebe 2.8 en la Viwoods: primero M17 (tinta igual de rápida, botones nítidos, sin parpadeo; si falla, apagarla = 2.7), luego recorte con la goma, alargar, redondear, esquina y diagonal.
+1. Que Rafael pruebe 2.8.1 (M18: sin punto ni escritura fantasma) y, si hace falta, 2.5.1 para comparar; luego M17 (tinta igual de rápida, botones nítidos, sin parpadeo; si falla, apagarla = 2.7), luego recorte con la goma, alargar, redondear, esquina y diagonal.
 2. Diagonal en cuartos de más de 4 lados y la diagonal medida como cota visible.
 3. Probar el distanciómetro con el láser real de Rafael (pedir modelo exacto y el registro).
 4. Recuperar una libreta desde el respaldo (`datos/` con `ACTION_OPEN_DOCUMENT_TREE`).

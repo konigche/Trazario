@@ -6,9 +6,10 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.8** (versionCode 20, rama `claude/project-thread-iiub2f`, 2026-12-09): 2.7 + solo M17 «Como las apps nativas».
-Última probada por Rafael en la Viwoods: **2.6** (M16 «Menús nítidos» parpadeaba al acercar y alejar el lápiz: se quitó en 2.7).
-`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6, 2.7 y 2.8 están en su rama con el PR #4 abierto.
+**Última versión: 2.8.1** (versionCode 22, rama `claude/project-thread-iiub2f`, 2026-12-09): 2.8 + solo M18 «Tocar solo con presión».
+También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
+Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
+`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.8.1 están en su rama con el PR #4 abierto.
 
 ## Ramas
 
@@ -41,6 +42,42 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.8.1 · 2026-12-09 · versionCode 22 · rama claude/project-thread-iiub2f (y 2.5.1, versionCode 21)
+- **Qué cambió (solo esto, encima de 2.8):** **M18 «Tocar solo con presión»** (Ajustes → Lápiz y pantalla, encendida,
+  solo Viwoods, necesita M10). El «bajó el lápiz» (ACTION_DOWN) y los movimientos del digitalizador sin trazo abierto
+  ya no empiezan el trazo al instante: pasan por la presión firme de M10 (3 lecturas y 30 ms). Si se levanta antes,
+  se descarta sin pintar ni llegar al núcleo. Apagada = 2.8.
+- **También:** `Trazario-*-2.5.1.apk` = `origin/main` (2.5) exacto con versionCode 21 y versionName 2.5.1, compilado
+  desde un worktree sin commit, para que Rafael compare encima de su instalación sin desinstalar (sus libretas se
+  quedan; la 2.5 lee los archivos de la 2.8: `Formato` ignora la clave `areas`).
+- **Decisiones de Rafael:** tras probar 2.8: «Cuando acercas el lápiz ahora aparece un punto antes de tocar, es
+  incómodo, ya se había resuelto»; «tiene cierres inesperados, me pasó al momento de seleccionar una línea»; con M17
+  apagada el punto **no** desaparece; «empeoró el rendimiento, a veces borra, o no quiere borrar, también tarda mucho
+  en ocasiones. Y ya tuve algunas escrituras fantasmas sin tocar la pantalla a poca distancia».
+- **Lo que dice su registro (2026-12-09, 2.5 a las 15:34 contra 2.8 a las 18:08 y 18:14):**
+  - Al soltar, mediana 124 ms en las dos; retraso del lápiz igual. El tramado M11 de pantalla completa (1920×2500)
+    cuesta 120–200 ms cada vez y viene desde 2.3: es lo más caro que hay.
+  - El cierre (~18:10) no dejó línea `CIERRE`: no fue una excepción de Java de la app (probable cierre del sistema,
+    **sin confirmar**). En el registro no aparece ninguna sesión de 2.6 ni de 2.7.
+  - Hay trazos que empiezan con ACTION_DOWN del digitalizador con presión 0 (`Nativo inicio … p=0`), que se saltaban
+    M10: M10 solo actuaba cuando el trazo empezaba por HOVER_MOVE (10 confirmaciones en 114 trazos de 2.5). Trazos
+    cortos con tinta: 22 de 114 en 2.5, 24 de 68 en 2.8. El ruido del lápiz que se acerca llega con presión de
+    350–416 (de 1024), así que el umbral de 6 no lo separa: lo separa el tiempo sostenido de M10.
+  - M17 sí deja el panel en GL16 (`real 3`) y la tinta salió por la capa rápida (lápiz→panel ~2 ms).
+- **Interpretaciones mías sin confirmar:** que el punto y la escritura fantasma son esas bajadas sin presión; que los
+  toques reales con el lápiz duran más de 30 ms (como ya exige M10 a los trazos que empiezan por HOVER_MOVE).
+- **Lecciones:** antes de culpar al código nuevo, comparar el registro por sesión (versión, tiempos al soltar, trazos
+  cortos con tinta). Una bajada del digitalizador no prueba que el lápiz toque: solo la presión sostenida.
+- **Pruebas:** 116 pruebas de `:core` pasan (nueva `EleccionFuzzTest`: toca 1, 2 y 3 veces cada punto y cada lado de
+  varios planos, con arcos, muros, cuartos y cruces, y pide el estado y alarga: sin cierres). Compila y firma. **Falta
+  en la Viwoods:** que no salga el punto ni la escritura fantasma, que los toques para elegir sigan funcionando y que
+  el trazo no pierda el arranque. Marcas `[M18] bajada del lápiz con presión N` y `[M10] punto fantasma evitado (se
+  levantó antes de la presión firme)`.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.8.1.apk`; comparación `Trazario-*-2.5.1.apk`.
+- **Pendiente para quien siga:** si con 2.5.1 Rafael también ve el punto o la lentitud, no es por 2.6–2.8. Revisar
+  «a veces borra, o no quiere borrar» contra el recorte de la goma (2.6: si el gesto empieza en una colita, solo
+  recorta colitas). Acelerar el tramado M11 (getPixels/setPixels de 19 MB por pasada).
 
 ### 2.8 · 2026-12-09 · versionCode 20 · rama claude/project-thread-iiub2f
 - **Qué cambió (solo esto, encima de 2.7):** **M17 «Como las apps nativas»** (Ajustes → Lápiz y pantalla, encendida de

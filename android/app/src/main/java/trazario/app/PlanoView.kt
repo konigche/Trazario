@@ -488,6 +488,15 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
             }
             // como en 1.2: entrar o salir del aire no corta un trazo (cortarlo dejaba la tinta a medias)
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_EXIT -> { if (!trazoDigital) conPresion = 0; return }
+            // M18 (2.8.1): el «bajó el lápiz» del digitalizador también pasa por la presión firme (M10). Antes empezaba el
+            // trazo al instante aunque trajera presión 0, y el ruido del lápiz que se acerca dejaba un punto o un trazo
+            // fantasma. Ahora solo se toma como una lectura más: el trazo empieza cuando la presión se sostiene.
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> if (!trazoDigital && AjustesLapiz.presionFirme && AjustesLapiz.soloPresion) {
+                if (accion == MotionEvent.ACTION_DOWN) { bajadasM18++; if (avisosM18 < 10) { avisosM18++; Registro.log("[M18] bajada del lápiz con presión $presion: espera presión firme") } }
+                if (!candidatoDigital(rx, ry, presion)) return
+                accion = MotionEvent.ACTION_DOWN
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (!trazoDigital && candidato && AjustesLapiz.soloPresion) { descartarCandidato("se levantó antes de la presión firme"); return }
         }
         val lx = (rx - origenX).toFloat(); val ly = (ry - origenY).toFloat()
         when (accion) {
@@ -528,6 +537,8 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private var candidato = false
     private var candT0 = 0L; private var candUlt = 0L; private var candN = 0; private var candCeros = 0; private var candPmax = 0
     private var fantasmasEvitados = 0; private var firmesRegistrados = 0
+    /** M18: bajadas del digitalizador que esperaron la presión firme (para el registro). */
+    private var bajadasM18 = 0; private var avisosM18 = 0
 
     /** Hilo del digitalizador, sin trazo abierto. Devuelve true cuando la presión ya es firme. */
     private fun candidatoDigital(rx: Int, ry: Int, presion: Int): Boolean {
