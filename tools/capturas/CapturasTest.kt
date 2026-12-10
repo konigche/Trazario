@@ -1,5 +1,6 @@
 package trazario.app
 
+import android.view.View
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
@@ -80,6 +81,18 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
     @Suppress("UNCHECKED_CAST")
     @Test fun t13_grosor() = foto("t13-grosor", pantalla()) { (campo(it, "herramientas") as List<Pair<String, Control>>)[0].second.performClick() }
     @Test fun t14_tinta() { val v = pantalla(); Estilo.tintaElectronica = true; try { foto("t14-tinta", v) { elegirMuro(it) } } finally { Estilo.tintaElectronica = false } }
+    @Test fun t15_medicion() {
+        val v = pantalla(); paparazzi.snapshot(v, "previa-t15")
+        val m = PanelMedicion(paparazzi.context, {}, {}, {})
+        m.resultado("Prueba de rendimiento · Trazario 2.13.1 · 1920×2500 px · 8 núcleos · 14 trazos, 6 elementos · tinta rápida de Viwoods\n" +
+            "1) Pintar el plano completo (pasa al tocar, al soltar sin zonas y en CADA cuadro al arrastrar):\n   con blanco y negro 118.4 ms (máx 160.2) · sin tramar 31.0 ms\n   → arrastrar hoy da unos 8 cuadros por segundo\n" +
+            "2) Tramar la pantalla completa: 1 núcleo 92.3 ms · 8 núcleos 21.7 ms (4.3 veces más rápido) · ahora se usa: todos\n" +
+            "3) Teoría R6, avisar a Android: toda la vista → dibujo 2.1 ms, entrega 6.3 ms, total 14.8 ms (8 cuadros)\n   solo un rectángulo de 300×300 px → dibujo 0.9 ms, entrega 2.0 ms, total 7.7 ms (8 cuadros)\n   → SÍ ayuda: el rectángulo tarda 48 % menos\n" +
+            "4) Capa rápida: 24×24 px 0.4 ms · 300×300 px 1.8 ms · franja 24 px × todo el alto 6.2 ms\n5) Uso real desde que abriste la app:\n  Toques (elegir, cotas…), al soltar: mediana 52 ms, 9 de cada 10 bajo 70 ms, máx 95 ms (23)\n")
+        v.addView(m); v.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2560, View.MeasureSpec.EXACTLY))
+        m.measure(View.MeasureSpec.makeMeasureSpec(1920 - 64, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1075, View.MeasureSpec.EXACTLY)); m.layout(32, 32, 32 + 1856, 32 + 1075)
+        paparazzi.snapshot(v, "t15-medicion")
+    }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 

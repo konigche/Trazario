@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.13** (versionCode 30, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.12.2 + M22 «Tramar con todos los núcleos» + M23 «Esperar con el lápiz cerca» (R1a y R4 del análisis de lag). No toca la entrada del lápiz.
+**Última versión: 2.13.1** (versionCode 31, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.13 + «Medir rendimiento» (Ajustes → Diagnóstico), una prueba de ~10 s que mide en la tableta el pintado, el tramado, la teoría R6 y la capa rápida, más el uso real de la sesión. No cambia cómo dibuja.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -42,6 +42,35 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.13.1 · 2026-12-10 · versionCode 31 · rama claude/project-thread-iiub2f
+- **Qué cambió:** nueva prueba **«Medir rendimiento»** en Ajustes → Diagnóstico. En unos 10 s, con el plano abierto,
+  mide en la propia tableta:
+  1. Pintar el plano completo, con y sin tramar, y cuántos cuadros por segundo da hoy un arrastre.
+  2. El tramado en uno y en todos los núcleos, y comprueba que den los mismos píxeles.
+  3. La teoría R6: cuadros de Android avisando de toda la vista contra un rectángulo de 300×300, con `FrameMetrics`;
+     la prueba dice sola si ayuda (más de 30 % menos).
+  4. Cuánto tarda la capa rápida en aceptar 24×24, 300×300 y una franja de todo el alto.
+  5. El uso real desde que se abrió la app: toques, trazos, y la espera del trazo siguiente si empieza antes de 0.9 s
+     o después de 1.7 s.
+
+  Todo sale en una tarjeta arriba de la pantalla y en el registro con `[Medir]`.
+- **Dónde:** `PlanoView.medir`, `Medidor.resumenUso` (guarda los tiempos de la sesión), `Rendimiento.kt`
+  (`PanelMedicion`), `PantallaPlano.abrirMedicion`, `Ajustes.kt` (`alMedir`), captura `t15` en `CapturasTest`.
+- **Decisiones de Rafael:** «¿La teoría hay forma de medirla?» y «la 2.14, ¿hay forma de medirlo o que agregues una
+  herramienta para medirlo y que sepamos si funciona o no?».
+- **Interpretaciones mías sin confirmar:**
+  - El corte de «sí ayuda» en 30 %.
+  - Que la tarjeta ocupe el 42 % de arriba, para dejar plano libre a la prueba de la capa rápida.
+  - Que la capa rápida se mida por lo que tarda la llamada: si el panel trabaja después de aceptar el envío, eso no
+    lo ve. Para la tinta física, video en cámara lenta.
+- **Lecciones:** la prueba de la capa rápida manda el mismo plano que ya se ve, recortado alrededor de los menús y de
+  la tarjeta, así que no cambia nada en pantalla.
+- **Pruebas:** compilan las dos APK, firma verificada; captura Paparazzi `t15` revisada. No se puede correr la medición
+  fuera de la Viwoods.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.13.1.apk`.
+- **Pendiente:** que Rafael la corra con su plano y mande el resultado. Con eso se decide la 2.14 (R2 y R3), y se
+  vuelve a medir con la misma prueba.
 
 ### 2.13 · 2026-12-10 · versionCode 30 · rama claude/project-thread-iiub2f
 - **Qué cambió:** las dos primeras recomendaciones del análisis (`docs/ANALISIS_VIWOODS_2026-12-10.md`), cada una con

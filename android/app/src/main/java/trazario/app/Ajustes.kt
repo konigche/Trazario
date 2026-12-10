@@ -142,7 +142,7 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
                    val alCambiar: (Prefs) -> Unit, val alRegistro: () -> Unit,
                    laser: String? = null, laserConectado: Boolean = false, val alLaser: () -> Unit = {},
                    respaldo: Boolean = false, val alCarpeta: () -> Unit = {}, val alRespaldar: () -> Unit = {},
-                   val alLapiz: () -> Unit = {}, val alProbarLapiz: (() -> Unit)? = null,
+                   val alLapiz: () -> Unit = {}, val alProbarLapiz: (() -> Unit)? = null, val alMedir: (() -> Unit)? = null,
                    alVolver: (() -> Unit)? = null, alCerrar: (() -> Unit)? = null) : Tarjeta(ctx) {
     private var filaLaser: LinearLayout? = null
     private val kOut = Ui.texto(ctx, "${prefs.k.toInt()}%", 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
@@ -218,6 +218,7 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
 
         col.addView(Ui.titulo(ctx, "Diagnóstico"))
         col.addView(Ui.filaNav(ctx, null, "Compartir el registro", null, false, alRegistro))
+        alMedir?.let { col.addView(Ui.filaNav(ctx, null, "Medir rendimiento", "Pintado, tramado, refresco y capa rápida en esta tableta (~10 s)", true, it)) }
         val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "" }
         col.addView(Ui.texto(ctx, "Trazario $version", 12f, Estilo.G1).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(8), dp(18), dp(8)) }, LayoutParams(-1, -2))
     }

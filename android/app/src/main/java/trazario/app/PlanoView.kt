@@ -379,6 +379,112 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         }
     }
 
+
+    // ---------- 2.13.1: «Medir rendimiento» ----------
+    /**
+     * Prueba que mide en la propia Viwoods lo que el análisis del 2026-12-10 estimó con el registro: cuánto tarda pintar
+     * el plano completo (lo que pasa al tocar y en cada cuadro de arrastre), el tramado en uno y en todos los núcleos,
+     * si avisarle a Android solo de un rectángulo cambia algo (teoría R6) y cuánto cuesta la capa rápida según el área.
+     * No cambia el plano: lo vuelve a pintar igual. Tarda ~10 s. Cada renglón va también al registro con [Medir].
+     */
+    fun medir(alAvance: (String) -> Unit, alFin: (String) -> Unit) {
+        val b = planoBmp ?: run { alFin("El plano todavía no está listo."); return }
+        val out = StringBuilder()
+        fun linea(t: String) { out.append(t).append('\n'); Registro.log("[Medir] $t") }
+        fun med(a: List<Double>): Double = a.sorted()[a.size / 2]
+        fun f(v: Double) = "%.1f".format(v)
+        val pasos = ArrayList<() -> Long>() // cada paso devuelve cuánto esperar antes del siguiente (ms)
+        val version = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName } catch (_: Exception) { "" }
+        linea("Prueba de rendimiento · Trazario $version · ${b.width}×${b.height} px · ${trazario.core.Trama.nucleos} núcleos · " +
+            "${pl.shapes.size} trazos, ${pl.elems.size} elementos · tinta ${if (viwoods) "rápida de Viwoods" else "normal"}")
+
+        // 1) pintar el plano completo, con y sin tramado
+        val conTrama = ArrayList<Double>(); val sinTrama = ArrayList<Double>()
+        pasos.add { alAvance("Pintando el plano completo…"); repeat(6) { val t = System.nanoTime(); pl.render(); conTrama.add((System.nanoTime() - t) / 1e6) }; 150 }
+        var gris: IntArray? = null
+        pasos.add {
+            val bn = AjustesLapiz.blancoNegro; AjustesLapiz.blancoNegro = false
+            try { repeat(6) { val t = System.nanoTime(); pl.render(); sinTrama.add((System.nanoTime() - t) / 1e6) }
+                gris = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+            } finally { AjustesLapiz.blancoNegro = bn }
+            pl.render(); 150 }
+        pasos.add {
+            val c = med(conTrama); val s0 = med(sinTrama)
+            linea("1) Pintar el plano completo (pasa al tocar, al soltar sin zonas y en CADA cuadro al arrastrar):")
+            linea("   con blanco y negro ${f(c)} ms (máx ${f(conTrama.max())}) · sin tramar ${f(s0)} ms")
+            linea("   → arrastrar hoy da unos ${"%.0f".format(1000 / Math.max(1.0, c))} cuadros por segundo")
+            0 }
+
+        // 2) tramado: un núcleo contra todos (mismos píxeles)
+        val uno = ArrayList<Double>(); val todos = ArrayList<Double>()
+        pasos.add { alAvance("Tramando en uno y en todos los núcleos…")
+            val g = gris
+            if (g != null) repeat(5) {
+                val a = g.copyOf(); var t = System.nanoTime(); trazario.core.Trama.renglones(a, b.width, 0, 0, 0, b.height); uno.add((System.nanoTime() - t) / 1e6)
+                val c = g.copyOf(); t = System.nanoTime(); trazario.core.Trama.paralelo(c, b.width, b.height, 0, 0); todos.add((System.nanoTime() - t) / 1e6)
+                if (!a.contentEquals(c)) linea("   ¡OJO! el tramado en varios núcleos dio otros píxeles")
+            }
+            gris = null
+            if (uno.isNotEmpty()) {
+                linea("2) Tramar la pantalla completa: 1 núcleo ${f(med(uno))} ms · ${trazario.core.Trama.nucleos} núcleos ${f(med(todos))} ms (${"%.1f".format(med(uno) / Math.max(.1, med(todos)))} veces más rápido) · ahora se usa: ${if (AjustesLapiz.tramaNucleos) "todos" else "uno"}")
+            }
+            100 }
+
+        // 3) teoría R6: avisar a Android de toda la vista o solo de un rectángulo
+        val ventana = (context as? android.app.Activity)?.window
+        val completa = ArrayList<DoubleArray>(); val rect = ArrayList<DoubleArray>(); var fase = 0
+        val oyente = android.view.Window.OnFrameMetricsAvailableListener { _, m, _ ->
+            val fila = doubleArrayOf(m.getMetric(android.view.FrameMetrics.DRAW_DURATION) / 1e6, m.getMetric(android.view.FrameMetrics.SWAP_BUFFERS_DURATION) / 1e6,
+                m.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1e6)
+            if (fase == 1) completa.add(fila) else if (fase == 2) rect.add(fila)
+        }
+        pasos.add { alAvance("Avisando a Android: toda la vista contra un rectángulo…")
+            if (ventana != null) ventana.addOnFrameMetricsAvailableListener(oyente, h); fase = 1; 200 }
+        repeat(8) { pasos.add { invalidate(); 180 } }
+        pasos.add { fase = 2; 200 }
+        repeat(8) { pasos.add { invalidate(width / 2 - 150, height / 2 - 150, width / 2 + 150, height / 2 + 150); 180 } }
+        pasos.add {
+            fase = 0; try { ventana?.removeOnFrameMetricsAvailableListener(oyente) } catch (_: Exception) {}
+            fun r(l: List<DoubleArray>) = if (l.isEmpty()) "sin datos" else "dibujo ${f(med(l.map { it[0] }))} ms, entrega ${f(med(l.map { it[1] }))} ms, total ${f(med(l.map { it[2] }))} ms (${l.size} cuadros)"
+            linea("3) Teoría R6, avisar a Android: toda la vista → ${r(completa)}")
+            linea("   solo un rectángulo de 300×300 px → ${r(rect)}")
+            if (completa.size >= 3 && rect.size >= 3) {
+                val a = med(completa.map { it[2] }); val c = med(rect.map { it[2] })
+                linea("   → ${if (c < a * .7) "SÍ ayuda: el rectángulo tarda ${"%.0f".format(100 - c * 100 / a)} % menos" else "NO cambia lo suficiente: la teoría no se sostiene en esta tableta"} (solo mide a Android; la tinta física se mide con video en cámara lenta)")
+            }
+            0 }
+
+        // 4) capa rápida: costo por área (por qué el eje guía de lado a lado frenaba)
+        if (viwoods) {
+            val tam = listOf("24×24 px" to Rect(0, 0, 24, 24), "300×300 px" to Rect(0, 0, 300, 300), "franja 24 px × todo el alto" to Rect(0, 0, 24, height))
+            val tiempos = tam.map { ArrayList<Double>() }
+            pasos.add { alAvance("Midiendo la capa rápida por tamaño…"); leerOrigen(); zonasCopia = zonasExcluidas(); 100 }
+            for ((i, par) in tam.withIndex()) repeat(5) { pasos.add {
+                // en un lugar sin menús: se manda el mismo plano que ya se ve, así que no cambia nada en pantalla
+                val r = Rect(par.second); val dx = width / 2; r.offset(dx, if (r.height() >= height) 0 else (height * .7).toInt())
+                val reg = android.graphics.Region(r); for (z in zonasCopia) reg.op(z, android.graphics.Region.Op.DIFFERENCE)
+                val it = android.graphics.RegionIterator(reg); val q = Rect(); var t = 0L
+                while (it.next(q)) { val rr = Rect(q); rr.offset(origenX, origenY); val t0 = System.nanoTime(); enote.pintar(rr); t += System.nanoTime() - t0 }
+                tiempos[i].add(t / 1e6); 150 } }
+            pasos.add {
+                linea("4) Capa rápida (lo que tarda en aceptar cada envío): " + tam.indices.joinToString(" · ") { "${tam[it].first} ${f(med(tiempos[it]))} ms" })
+                0 }
+        }
+
+        // 5) uso real
+        pasos.add {
+            linea("5) Uso real desde que abriste la app:")
+            for (l in Medidor.resumenUso().split('\n')) linea(l)
+            0 }
+
+        fun correr(i: Int) {
+            if (i >= pasos.size) { alFin(out.toString()); return }
+            val espera = try { pasos[i]() } catch (t: Throwable) { linea("   (este paso falló: $t)"); 0L }
+            h.postDelayed({ correr(i + 1) }, espera)
+        }
+        correr(0)
+    }
+
     /** Con `candado`. */
     private fun agregarTinta(x0: Float, y0: Float, x1: Float, y1: Float, w: Float) {
         if (nTinta + 5 > tinta.size) tinta = tinta.copyOf(tinta.size * 2)

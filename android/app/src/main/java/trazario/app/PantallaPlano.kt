@@ -271,6 +271,23 @@ class PantallaPlano(
     }
 
     /** M8: «Probar lápiz» a pantalla completa; la tinta rápida del plano se detiene mientras está abierta. */
+    // ---------- 2.13.1: medir rendimiento ----------
+    private var medicion: PanelMedicion? = null
+    private fun abrirMedicion() {
+        cerrarPopover(); actualizar(); cerrarVisor()
+        val m = medicion ?: PanelMedicion(context, alMedir = { correrMedicion() }, alCompartir = { acciones.compartirRegistro() },
+            alCerrar = { medicion?.let { removeView(it) }; medicion = null; requestLayout() }).also { medicion = it; addView(it) }
+        requestLayout()
+        // después de la maquetación, para que la tarjeta ya cuente como zona de menú
+        h.postDelayed({ if (medicion === m) correrMedicion() }, 400)
+    }
+    private fun correrMedicion() {
+        val m = medicion ?: return
+        if (!plano.listo) { m.resultado("El plano todavía no está listo."); return }
+        m.empezar()
+        plano.medir({ m.avance(it) }, { m.resultado(it) })
+    }
+
     private fun abrirPruebaLapiz() {
         cerrarPopover(); actualizar(); cerrarVisor()
         plano.limpiarCapa("Probar lápiz"); plano.detenerTinta()
@@ -444,7 +461,7 @@ class PantallaPlano(
                 laser = acciones.estadoLaser(), laserConectado = acciones.laserConectado(),
                 alLaser = { acciones.alternarLaser(); panelAjustes?.estadoLaser(acciones.estadoLaser(), acciones.laserConectado()) },
                 respaldo = true, alCarpeta = { cerrarYActualizar(); acciones.elegirCarpetaRespaldo() },
-                alLapiz = { plano.ajustesLapizCambiados() }, alProbarLapiz = { abrirPruebaLapiz() },
+                alLapiz = { plano.ajustesLapizCambiados() }, alProbarLapiz = { abrirPruebaLapiz() }, alMedir = { abrirMedicion() },
                 alRespaldar = { cerrarYActualizar(); guardarAhora { acciones.respaldar(libreta.id, true) } },
                 alVolver = { cerrarPopover(); alternarPopover("menu") }, alCerrar = { cerrarYActualizar() }).also { panelAjustes = it }
             "biblioteca" -> PanelBiblioteca(context, pl.clase, if (pl.clase == "planta") pl.espacioDelLocal() else null,
@@ -696,6 +713,7 @@ class PantallaPlano(
         }
         capa?.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(H, MeasureSpec.EXACTLY))
         visor?.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(H, MeasureSpec.EXACTLY))
+        medicion?.measure(MeasureSpec.makeMeasureSpec(W - dp(32), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((H * .42).toInt(), MeasureSpec.EXACTLY))
         aviso.maxWidth = (W * .9f).toInt(); aviso.measure(MeasureSpec.makeMeasureSpec((W * .9f).toInt(), MeasureSpec.AT_MOST), 0)
     }
 
@@ -754,10 +772,11 @@ class PantallaPlano(
         pon(aviso, (W - aviso.measuredWidth) / 2, avisoY)
         capa?.layout(0, 0, W, H)
         visor?.layout(0, 0, W, H)
+        medicion?.let { it.layout(dp(16), dp(16), dp(16) + it.measuredWidth, dp(16) + it.measuredHeight) }
     }
 
     /** Rectángulos de los controles visibles (px locales del lienzo), para la entrada directa del lápiz. */
-    private fun zonas(): List<Rect> = listOfNotNull(pHist, pTop, pModos, pMenu, pZoom, barra, teclado, popover, capa, visor).filter { it.visibility == VISIBLE && it.width > 0 && it.left > -5000 }
+    private fun zonas(): List<Rect> = listOfNotNull(pHist, pTop, pModos, pMenu, pZoom, barra, teclado, popover, capa, visor, medicion).filter { it.visibility == VISIBLE && it.width > 0 && it.left > -5000 }
         .map { Rect(it.left, it.top, it.right, it.bottom) }
 
     // ---------- guardar ----------
