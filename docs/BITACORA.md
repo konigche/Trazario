@@ -43,7 +43,7 @@ Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Entradas (lo más nuevo arriba)
 
-### 2.14 · 2026-12-10 · versionCode 32 · rama claude/project-thread-iiub2f
+### 2.14 · 2026-12-10 · versionCode 32 · commit 6574344 · rama claude/project-thread-iiub2f
 - **Qué cambió (lo que pidió Rafael con el registro de 2.13.1):**
   1. **Escalímetro:** en tableta vuelve a la esquina de abajo a la izquierda (desde 2.11 estaba un renglón más arriba
      para dejar lugar a la isla de modos, que ya no existe en tableta). En celular sigue arriba de las barras.
