@@ -60,4 +60,16 @@ class GuiasTest {
         assertEquals(1, pego)
         assertTrue(A.shapes.last().pts.all { r(it.x) == 4.0 }, "no se pegó: ${A.shapes.last().pts}")
     }
+
+    /** M21: con cada guía, el núcleo dice de qué vértice sale (para marcarlo con un cuadro chico). */
+    @Test fun guiaDiceSuVertice() {
+        val A = plano(); A.ejeGuia = true
+        A.soltar(Reconocido(mutableListOf(Pt(0.0, 0.0), Pt(4.0, 0.0)), mutableListOf(0.0), false)); A.computeAtt(); A.fit()
+        val refs = ArrayList<Pt>(); A.alGuia = { x, _ -> if (x != null) A.guiaRefV?.let { refs.add(it) } }
+        val dx = 5 / A.view.z
+        // en diagonal: la x del arranque no coincide; al final la punta queda a 5 px de la x del vértice (4, 0)
+        trazo(A, listOf(Pt(7.0, 2.0), Pt(4.0 + dx, 5.0)))
+        val v = A.toS(Pt(4.0, 0.0))
+        assertTrue(refs.isNotEmpty() && refs.any { Math.abs(it.x - v.x) < 1e-6 && Math.abs(it.y - v.y) < 1e-6 }, "vértice de la guía: $refs, esperaba $v")
+    }
 }

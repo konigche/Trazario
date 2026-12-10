@@ -1226,14 +1226,22 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     /** Guías mostradas ahora (px de pantalla). */
     var guiaX: Double? = null; private set
     var guiaY: Double? = null; private set
+    /** Los vértices (px de pantalla, sin ordenar, en pares) de donde salen las guías: para marcar con cuál se alinea. */
+    private var vertX = DoubleArray(0); private var vertY = DoubleArray(0)
+    /** M21: el vértice de la guía vertical y el de la horizontal que se ven ahora, y la punta del lápiz al cambiar. */
+    var guiaRefV: Pt? = null; private set
+    var guiaRefH: Pt? = null; private set
+    var guiaPunta: Pt = Pt(0.0, 0.0); private set
     private fun prepararGuias(inicio: Pt) {
-        val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
-        for (sh in shapes) for (v in sh.pts) { val q = toS(v)
-            if (q.x < -50 || q.y < -50 || q.x > W + 50 || q.y > H + 50) continue
-            xs.add(q.x); ys.add(q.y) }
+        var n = 1; for (sh in shapes) n += sh.pts.size
+        val xs = DoubleArray(n); val ys = DoubleArray(n); var j = 0
+        for (sh in shapes) for (v in sh.pts) { val qx = v.x * view.z + view.x; val qy = v.y * view.z + view.y
+            if (qx < -50 || qy < -50 || qx > W + 50 || qy > H + 50) continue
+            xs[j] = qx; ys[j] = qy; j++ }
         // el punto donde empezó el trazo también guía (para cerrar a escuadra o trazar recto desde ahí)
-        xs.add(inicio.x); ys.add(inicio.y)
-        guiaXs = xs.toDoubleArray().also { it.sort() }; guiaYs = ys.toDoubleArray().also { it.sort() }
+        xs[j] = inicio.x; ys[j] = inicio.y; j++
+        vertX = xs.copyOf(j); vertY = ys.copyOf(j)
+        guiaXs = vertX.copyOf().also { it.sort() }; guiaYs = vertY.copyOf().also { it.sort() }
         guiaX = null; guiaY = null
     }
     /** El valor de [a] (ordenado) más cercano a v, si está a menos de [tol]. Búsqueda binaria: sin costo por punto. */
@@ -1252,7 +1260,16 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val d0 = st[0]; if (abs(x - d0.x) < 24 && abs(y - d0.y) < 24) { if (guiaX != null || guiaY != null) { guiaX = null; guiaY = null; alGuia(null, null) }; return }
         val gx = guiaX?.takeIf { abs(it - x) < 14 } ?: cercano(guiaXs, x, 8.0)
         val gy = guiaY?.takeIf { abs(it - y) < 14 } ?: cercano(guiaYs, y, 8.0)
-        if (gx != guiaX || gy != guiaY) { guiaX = gx; guiaY = gy; alGuia(gx, gy) }
+        if (gx != guiaX || gy != guiaY) { guiaX = gx; guiaY = gy
+            // solo al cambiar (no por punto): de qué vértice sale cada guía, el más cercano a la punta
+            guiaRefV = gx?.let { v -> refDe(vertX, vertY, v, y)?.let { Pt(v, it) } }
+            guiaRefH = gy?.let { v -> refDe(vertY, vertX, v, x)?.let { Pt(it, v) } }
+            guiaPunta = Pt(x, y); alGuia(gx, gy) }
+    }
+    private fun refDe(a: DoubleArray, b: DoubleArray, v: Double, cerca: Double): Double? {
+        var mejor = Double.NaN; var md = Double.MAX_VALUE
+        for (i in a.indices) if (abs(a[i] - v) < 1e-9) { val d = abs(b[i] - cerca); if (d < md) { md = d; mejor = b[i] } }
+        return if (mejor.isNaN()) null else mejor
     }
     private fun quitarGuias() { if (guiaX != null || guiaY != null) { guiaX = null; guiaY = null; alGuia(null, null) }; guiaXs = DoubleArray(0); guiaYs = DoubleArray(0) }
 

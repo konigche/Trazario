@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.12.1** (versionCode 28, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.12 + **solo M20** «Guía sin pintar al trazar»: en la Viwoods el eje guía ya no dibuja nada mientras trazas (el trazo queda como en 2.8.1) y se pega al soltar. Instalar esta y no la 2.12.
+**Última versión: 2.12.2** (versionCode 29, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.12.1 + **solo M21** «Eje guía con marcas chicas»: en la Viwoods la guía se ve como un cuadro en el vértice y una rayita junto al lápiz, del tamaño de un punto de tinta. Si se frena, apagar M21 = 2.12.1.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.12.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17, M18, M19, M20; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.12.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M21; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,22 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.12.2 · 2026-12-10 · versionCode 29 · rama claude/project-thread-iiub2f
+- **Qué cambió:** 2.12.1 + **solo M21** «Eje guía con marcas chicas» (Ajustes → Lápiz y pantalla, encendida). En tinta
+  electrónica, en vez de la línea punteada de lado a lado: un cuadro de 12 dp en el vértice con el que te alineas y una
+  rayita de 16 dp donde el lápiz entró a la guía. Se borran al cambiar de guía y al soltar; al soltar el trazo se pega.
+- **Dónde:** `Lapiz.kt` (`guiaMarcas`, `m21`), `Plano.kt` (`prepararGuias` sin listas, guarda los vértices en pares;
+  `guiaRefV/H`, `guiaPunta`, `refDe` solo al cambiar la guía), `PlanoView.kt` (`mostrarMarcas`), `GuiasTest.guiaDiceSuVertice`.
+- **Decisiones de Rafael:** «Pero como vamos a resolver el eje en Viwoods? Para que no cause lag?». Le puse a elegir
+  marcas chicas (recomendada), guía al detenerse 1 s, o solo pegar al soltar.
+- **Interpretaciones mías sin confirmar:** armé las marcas chicas antes de que eligiera (es la que recomendé). Si elige
+  «guía al detenerse», va en otra APK aparte con su propio interruptor.
+- **Lecciones:** el costo en la capa rápida va por área: un rect de 20 × 20 px cuesta lo que un punto de tinta; una
+  franja de toda la pantalla, no. Las marcas se mandan una por una, nunca la caja que las junta.
+- **Pruebas:** `:core:test` 125 pasan. Compilan las dos APK, firma a955066c…cb985e. Falta: Rafael traza con el Eje guía
+  encendido en la Viwoods (que no se frene, que los cuadros se borren al soltar) y manda el registro (`[M21]`).
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.12.2.apk`.
 
 ### 2.12.1 · 2026-12-10 · versionCode 28 · rama claude/project-thread-iiub2f
 - **Qué cambió:** 2.12 + **solo M20** «Guía sin pintar al trazar» (Ajustes → Lápiz y pantalla, encendida). En la Viwoods

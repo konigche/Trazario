@@ -252,7 +252,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private val pincelGuia = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.2f * Estilo.densidad
         pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * Estilo.densidad, 5f * Estilo.densidad), 0f) }
     private var avisosM19 = 0
-    private var avisoM20: Boolean? = null
+    private var avisoM20: String? = null
     private var avisosPegar = 0
 
     /**
@@ -263,6 +263,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private fun mostrarGuia(gx: Double?, gy: Double?) {
         val nx = gx?.let { (it * k).toFloat() }; val ny = gy?.let { (it * k).toFloat() }
         if (avisosM19 < 5 && (nx != null || ny != null)) { avisosM19++; Registro.log("[M19] eje guía: ${if (nx != null) "vertical" else ""} ${if (ny != null) "horizontal" else ""}") }
+        if (Estilo.tintaElectronica && AjustesLapiz.guiaMarcas) { if (viwoods) mostrarMarcas(nx, ny); return }
         if (!viwoods) {
             synchronized(candado) { guiaVx = nx; guiaHy = ny }
             invalidate(); return
@@ -295,6 +296,71 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         // al soltar se vuelven a mandar con el plano final (reconciliarPanel), ya recortadas alrededor de los menús
         synchronized(candado) { for (r in trozos) enPanel.add(Rect(r)) }
         for (r in trozos) { r.offset(origenX, origenY); if (!enote.pintar(r)) pidioRecuperar(); Medidor.rects++ }
+    }
+
+    // ---------- M21 (2.12.2): el eje guía con marcas chicas ----------
+    /** Marcas que se ven ahora (px locales): el cuadro del vértice y la rayita de cada guía. Con `candado`. */
+    private val marcaV = ArrayList<Rect>(2); private val marcaH = ArrayList<Rect>(2)
+    private val pincelMarca = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 2f * Estilo.densidad; strokeCap = Paint.Cap.SQUARE }
+    private var avisosM21 = 0
+
+    /**
+     * Como M19, pero sin la línea de lado a lado: un cuadro de 12 dp en el vértice con el que se alinea y una rayita de
+     * 16 dp que cruza la guía donde entró el lápiz. Cada marca es un rectángulo chico que sale por la capa rápida como
+     * un punto de tinta; al cambiar de guía se repone ese rectángulo desde el plano con la tinta que lo cruza.
+     */
+    private fun mostrarMarcas(nx: Float?, ny: Float?) {
+        val refV = pl.guiaRefV; val refH = pl.guiaRefH; val punta = pl.guiaPunta
+        val cambios = ArrayList<Rect>(8)
+        synchronized(candado) {
+            val c = cPantalla ?: return; val p = planoBmp ?: return
+            val vCambio = nx != guiaVx; val hCambio = ny != guiaHy
+            fun borrar(l: ArrayList<Rect>) {
+                for (r in l) {
+                    c.drawBitmap(p, r, r, null)
+                    // la tinta del trazo que cruza la marca (solo los segmentos cuya caja la toca)
+                    c.save(); c.clipRect(r); c.scale(k, k)
+                    val x0 = r.left / k - 4; val y0 = r.top / k - 4; val x1 = r.right / k + 4; val y1 = r.bottom / k + 4
+                    var i = 0
+                    while (i < nTinta) {
+                        val ax = tinta[i]; val ay = tinta[i + 1]; val bx = tinta[i + 2]; val by = tinta[i + 3]
+                        if (Math.max(ax, bx) >= x0 && Math.min(ax, bx) <= x1 && Math.max(ay, by) >= y0 && Math.min(ay, by) <= y1) {
+                            pincelRapido.strokeWidth = tinta[i + 4]; c.drawLine(ax, ay, bx, by, pincelRapido) }
+                        i += 5 }
+                    c.restore(); cambios.add(r)
+                }
+                l.clear()
+            }
+            val lado = 6 * Estilo.densidad; val raya = 8 * Estilo.densidad; val m = (3 * Estilo.densidad).toInt() + 1
+            fun cuadro(x: Float, y: Float, l: ArrayList<Rect>) {
+                c.drawRect(x - lado, y - lado, x + lado, y + lado, pincelMarca)
+                l.add(Rect((x - lado).toInt() - m, (y - lado).toInt() - m, (x + lado).toInt() + m, (y + lado).toInt() + m))
+            }
+            if (vCambio) { borrar(marcaV)
+                if (nx != null) {
+                    refV?.let { cuadro((it.x * k).toFloat(), (it.y * k).toFloat(), marcaV) }
+                    val y = (punta.y * k).toFloat(); c.drawLine(nx - raya, y, nx + raya, y, pincelMarca)
+                    marcaV.add(Rect((nx - raya).toInt() - m, y.toInt() - m, (nx + raya).toInt() + m, y.toInt() + m))
+                }
+            }
+            if (hCambio) { borrar(marcaH)
+                if (ny != null) {
+                    refH?.let { cuadro((it.x * k).toFloat(), (it.y * k).toFloat(), marcaH) }
+                    val x = (punta.x * k).toFloat(); c.drawLine(x, ny - raya, x, ny + raya, pincelMarca)
+                    marcaH.add(Rect(x.toInt() - m, (ny - raya).toInt() - m, x.toInt() + m, (ny + raya).toInt() + m))
+                }
+            }
+            for (r in marcaV) cambios.add(r); for (r in marcaH) cambios.add(r)
+            guiaVx = nx; guiaHy = ny
+        }
+        if (avisosM21 < 5 && (nx != null || ny != null)) { avisosM21++; Registro.log("[M21] marcas de guía: ${cambios.size} rect chicos") }
+        // cada rect por separado (nunca la caja de todos), sin tocar los menús
+        for (r0 in cambios) {
+            val r = Rect(r0); if (!r.intersect(0, 0, width, height)) continue
+            if (zonasCopia.any { Rect.intersects(it, r) }) continue
+            synchronized(candado) { enPanel.add(Rect(r)) }
+            r.offset(origenX, origenY); if (!enote.pintar(r)) pidioRecuperar(); Medidor.rects++
+        }
     }
 
     /** Con `candado`. */
@@ -453,8 +519,11 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private fun aplicarAjustesNucleo() {
         pl.pinturaParcial = AjustesLapiz.porZonas; pl.guardarTrazos = AjustesLapiz.guardarTrazos; pl.ejeGuia = AjustesLapiz.ejeGuia
         // M20: en tinta electrónica, nada de guía durante el trazo (el camino del lápiz queda como en 2.8.1)
-        pl.guiaEnVivo = !(AjustesLapiz.guiaSinPintar && Estilo.tintaElectronica)
-        if (pl.ejeGuia && avisoM20 != pl.guiaEnVivo) { avisoM20 = pl.guiaEnVivo; Registro.log("[M20] guía al trazar: ${if (pl.guiaEnVivo) "se pinta (M20 apagada)" else "sin pintar; solo se pega al soltar"}") }
+        // M21: con marcas chicas sí se calcula (las marcas cuestan lo que un punto de tinta)
+        val marcas = Estilo.tintaElectronica && AjustesLapiz.guiaMarcas
+        pl.guiaEnVivo = marcas || !(AjustesLapiz.guiaSinPintar && Estilo.tintaElectronica)
+        val modo = if (marcas) "marcas chicas [M21]" else if (pl.guiaEnVivo) "línea completa (M20 apagada)" else "sin pintar; solo se pega al soltar [M20]"
+        if (pl.ejeGuia && avisoM20 != modo) { avisoM20 = modo; Registro.log("[M20/M21] guía al trazar: $modo") }
         trazario.core.Cuartos.guardarCentros = AjustesLapiz.guardarTrazos; pl.lapizVertices = AjustesLapiz.lapizVertices
     }
 
