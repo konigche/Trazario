@@ -52,8 +52,8 @@ Cuando crees una rama nueva, agrégala a la tabla.
     digitalizador ve el lápiz.
 - **Dónde:** `core/Trama.kt` (nuevo; el tramado sale de `Tramado.kt` para poder probarlo), `TramaTest`, `Tramado.kt`,
   `Lapiz.kt` (`m22`, `m23`), `PlanoView.kt` (`lapizCerca`, `esperarPorLapiz`).
-- **Decisiones de Rafael:** pidió el análisis antes de probar. Le dejé a elegir por dónde empezar (2.13 recomendada);
-  la armé mientras decide.
+- **Decisiones de Rafael:** pidió el análisis antes de probar. En la tarjeta **eligió «2.13: tramado y lápiz cerca»**
+  (2026-12-10).
 - **Interpretaciones mías sin confirmar:** las ganancias son estimadas. Toques de ~120 a ~50 ms y tramado de 80–140 a
   20–40 ms, pero no se midió en la Viwoods. Los 500 ms para decidir «lápiz cerca» también son míos.
 - **Pruebas:** `:core:test` 126 pasan (`TramaTest`: paralelo = un núcleo en 4 tamaños, incluido 1920×2500). Compilan
