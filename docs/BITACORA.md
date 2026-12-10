@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.15** (versionCode 33, rama `claude/project-thread-iiub2f`, 2026-12-10): cotas parciales de vanos editables al tocarlas, puertas/ventanas/huecos desde la Biblioteca (pestaña Vanos), soldar vértices arrastrando (con círculo de aviso), «Separar» un punto, trazo a mano alzada continuo con «Corregir», y la barra de lo elegido con Separar, Corregir, Cambiar (tipo de vano) y Grosor.
+**Última versión: 2.16** (versionCode 34, rama `claude/project-thread-iiub2f`, 2026-12-10): medir lado por lado con «›» (aceptar y pasar al siguiente), cuarto y muro por medidas desde la Biblioteca, mantener el dedo sobre algo abre su menú con todas sus acciones, dos dedos deshacen y tres rehacen, tabla «Áreas y muros» con CSV, planta nueva con copia de los muros y libreta nueva con plantilla de hojas.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.15 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.16 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,51 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.16 · 2026-12-10 · versionCode 34 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Medir lado por lado:** el teclado de un lado tiene la tecla «›» (abajo a la derecha, junto a ✓): acepta la medida
+     y abre el lado siguiente del mismo trazo. Así se mide un cuarto entero sin tocar el plano entre lado y lado.
+  2. **Cuarto y muro por medidas:** Biblioteca → Anotar → «Por medidas»: Cuarto (3×3 cerrado con la esquina donde
+     tocas) y Muro recto (3 m a la derecha). Se abre el teclado del primer lado; con «›» se siguen los demás.
+     También en Buscar («Cuarto por medidas», «Muro por medidas», «Puerta», «Ventana», «Hueco (vano)»).
+  3. **Mantener el dedo = menú de lo que hay abajo:** 550 ms quieto sobre un muro, vano, punto, pieza o cuarto lo elige
+     y abre junto al dedo un menú con todas las acciones de la barra de lo elegido (Borrar en rojo al final). Solo dedo,
+     nunca el lápiz.
+  4. **Dos dedos deshacen, tres rehacen:** toque rápido (menos de 320 ms, sin mover ni hacer zoom). Si se movió, es
+     zoom/paneo normal y la vista vuelve a donde estaba. Interruptor en Ajustes → Dibujo → «Deshacer con dos dedos»
+     (prendido por defecto; `Prefs.gestos`).
+  5. **Áreas y muros (cuantificación):** Exportar → «Áreas y muros» (y Buscar). Tabla de locales (área, perímetro,
+     altura) y muros por grosor (largo, m² bruto, m² de vanos, m² neto), con totales y «Tabla CSV» Guardar/Compartir
+     (abre en Excel o Google Sheets).
+  6. **Planta nueva con copia de muros:** en Hojas → Agregar planta, «Empieza con: Calco gris / Copia de los muros».
+     La copia trae los muros de la planta de abajo sin vanos, nombres ni alturas, y sus ejes.
+  7. **Libreta nueva con plantilla:** al crear una libreta pregunta «¿Con qué hojas empieza?»: Solo una planta; Casa de
+     un nivel (planta, fachadas principal y posterior, Corte A-A′); Casa de dos niveles (planta baja y alta, azotea,
+     fachadas, cortes A-A′ y B-B′); Local u oficina (planta, fachada principal, Corte A-A′).
+- **Dónde:** `core/Plano.kt` (`EstadoTeclado.siguiente`, tecla «next», `porMedidas`, `elegirEn`, `toqueVariosDedos`),
+  `core/Cuantificacion.kt` (nuevo), `core/Modelo.kt`/`Formato.kt` (`Prefs.gestos` con defecto), `app/Teclado.kt`,
+  `app/PlanoView.kt` (`vigilarMantener`, solo dedo), `app/PantallaPlano.kt` (popover «contexto» y «cuantificar»,
+  `agregarHoja(copiar)`), `app/Cuantificar.kt` (nuevo), `app/Hojas.kt`, `app/Biblioteca.kt`, `app/Ajustes.kt`,
+  `app/PantallaLibretas.kt` (`elegirPlantilla`), `app/Exportar.kt` (mime csv). Pruebas: `Version216Test` (5).
+- **Decisiones de Rafael:** «Dale inicia con todo lo planeado. Que quede profesional, y con buena interfaz» (aprobó el
+  plan 2.16 → 2.16.1 → 2.17 del documento de ideas). Antes: «cuando haya una selección deben aparecer en los menús
+  convenientes todas las opciones que permite esa edición»; «práctico, minimal y facilísimo».
+- **Interpretaciones mías sin confirmar:** el contenido de cada plantilla; la Azotea con calco de la planta baja; la
+  copia de muros sin vanos; 2.50 m de altura de muro cuando el local no tiene; 550 ms para «mantener»; 320 ms para el
+  toque de dos dedos; CSV con coma y punto decimal (Excel en español de México lo abre bien; si Rafael usa coma decimal
+  habría que cambiar a punto y coma); tamaño inicial 3×3 / 3 m del «por medidas».
+- **Lecciones:** `Divisor` es una rayita vertical (para barras); para renglones de tabla usar una `View` de 1 px.
+  Nada de esto toca el camino del lápiz ni la tinta rápida: mantener y los gestos son solo de dedo (`TOOL_TYPE_FINGER`),
+  así que no lleva interruptor M; el de dos dedos sí tiene interruptor normal por si estorba.
+- **Pruebas:** `:core:test` 145 pruebas, 0 fallas. APK firmadas (SHA-256 a955066c…cb985e). Capturas Paparazzi de
+  tableta en `/mnt/project-files/capturas/2.16/` (t23-siguiente, t24-contexto, t25-cuantificar, t26-planta-nueva,
+  t27-por-medidas). Falta en la Viwoods: que mantener con el dedo no choque con «dibujar con el dedo» (con dedo
+  dibujando, moverse más de 12 dp cancela), y que el toque de dos dedos no se confunda con la palma.
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.16.apk
+- **Pendiente para quien siga:** 2.16.1 = R2/R3 (arrastre y toques repintando por zonas) **sola**, con interruptor M25
+  (`m25`), marca `[M25]` en el registro y renglón en «Medir rendimiento». 2.17 = corte y fachada automáticos desde la
+  planta, y «trazo doble» (ver documento de ideas). M24 sigue esperando el renglón 2b de Rafael.
 
 ### 2.15 · 2026-12-10 · versionCode 33 · commit 336fa3f · rama claude/project-thread-iiub2f
 - **Qué cambió:**

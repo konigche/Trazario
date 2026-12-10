@@ -71,7 +71,7 @@ object Formato {
         "k" to p.k, "orto" to p.orto, "finger" to p.finger, "anc" to p.anc, "ref" to p.ref, "ajuste" to p.ajuste, "tinta" to p.tinta,
         "cotas" to p.cotas, "areas" to p.areas, "barra" to p.barra, "totales" to p.totales,
         "respaldo" to p.respaldo, "respaldoNombre" to p.respaldoNombre, "respaldoAuto" to p.respaldoAuto,
-        "iman" to p.iman, "animaciones" to p.animaciones, "modoGoma" to p.modoGoma,
+        "iman" to p.iman, "animaciones" to p.animaciones, "modoGoma" to p.modoGoma, "gestos" to p.gestos,
     ))
 
     // ---------- leer (valida y repara) ----------
@@ -180,6 +180,7 @@ object Formato {
         (o["respaldoNombre"] as? String)?.let { p.respaldoNombre = it.take(120) }
         (o["respaldoAuto"] as? Boolean)?.let { p.respaldoAuto = it }
         (o["iman"] as? Boolean)?.let { p.iman = it }
+        (o["gestos"] as? Boolean)?.let { p.gestos = it }
         (o["modoGoma"] as? String)?.takeIf { it in setOf("partes", "recortar", "completo") }?.let { p.modoGoma = it }
         (o["animaciones"] as? Boolean)?.let { p.animaciones = it }
         return p

@@ -68,7 +68,7 @@ class PantallaLibretas(ctx: Context, private val L: Libretas, private val accion
         val ls = L.libretas()
         contenido.addView(encabezado("Libretas", null, listOf(BotonIcono(context, "trash", "Papelera").apply { alTocar = { mostrarPapelera() } })))
         val g = Rejilla(context, 168, 262)
-        g.addView(TarjetaNueva(context, "Nueva libreta", alto = 220).apply { alTocar = { pedirNombre("Nueva libreta", "Obra ${ls.size + 1}") { n -> val l = L.crearLibreta(n); abrirLibreta(l.id) } } })
+        g.addView(TarjetaNueva(context, "Nueva libreta", alto = 220).apply { alTocar = { pedirNombre("Nueva libreta", "Obra ${ls.size + 1}") { n -> elegirPlantilla(n) } } })
         for (l in ls) g.addView(Portada(context, l).apply {
             alTocar = { abrirLibreta(l.id) }
             alMantener = { menuLibreta(l) }
@@ -163,6 +163,27 @@ class PantallaLibretas(ctx: Context, private val L: Libretas, private val accion
         }
         ops.add(Triple("Borrar", "trash", { cerrarCapa(); L.borrarHoja(l.id, hj.id); avisar("Hoja en la papelera · 30 días para recuperarla"); refrescar() }))
         mostrarCapa(Menu(context, hj.nombre, ops, peligrosa = "Borrar"))
+    }
+
+    /**
+     * 2.16: la libreta nueva arranca con sus hojas ya nombradas (plantas, fachadas y cortes). La planta alta lleva la
+     * baja de calco. Sin confirmar con Rafael: qué hojas lleva cada plantilla.
+     */
+    private fun elegirPlantilla(nombre: String) {
+        val P = "planta"; val A = "alzado"; val C = "corte"
+        val plantillas = listOf(
+            Triple("Solo una planta", "planta", listOf<Pair<String, String>>()),
+            Triple("Casa de un nivel", "local", listOf("Fachada principal" to A, "Fachada posterior" to A, "Corte A-A′" to C)),
+            Triple("Casa de dos niveles", "planta", listOf("Planta alta" to P, "Azotea" to P, "Fachada principal" to A, "Fachada posterior" to A, "Corte A-A′" to C, "Corte B-B′" to C)),
+            Triple("Local u oficina", "local", listOf("Fachada principal" to A, "Corte A-A′" to C)),
+        )
+        mostrarCapa(Menu(context, "¿Con qué hojas empieza?", plantillas.map { (t, ic, hojas) -> Triple(t, ic, {
+            cerrarCapa()
+            val l = L.crearLibreta(nombre); val baja = l.hojas.firstOrNull()?.id
+            for ((hn, cl) in hojas) { val h = L.crearHoja(l.id, hn, cl)
+                if (cl == P && baja != null) { val x = L.cargarHoja(l.id, h.id); x.calco = baja; L.guardarHoja(l.id, x) } }
+            Registro.log("Libreta nueva con plantilla «$t» (${hojas.size + 1} hojas)")
+            abrirLibreta(l.id) }) }))
     }
 
     private fun pedirNombre(titulo: String, inicial: String, ok: (String) -> Unit) {

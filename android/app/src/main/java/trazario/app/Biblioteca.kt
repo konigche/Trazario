@@ -80,6 +80,9 @@ class PanelBiblioteca(ctx: Context, private val clase: String, espacioLocal: Str
                 pie("Dan la escala del dibujo y se apoyan en el piso o en el terreno.")
             }
             "anotar" -> if (esPlanta) {
+                // 2.16: dibujar escribiendo: se toca dónde va y se escriben las medidas
+                titulo("Por medidas")
+                rejilla(listOf(celdaIcono("local", "Cuarto", "medida:cuarto", "lado por lado"), celdaIcono("line", "Muro recto", "medida:muro", "largo y ángulo")))
                 titulo("Anotaciones")
                 rejilla(listOf(celdaIcono("nota", "Nota o foto", "nota"), celdaIcono("eje", "Eje", "eje"), celdaIcono("nivel", "Nivel de piso", "nivel"),
                     celdaIcono("corte", "Línea de corte", "corte")))

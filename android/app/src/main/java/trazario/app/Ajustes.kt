@@ -207,6 +207,8 @@ class PanelAjustes(ctx: Context, val prefs: Prefs, val mostrarTintaViwoods: Bool
         col.addView(nota("En 0 % el trazo queda como lo dibujaste (sin rectas, arcos ni Orto). Desde 5 % se corrige: más alto, más limpio."))
         val dedo = Interruptor(context, "Dibujar con el dedo").apply { encendido = prefs.finger; alCambiar = { prefs.finger = it; this@PanelAjustes.alCambiar(prefs) } }
         col.addView(Ui.fila(context, "Dibujar con el dedo", "Apagado: el dedo mueve, hace zoom y toca cotas", dedo, true))
+        val ges = Interruptor(context, "Deshacer con dos dedos").apply { encendido = prefs.gestos; alCambiar = { prefs.gestos = it; this@PanelAjustes.alCambiar(prefs) } }
+        col.addView(Ui.fila(context, "Deshacer con dos dedos", "Toque rápido: dos dedos deshacen, tres rehacen", ges, true))
         if (!Estilo.tintaElectronica) {
             val anim = Interruptor(context, "Animaciones").apply { encendido = prefs.animaciones; alCambiar = { prefs.animaciones = it; Animar.permitidas = it; this@PanelAjustes.alCambiar(prefs) } }
             col.addView(Ui.fila(context, "Animaciones", "Menús y zoom con movimiento suave (en tinta electrónica siempre apagadas)", anim, true))
@@ -282,7 +284,7 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
                 hayDwg: Boolean, hayFotos: Boolean, cotas: Boolean, areas: Boolean, totales: Boolean, calco: String, clase: String,
                 alExportar: (String, Boolean) -> Unit, alPdf: () -> Unit, alFotos: () -> Unit,
                 alCotas: (Boolean) -> Unit, alAreas: (Boolean) -> Unit, alTotales: (Boolean) -> Unit, alCalco: () -> Unit, alEncuadrar: () -> Unit,
-                alHojas: () -> Unit, alAjustes: () -> Unit, alCerrar: () -> Unit,
+                alHojas: () -> Unit, alAjustes: () -> Unit, alCerrar: () -> Unit, alCuantificar: () -> Unit = {},
                 /** 2.11: qué secciones lleva (las islas abren Vista y Exportar por separado). */
                 secciones: Set<String> = setOf("exportar", "vista", "hoja", "app")) : Tarjeta(ctx) {
     init {
@@ -298,6 +300,7 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
         if (hayDwg) col.addView(Ui.filaBotones(ctx, "dxf", "DWG", "AutoCAD 2000", listOf("Guardar" to { alExportar("dwg", false) }, "Compartir" to { alExportar("dwg", true) }), true))
         col.addView(Ui.filaNav(ctx, "doc", "PDF a escala", null, true, alPdf))
         if (hayFotos) col.addView(Ui.filaNav(ctx, "foto", "Fotos de las notas", null, true, alFotos))
+        if (clase == "planta") col.addView(Ui.filaNav(ctx, "local", "Áreas y muros", "Tabla y CSV", true, alCuantificar))
         }
 
         if ("vista" in secciones) {

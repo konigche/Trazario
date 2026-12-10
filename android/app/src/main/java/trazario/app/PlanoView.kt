@@ -1067,8 +1067,28 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     }
 
     @SuppressLint("ClickableViewAccessibility")
+    // ---------- 2.16: mantener el dedo = menú de lo que está debajo ----------
+    /** Lo llama al mantener el dedo quieto 0.55 s (px de la vista / densidad). Solo el dedo: el lápiz no cambia. */
+    var alMantener: ((Double, Double) -> Unit)? = null
+    private var mantener: FloatArray? = null; private var mantenerId = -1
+    private val tareaMantener = Runnable {
+        val m = mantener ?: return@Runnable; mantener = null
+        if (pl.punteros != 1) return@Runnable
+        pl.cancelar(mantenerId)
+        alMantener?.invoke(m[0] / k.toDouble(), m[1] / k.toDouble())
+    }
+    private fun vigilarMantener(e: MotionEvent, a: Int) {
+        val dedo = e.getToolType(e.actionIndex) == MotionEvent.TOOL_TYPE_FINGER
+        when (a) {
+            MotionEvent.ACTION_DOWN -> if (dedo && alMantener != null) { mantener = floatArrayOf(e.x, e.y); mantenerId = e.getPointerId(0); h.postDelayed(tareaMantener, 550) }
+            MotionEvent.ACTION_MOVE -> mantener?.let { if (Math.hypot((e.x - it[0]).toDouble(), (e.y - it[1]).toDouble()) > 12 * Estilo.densidad) { mantener = null; h.removeCallbacks(tareaMantener) } }
+            else -> if (mantener != null) { mantener = null; h.removeCallbacks(tareaMantener) }
+        }
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val a = e.actionMasked
+        vigilarMantener(e, a)
         val lapiz = e.getToolType(e.actionIndex).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
         // El toque real del lápiz según Android: confirma el trazo rápido que espera (ver toques fantasma).
         if (lapiz && a == MotionEvent.ACTION_DOWN) { toqueAndroidMs = e.eventTime; if (estadoNativo == "espera") confirmar() }

@@ -46,6 +46,9 @@ class Teclado(ctx: Context, private val alTecla: (String) -> Unit) : ViewGroup(c
     val ajuste = Segmentado(ctx, listOf("v" to "Vértice", "e" to "Escuadra"), chico = true)
     private val teclas = ArrayList<Tecla>()
     private val curva: Tecla
+    /** 2.16: «Siguiente lado» abajo a la derecha; con ella, Aceptar se acorta a una tecla (las dos ≥ 50 dp). */
+    private val siguiente: Tecla
+    private var conSiguiente = false
 
     private var estado: EstadoTeclado? = null
     private val pFondo = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -67,14 +70,16 @@ class Teclado(ctx: Context, private val alTecla: (String) -> Unit) : ViewGroup(c
             Triple("7", "7", Tecla.NORMAL), Triple("8", "8", Tecla.NORMAL), Triple("9", "9", Tecla.NORMAL), Triple("back", null, Tecla.SUAVE),
             Triple("4", "4", Tecla.NORMAL), Triple("5", "5", Tecla.NORMAL), Triple("6", "6", Tecla.NORMAL), Triple("curve", null, Tecla.SUAVE),
             Triple("1", "1", Tecla.NORMAL), Triple("2", "2", Tecla.NORMAL), Triple("3", "3", Tecla.NORMAL), Triple("ok", null, Tecla.OK),
-            Triple(".", ".", Tecla.NORMAL), Triple("0", "0", Tecla.NORMAL), Triple("neg", "±", Tecla.NORMAL),
+            Triple(".", ".", Tecla.NORMAL), Triple("0", "0", Tecla.NORMAL), Triple("neg", "±", Tecla.NORMAL), Triple("next", null, Tecla.SUAVE),
         )
         for ((k, t, tipo) in defs) {
-            val ic = when (k) { "back" -> "back"; "curve" -> "arc"; "ok" -> "check"; else -> null }
-            val d = when (k) { "back" -> "Borrar"; "curve" -> "Convertir en curva"; "ok" -> "Aceptar"; "neg" -> "Cambiar signo"; "." -> "Punto"; else -> k }
+            val ic = when (k) { "back" -> "back"; "curve" -> "arc"; "ok" -> "check"; "next" -> "chevronDer"; else -> null }
+            val d = when (k) { "back" -> "Borrar"; "curve" -> "Convertir en curva"; "ok" -> "Aceptar"; "neg" -> "Cambiar signo"; "." -> "Punto"; "next" -> "Aceptar y medir el lado siguiente"; else -> k }
             val v = Tecla(ctx, k, t, ic, tipo, d); v.alTocar = { alTecla(k) }; teclas.add(v); addView(v)
         }
         curva = teclas.first { it.clave == "curve" }
+        siguiente = teclas.first { it.clave == "next" }
+        siguiente.visibility = GONE
     }
 
     fun mostrar(e: EstadoTeclado) {
@@ -90,6 +95,7 @@ class Teclado(ctx: Context, private val alTecla: (String) -> Unit) : ViewGroup(c
         curva.icono = if (e.esArco) "line" else "arc"; curva.contentDescription = if (e.esArco) "Convertir en recta" else "Convertir en curva"; curva.invalidate()
         for (t in teclas) { val num = t.clave.length == 1 || t.clave == "neg" || t.clave == "back"; t.habilitado = !(e.bloqueado && num) && !(t.clave == "neg" && !e.curva) }
         curva.habilitado = e.curva
+        if (conSiguiente != e.siguiente) { conSiguiente = e.siguiente; siguiente.visibility = if (e.siguiente) VISIBLE else GONE; requestLayout() }
         contentDescription = "${e.titulo}. ${e.texto} ${if (e.unidad == "°") "grados" else "metros"}"
         invalidate()
     }
@@ -103,7 +109,7 @@ class Teclado(ctx: Context, private val alTecla: (String) -> Unit) : ViewGroup(c
         ancla.measure(MeasureSpec.makeMeasureSpec(seg, MeasureSpec.EXACTLY), 0)
         ajuste.measure(MeasureSpec.makeMeasureSpec(seg, MeasureSpec.EXACTLY), 0)
         val cw = (inner - dp(18)) / 4
-        for (t in teclas) t.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(if (t.tipo == Tecla.OK) dp(106) else dp(50), MeasureSpec.EXACTLY))
+        for (t in teclas) t.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(if (t.tipo == Tecla.OK && !conSiguiente) dp(106) else dp(50), MeasureSpec.EXACTLY))
     }
 
     private fun anchoEtiquetas() = Math.ceil(maxOf(pEtiqueta.measureText("Queda fijo"), pEtiqueta.measureText("Medir desde"), pEtiqueta.measureText("Ajuste")).toDouble()).toInt()

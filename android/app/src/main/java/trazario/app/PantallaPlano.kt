@@ -132,6 +132,11 @@ class PantallaPlano(
     private val aTipoVano = BotonAccion(ctx, "puerta", "Cambiar")
     private val aGrosor = BotonAccion(ctx, "grosor", "Grosor")
     private val aBorrar = BotonAccion(ctx, "trash", "Borrar", peligro = true)
+    /** 2.16: dónde se mantuvo el dedo (px), para el menú de lo elegido. */
+    private var ctxPos: Pair<Int, Int>? = null
+    /** Las acciones de la barra de lo elegido que aplican ahora (visibles o mandadas a «Más»). */
+    private fun accionesBarra(): List<BotonAccion> = listOf(aVano, aLocal, aCara, aMedidas, aAbatir, aMano, aEditar, aFoto, aGirar, aDuplicar,
+        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aGrosor, aTipoVano, aSeparar, aBorrar).filter { it.visibility == VISIBLE }
     /** Capa a pantalla completa (diálogo de nombre); el lápiz no dibuja debajo. */
     private var capa: View? = null
     // teclado, paneles, aviso
@@ -209,6 +214,10 @@ class PantallaPlano(
         aDuplicar.alTocar = { pl.otroIgual(); actualizar() }
         aAlargar.alTocar = { pl.alargar(); actualizar() }
         aSeparar.alTocar = { cerrarPopover(); pl.separarPunto(); actualizar() }
+        // 2.16: mantener el dedo sobre algo lo elige y abre ahí mismo todas sus acciones
+        plano.alMantener = { x, y -> cerrarPopover()
+            if (pl.elegirEn(x, y)) { actualizar(); ctxPos = (x * Estilo.densidad).toInt() to (y * Estilo.densidad).toInt()
+                if (accionesBarra().isNotEmpty()) alternarPopover("contexto") } }
         aCorregir.alTocar = { cerrarPopover(); pl.corregirLibre(); actualizar() }
         aTipoVano.alTocar = { alternarPopover("tipovano") }
         aGrosor.alTocar = { alternarPopover("grosor") }
@@ -382,7 +391,7 @@ class PantallaPlano(
         if (bEje.icono != q) { bEje.icono = q; bEje.etiqueta = if (q == "terreno") "Terreno" else "Eje"; bEje.invalidate() }
         bMenu.activo = popoverTipo == "menu" || popoverTipo == "ajustes"
         bVista.activo = popoverTipo == "vista" || popoverTipo == "calco"
-        bExportar.activo = popoverTipo == "exportar" || popoverTipo == "pdf"
+        bExportar.activo = popoverTipo == "exportar" || popoverTipo == "pdf" || popoverTipo == "cuantificar"
         bBuscar.activo = popoverTipo == "buscar"
         bModos.activo = popoverTipo == "modos"
         // 2.12: encendidos se ven normales (sin bloque negro, que pesaba); apagados, tachados
@@ -468,6 +477,7 @@ class PantallaPlano(
                 alCalco = { cerrarPopover(); alternarPopover("calco") },
                 alEncuadrar = { cerrarYActualizar(); encuadrar() },
                 alHojas = { cerrarPopover(); alternarPopover("hoja") },
+                alCuantificar = { cerrarPopover(); alternarPopover("cuantificar") },
                 alAjustes = { cerrarPopover(); alternarPopover("ajustes") },
                 alCerrar = { cerrarYActualizar() },
                 secciones = when (tipo) { "vista" -> setOf("vista"); "exportar" -> setOf("exportar")
@@ -493,6 +503,11 @@ class PantallaPlano(
             "vanos" -> Menu(context, "Poner en este muro", Vano.TIPOS.map { (t, n, _) ->
                 Triple(n, if (Vano.esVentana(t)) "ventana" else "puerta", { cerrarPopover(); pl.agregarVano(t); actualizar() }) })
             "local" -> menuLocal()
+            "cuantificar" -> PanelCuantificacion(context, pl, alCsv = { compartir -> cerrarYActualizar()
+                    acciones.entregar(trazario.core.Cuantificacion.csv(pl, libreta.nombre, hoja.nombre).toByteArray(Charsets.UTF_8), Exportar.nombreArchivo("$nombre - áreas", "csv"), "csv", compartir) },
+                alCerrar = { cerrarYActualizar() })
+            "contexto" -> Menu(context, pl.estadoUi().selTexto, accionesBarra().map { b ->
+                Triple(b.etiqueta, b.icono, { cerrarPopover(); b.alTocar?.invoke(); actualizar() }) }, peligrosa = aBorrar.etiqueta)
             "tipovano" -> {
                 Menu(context, "Cambiar a", Vano.TIPOS.map { (t, n, _) ->
                     Triple(n, if (t == "vano") "hueco" else if (Vano.esVentana(t)) "ventana" else "puerta", { cerrarPopover(); pl.cambiarTipoVano(t); actualizar() }) }) }
@@ -514,7 +529,7 @@ class PantallaPlano(
         }
         popover = v; popoverTipo = tipo; pl.popVisible = true
         addView(v, childCount - 1)
-        Animar.aparecer(v, if (tipo in setOf("vanos", "local", "mas", "grosor", "muro", "goma", "tipovano") || (celular && tipo != "hoja")) 14f else -10f)
+        Animar.aparecer(v, if (tipo in setOf("vanos", "local", "mas", "grosor", "muro", "goma", "tipovano", "contexto") || (celular && tipo != "hoja")) 14f else -10f)
         actualizar()
     }
 
@@ -525,18 +540,27 @@ class PantallaPlano(
         val vista = info.copy(hojas = info.hojas.map { if (it.id == hoja.id) it.copy(nombre = hoja.nombre, clase = hoja.clase) else it })
         return PanelHojas(context, vista, hoja.id, hoja.clase,
             alAbrir = { hid -> cerrarPopover(); acciones.irAHoja(hid) },
-            alAgregar = { nombre, clase -> cerrarPopover(); agregarHoja(vista, nombre, clase) },
+            alAgregar = { nombre, clase, copiar -> cerrarPopover(); agregarHoja(vista, nombre, clase, copiar) },
             alClase = { c -> fijarClase(c); cerrarPopover(); alternarPopover("hoja") },
             alCerrar = { cerrarYActualizar() })
     }
 
     /** Crea la hoja y la abre. Una planta nueva lleva de calco la planta abierta (o la primera), para dibujar encima. */
-    private fun agregarHoja(info: Libretas.InfoLibreta, nombre: String, clase: String) {
+    private fun agregarHoja(info: Libretas.InfoLibreta, nombre: String, clase: String, copiar: Boolean = false) {
         try {
             val nueva = libretas.crearHoja(libreta.id, nombre, clase)
             val base = if (clase != "planta") null else if (hoja.clase == "planta") hoja.id else info.hojas.firstOrNull { it.clase == "planta" }?.id
-            if (base != null) { val h = libretas.cargarHoja(libreta.id, nueva.id); h.calco = base; libretas.guardarHoja(libreta.id, h) }
-            Registro.log("Hoja nueva: $nombre ($clase)" + (if (base != null) ", con calco" else ""))
+            if (base != null) { val h = libretas.cargarHoja(libreta.id, nueva.id)
+                if (copiar) {
+                    // 2.16: copia de los muros de la planta de abajo (sin puertas, ventanas ni nombres) y de sus ejes
+                    val (formas, sig) = if (base == hoja.id) deepCopy(pl.shapes) to pl.nextId else libretas.cargarHoja(libreta.id, base).let { deepCopy(it.shapes) to it.nextId }
+                    for (s in formas) { s.vanos = mutableListOf(); s.nombre = ""; s.altura = 0.0 }
+                    h.shapes = formas; h.nextId = sig
+                    h.elems = (if (base == hoja.id) pl.elems else libretas.cargarHoja(libreta.id, base).elems).filter { it.tipo == "eje" }.toMutableList()
+                    h.vista = Vista(pl.view.x, pl.view.y, pl.view.z)
+                } else h.calco = base
+                libretas.guardarHoja(libreta.id, h) }
+            Registro.log("Hoja nueva: $nombre ($clase)" + (if (base != null) (if (copiar) ", con copia de muros" else ", con calco") else ""))
             acciones.irAHoja(nueva.id)
         } catch (e: Exception) { Registro.log("Agregar hoja falló: $e"); aviso.mostrar("No se pudo agregar la hoja") }
     }
@@ -560,6 +584,12 @@ class PantallaPlano(
         c("Mano", "Herramienta", "hand", "mover desplazar pan") { pl.elegirHerramienta("pan") }
         c("Goma", "Herramienta", "erase", "borrar borrador recortar") { pl.elegirHerramienta("erase") }
         c("Biblioteca", "Muebles, vegetación, símbolos", "biblioteca", "catalogo") { alternarPopover("biblioteca") }
+        c("Áreas y muros", "Tabla de locales y m² de muro, CSV", "local", "cuantificacion presupuesto superficie") { alternarPopover("cuantificar") }
+        c("Cuarto por medidas", "Tocas dónde va y escribes cada lado", "local", "rectangulo habitacion") { pl.prepararColocar("medida:cuarto") }
+        c("Muro por medidas", "Tocas dónde empieza y escribes el largo", "line", "linea pared") { pl.prepararColocar("medida:muro") }
+        c("Puerta", "Toca el muro donde va", "puerta", "vano") { pl.prepararColocar("vano:puerta") }
+        c("Ventana", "Toca el muro donde va", "ventana", "vano") { pl.prepararColocar("vano:ventana") }
+        c("Hueco (vano)", "Toca el muro donde va", "hueco", "vano abertura") { pl.prepararColocar("vano:vano") }
         c("Nota o foto", "Anotar", "nota", "texto comentario camara") { pl.prepararColocar("nota") }
         if (hoja.clase == "alzado") { c("Terreno ±0.00", "Anotar", "terreno", "nivel suelo") { pl.prepararColocar("terreno") }; c("Nivel", "Anotar", "nivelz", "altura") { pl.prepararColocar("nivelz") } }
         else { c("Eje", "Anotar", "eje", "reticula") { pl.prepararColocar("eje") }; c("Nivel de piso", "Anotar", "nivel", "npt") { pl.prepararColocar("nivel") }
@@ -759,7 +789,7 @@ class PantallaPlano(
         topeAbajo = if (celular) H - dp(12) - pTop.measuredHeight - (if (barra.visibility == VISIBLE) barra.measuredHeight + dp(8) else 0) - dp(8)
             else H - dp(12)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "goma" -> 340; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "tipovano" -> 300; "buscar" -> 420; else -> 380 }
+            val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "goma" -> 340; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "tipovano" -> 300; "contexto" -> 300; "cuantificar" -> 440; "buscar" -> 420; else -> 380 }
             val anchoPx = if (celular && popoverTipo != "muro" && popoverTipo != "grosor") W - dp(16) else Math.min(dp(ancho), W - dp(24))
             val altoMax = if (celular) topeAbajo - topeArriba else if (popoverTipo in setOf("vanos", "local", "mas", "grosor", "muro", "tipovano")) topeFila - dp(160) else topeAbajo - topeArriba
             val exacto = !(popoverTipo == "muro" || popoverTipo == "grosor")
@@ -814,10 +844,14 @@ class PantallaPlano(
                 // la biblioteca sale a un lado del riel, a la altura de su botón
                 "biblioteca" -> pon(p, pTop.right + dp(8), (pTop.top + bBiblioteca.top - dp(40)).coerceIn(topeArriba, Math.max(topeArriba, topeAbajo - ph)))
                 // los menús de lo elegido salen arriba de su barra
+                // 2.16: el menú de mantener sale junto al dedo (abajo; si no cabe, arriba)
+                "contexto" -> { val (cx, cy) = ctxPos ?: (W / 2 to H / 2)
+                    val y = if (cy + dp(28) + ph <= H - m) cy + dp(28) else (cy - dp(28) - ph).coerceAtLeast(m)
+                    pon(p, (cx - pw / 2).coerceIn(m, Math.max(m, W - m - pw)), y) }
                 "vanos", "local", "mas", "tipovano" -> pon(p, (barra.left + barra.width / 2 - pw / 2).coerceIn(m, W - m - pw), (barra.top - dp(8) - ph).coerceAtLeast(m))
                 "hoja" -> bajoDe(pHist, pHist.left + tituloHoja.left)
                 "vista", "calco" -> bajoDe(pMenu, pMenu.left + bVista.left)
-                "exportar", "pdf" -> bajoDe(pMenu, pMenu.left + bExportar.left)
+                "exportar", "pdf", "cuantificar" -> bajoDe(pMenu, pMenu.left + bExportar.left)
                 "buscar" -> bajoDe(pMenu, pMenu.left + bBuscar.left)
                 // el menú y lo que sale de él cuelgan de su botón
                 else -> pon(p, W - m - pw, pMenu.bottom + dp(8))

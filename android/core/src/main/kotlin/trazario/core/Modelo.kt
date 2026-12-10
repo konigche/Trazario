@@ -118,6 +118,8 @@ data class Prefs(
     var animaciones: Boolean = true,
     /** 2.14: qué quita la goma: "partes" (el pedazo entre cruces; recorta si empieza en una punta), "recortar" (solo puntas que se pasan) o "completo". */
     var modoGoma: String = "partes",
+    /** 2.16: toque con dos dedos = deshacer, con tres = rehacer. */
+    var gestos: Boolean = true,
 )
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

@@ -83,6 +83,8 @@ data class EstadoTeclado(
     val ajuste: String = "v", val anclaForzada: String? = null, val bloqueado: Boolean = false, val aviso: String? = null,
     /** Fila de ancla: su título, o null para ocultarla. Fila de ajuste y tecla de curva: solo al medir lados. */
     val filaAncla: String? = "Queda fijo", val filaAjuste: Boolean = true, val curva: Boolean = true,
+    /** 2.16: tecla «Siguiente lado» (levantar un cuarto escribiendo, lado tras lado). */
+    val siguiente: Boolean = false,
 )
 
 /**
@@ -1508,6 +1510,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (touch && mode == "draw" && penP) return
         if (popVisible) { popVisible = false; alUi(); if (tool != "erase") return }
         ptrs[id] = p
+        // 2.16: toque con varios dedos (dos = deshacer, tres = rehacer): se cuenta desde el primer dedo
+        if (touch && !compat) { if (ptrs.size == 1) { dedosMax = 1; dedosDesde = reloj(); dedosVista = view.copy() } else dedosMax = Js.max(dedosMax.toDouble(), ptrs.size.toDouble()).toInt() }
+        if (ptrs.size >= 3 && touch && !compat) { toqueDedo = null; mode = "multi"; return }
         if (ptrs.size == 2 && touch) {
             toqueDedo = null
             if (mode == "draw") { stroke = null; quitarGuias(); alCancelarTinta(); alPintar() }
@@ -1599,8 +1604,21 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** pointerup / pointercancel. */
+    private var dedosMax = 0; private var dedosDesde = 0L; private var dedosVista = Vista(0.0, 0.0, 1.0)
+    /** 2.16: el último dedo de un toque rápido con 2 o 3 dedos, casi sin mover el plano: deshacer o rehacer. */
+    private fun toqueVariosDedos(): Boolean {
+        val n = dedosMax; dedosMax = 0
+        if (n < 2 || !prefs.gestos || reloj() - dedosDesde > 320_000_000L) return false
+        if (abs(view.z / dedosVista.z - 1) > .06 || Js.hypot(view.x - dedosVista.x, view.y - dedosVista.y) > 24) return false
+        view.x = dedosVista.x; view.y = dedosVista.y; view.z = dedosVista.z
+        if (n == 2) { if (undoS.isEmpty()) { alAviso("Nada que deshacer"); render(); return true }; deshacer(); alAviso("Deshacer") }
+        else { if (redoS.isEmpty()) { alAviso("Nada que rehacer"); render(); return true }; rehacer(); alAviso("Rehacer") }
+        return true
+    }
+
     fun up(id: Int) {
         if (!ptrs.containsKey(id)) return; ptrs.remove(id)
+        if (ptrs.isEmpty() && dedosMax >= 2 && !compat && toqueVariosDedos()) { mode = null; toqueDedo = null; return }
         val st = stroke
         if (mode == "draw" && st != null) quitarGuias()
         if (mode == "drag") { guias = emptyList(); imanVertice = null }
@@ -1665,6 +1683,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     /** Un toque (lápiz o dedo) sin arrastrar: elige una puerta o ventana, un trazo, o cambia o suelta la selección. */
     private fun elegirConToque(q: Pt) {
         colocando?.let { c -> if (c.startsWith("vano:")) { ponerVanoEn(q, c.substringAfter(':')); return } }
+        colocando?.let { c -> if (c.startsWith("medida:")) { porMedidas(toW(q), c.substringAfter(':')); return } }
         colocando?.let { c -> if (c !in Elemento.LINEALES) { colocar(c, toW(q)); return } else { alAviso(avisoTrazar(c)); return } }
         val he = hitElem(q.x, q.y)
         if (he != null) { if (selElem == he.id) selElem = null else { selId = null; selElem = he.id }; return }
@@ -1785,6 +1804,23 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         var w = s
         conVanos { w = weld(s); if (w !== s) { shapes.remove(s); shapes.add(Js.min(k.toDouble(), shapes.size.toDouble()).toInt(), w); selId = w.id } }
         follow(setOf(w.id))
+    }
+
+    /**
+     * 2.16: elige lo que está bajo el dedo sin soltar lo ya elegido (para el menú al mantener): un elemento, un vano,
+     * un punto del trazo elegido, un trazo o un cuarto. Devuelve si eligió algo.
+     */
+    fun elegirEn(x: Double, y: Double): Boolean {
+        if (compat) return false
+        if (ed != null) closePad(true)
+        val q = Pt(x, y); val w = toW(q)
+        fun listo(): Boolean { ui(); render(); return true }
+        hitElem(x, y)?.let { selId = null; selCuarto = null; selElem = it.id; return listo() }
+        hitVano(x, y)?.let { (s, k) -> selId = s.id; selVano = k; selLado = null; selPunto = null; ladoTocado = s.vanos[k].lado; toqueW = w; return listo() }
+        sel()?.let { s -> val vi = verticeCerca(s, w, 22 / view.z); if (vi >= 0) { selVano = null; selLado = null; selPunto = vi; return listo() } }
+        hitShape(x, y)?.let { s -> selCuarto = null; if (s.id != selId) selId = s.id; ladoTocado = ladoCercano(s, x, y); toqueW = w; return listo() }
+        localEn(w)?.let { L -> L.cuarto?.let { selId = null; selElem = null; selCuarto = it.centro; return listo() } }
+        return false
     }
 
     /** Vértice de s a menos de tol de w (en uno a mano alzada solo cuentan sus puntas), o −1. */
@@ -2063,7 +2099,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 prefs.ajuste, null, false, e.aviso, filaAncla = "Medir desde", filaAjuste = false, curva = false) }
         val titulo = "Lado ${i + 1} de ${segN(s)}" + (if (thAt(s, i) != 0.0) " · muro ${Js.numToString(Js.round(thAt(s, i) * 100))} cm" else "")
         return EstadoTeclado(titulo, camposDe(s, i), e.f, Js.o0(s.bulge.getOrNull(i)) != 0.0, e.anc, e.str.ifEmpty { "0" }, e.fresh, if (e.f == "ang") "°" else "m",
-            prefs.ajuste, e.anclaForzada, e.bloqueado, e.aviso)
+            prefs.ajuste, e.anclaForzada, e.bloqueado, e.aviso, siguiente = !compat && segN(s) > 1)
     }
 
     fun applyPad() {
@@ -2136,6 +2172,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun key(k: String) {
         val e = ed ?: return
         if (k == "ok") return closePad(true)
+        // 2.16: acepta y abre el lado siguiente (en un cuarto da la vuelta; queda fijo el inicio, como al ir midiendo en obra)
+        if (k == "next") { if (e.tipo != "lado" || compat) return; val id = e.id; val n = byId(id)?.let { segN(it) } ?: return
+            closePad(true); openPad(id, (e.i + 1) % n); return }
         if (e.tipo != "lado" && (k == "curve" || (k == "neg" && e.tipo != "nivel"))) return
         if (k == "curve") { if (!compat) marcarCambio(); bake(); val s = edS(); s.bulge[e.i] = if (Js.o0(s.bulge.getOrNull(e.i)) != 0.0) 0.0 else .3; e.base = snap(); setupPad(); render(); return }
         if (!compat && e.bloqueado) return
@@ -2419,6 +2458,19 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** Qué dice la barra mientras se coloca [c]. */
+    /**
+     * 2.16: cuarto o muro por medidas: aparece donde se tocó (cuarto de 3 × 3 con la esquina ahí, muro de 3 m hacia la
+     * derecha) con el grosor del lápiz, y se abre el teclado en su primer lado; «Siguiente» recorre los demás.
+     */
+    private fun porMedidas(w: Pt, que: String) {
+        colocando = null
+        val r = if (que == "cuarto") Reconocido(mutableListOf(w, Pt(w.x + 3, w.y), Pt(w.x + 3, w.y + 3), Pt(w.x, w.y + 3)), MutableList(4) { 0.0 }, true)
+            else Reconocido(mutableListOf(w, Pt(w.x + 3, w.y)), mutableListOf(0.0), false)
+        commit(); val s = soltar(r); changed()
+        alAviso(if (que == "cuarto") "Escribe cada lado · «›» pasa al siguiente" else "Escribe el largo · en Ángulo, su dirección")
+        openPad(s.id, 0)
+    }
+
     /** 2.15: puerta, ventana o hueco desde la biblioteca: se toca el muro donde va (Rafael: «inserción de vanos en el muro»). */
     private fun ponerVanoEn(q: Pt, tipo: String) {
         val h = hitLado(q.x, q.y)
@@ -2431,6 +2483,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     fun textoColocar(c: String): String = when {
         c.startsWith("vano:") -> "Toca el muro donde va: " + Vano.nombre(c.substringAfter(':')).lowercase()
+        c == "medida:cuarto" -> "Toca donde va la esquina del cuarto"
+        c == "medida:muro" -> "Toca donde empieza el muro"
         c in Elemento.LINEALES -> avisoTrazar(c).substringBefore(',')
         c == "nota" -> "Toca donde va la nota"
         c == "nivel" || c == "nivelz" -> "Toca donde va el nivel"

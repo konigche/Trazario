@@ -105,6 +105,14 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
         p.curTh = 0.0; p.soltar(r) }) { it.pl.fit(); val s = it.pl.shapes.last(); val q = it.pl.toS(s.pts[30]); it.pl.down(1, q.x, q.y, "touch"); it.pl.up(1) }
     @Test fun t22_vanoElegido() = foto("t22-vano", pantalla { p -> p.sample(); p.shapes[0].vanos.add(trazario.core.Vano(0, 3.0, .9, "puerta")); p.computeAtt() }) {
         it.pl.fit(); it.pl.render(); val t = it.pl.tramos.first { x -> x.campo == "pos" }; it.pl.abrirTramo(t) }
+    @Test fun t23_siguiente() = foto("t23-siguiente", pantalla()) { it.pl.openPad(it.pl.shapes[0].id, 0); it.pl.ui() }
+    @Test fun t24_contexto() = foto("t24-contexto", pantalla()) { val s = it.pl.shapes[0]; val a = s.pts[0]; val b = s.pts[1]
+        val q = it.pl.toS(Pt((a.x + b.x) / 2, (a.y + b.y) / 2)); (campo(it, "plano") as PlanoView).alMantener!!(q.x, q.y) }
+    @Test fun t25_cuantificar() = foto("t25-cuantificar", pantalla()) { val m = PantallaPlano::class.java.getDeclaredMethod("alternarPopover", String::class.java); m.isAccessible = true; m.invoke(it, "cuantificar") }
+    @Test fun t26_plantaNueva() = foto("t26-planta-nueva", pantalla()) { tocar(it, "tituloHoja"); val h = campo(it, "popover")
+        val m = h.javaClass.declaredMethods.first { m -> m.name.startsWith("elegir") }; m.isAccessible = true
+        m.invoke(h, "Agregar planta", PanelHojas.PLANTAS, setOf("Planta baja"), "planta") }
+    @Test fun t27_porMedidas() = foto("t27-por-medidas", pantalla()) { PanelBiblioteca.pestanaPlanta = "anotar"; tocar(it, "bBiblioteca") }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 
