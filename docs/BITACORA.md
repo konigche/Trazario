@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.11** (versionCode 25, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.10 + menús en islas (como Shapr3D), Buscar, Imán, icono «Un muro de 15» y animaciones con resorte (solo Android normal). No toca el lápiz ni la tinta.
+**Última versión: 2.11.1** (versionCode 26, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.11 + el icono nuevo también en la Viwoods. Menús en islas, Buscar, Imán, icono «Un muro de 15», animaciones solo en Android normal. No toca el lápiz ni la tinta.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -42,6 +42,15 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.11.1 · 2026-12-10 · versionCode 26 · rama claude/project-thread-iiub2f
+- **Qué cambió:** el icono «Un muro de 15» también en la Viwoods. Rafael: «Pusiste el mismo iconos para Viwoods? Parace que no».
+- **Dónde:** `app/src/viwoods/res/mipmap-*/ic_launcher_viwoods.png` (fuente `diseno/icono/muro15-viwoods-768.png`).
+- **Lecciones:** la variante viwoods usa un icono **plano** propio (`manifestPlaceholders["icono"]` en `build.gradle.kts`,
+  porque su lanzador ponía las capas adaptables sobre fondo negro). Al cambiar el icono hay que regenerar los dos:
+  mipmaps adaptables de `main` y el plano de `viwoods` (cuadro redondeado blanco con borde gris y el dibujo al centro).
+- **Pruebas:** compilan las dos APK, firma verificada. Falta que Rafael vea el icono en el lanzador de la Viwoods.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.11.1.apk`.
 
 ### 2.11 · 2026-12-10 · versionCode 25 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

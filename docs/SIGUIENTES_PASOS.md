@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 10 de diciembre de 2026, versión **2.11** (versionCode 25, rama `claude/project-thread-iiub2f`) de la app Android.
+> Estado al 10 de diciembre de 2026, versión **2.11.1** (versionCode 26, rama `claude/project-thread-iiub2f`) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
 > (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
@@ -92,6 +92,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **2.6:** recortar con la goma como TRIM (si el gesto empieza en una punta que se pasa, solo quita puntas; la L
   recortada se suelda), áreas ocultables (☰ → Vista → Áreas), cotas ~19 % más rápidas al soltar con el mismo dibujo
   exacto. (M16 menús nítidos se quitó en 2.7: parpadeaba.)
+- **2.11.1:** el icono nuevo también en la Viwoods (icono plano propio en `src/viwoods/res`; al cambiar el icono, regenerar los dos).
 - **2.11:** menús en islas (como Shapr3D), Buscar, Imán, icono «Un muro de 15», animaciones solo en Android normal (`Islas.kt`).
 - **2.10:** biblioteca grande: 212 piezas y 52 símbolos; cuartos nuevos Oficina, Lavado y Gimnasio; grupos Exterior, Gas y Clima (`CatalogoMas.kt`).
 - **2.9:** Orto al arrastrar vértices (se pega a 90° con guía; se apaga con Orto) y M19 eje guía al trazar.
