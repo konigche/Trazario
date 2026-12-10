@@ -30,7 +30,16 @@ class Edicion(
     /** Qué se mide: "lado" (la cota), "vano" (puerta o ventana [vano] del trazo) o "local" (altura del cuarto). */
     var tipo = "lado"
     var vano = -1
+    /** 2.15: vano de antes (el de la separación «sep»: de su borde final al borde inicial de [vano]). */
+    var vanoRef = -1
 }
+
+/**
+ * 2.15: una cota parcial de la cadena de un lado con vanos (Rafael: «ya no puedo editar las cotas de cómo se divide»).
+ * [campo]: "anc" (el vano mismo), "pos" (de la esquina [anc] al vano) o "sep" (entre el vano [ref] y [vano]).
+ */
+data class EtiquetaTramo(val cx: Double, val cy: Double, val ang: Double, val w: Double, val h: Double,
+                         val id: Int, val vano: Int, val campo: String, val anc: String, val ref: Int = -1)
 
 /** Lo que muestra la barra (equivale a ui() de la web). */
 data class EstadoUi(
@@ -61,6 +70,10 @@ data class EstadoUi(
     val puedeEsquina: Boolean = false,
     /** 2.7: el punto elegido es de un cuarto de 4 lados: se puede corregir con la diagonal medida. */
     val puedeDiagonal: Boolean = false,
+    /** 2.15: el punto elegido se puede separar (desoldar): abre el cuarto ahí o parte el trazo en dos. */
+    val puedeSeparar: Boolean = false,
+    /** 2.15: el trazo elegido es a mano alzada: se puede corregir a geometría limpia. */
+    val esLibre: Boolean = false,
 )
 
 /** Lo que muestra el teclado flotante (setupPad/showVal). */
@@ -122,6 +135,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     var prefs = Prefs()
     var view = Vista(0.0, 0.0, 60.0); var W = 0.0; var H = 0.0
     val undoS = ArrayList<List<Forma>>(); var redoS = ArrayList<List<Forma>>(); var labels = ArrayList<Etiqueta>()
+    var tramos = ArrayList<EtiquetaTramo>()
     var ed: Edicion? = null
     var padVisible = false; var popVisible = false
     /** Tamaño del teclado flotante en px CSS / dp (en la web: 280 × 422). */
@@ -207,6 +221,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         for (s in shapes) {
             s.att = mutableListOf(); if (s.closed) continue
             for (end in 0..1) {
+                // 2.15: punta separada a mano: no se une sola (hasta que se arrastre)
+                if (s.suelto and (1 shl end) != 0) continue
                 val E = if (end != 0) s.pts[s.pts.size - 1] else s.pts[0]
                 var best: Union? = null; var bk = Triple(9, 0.0, Int.MAX_VALUE)
                 fun mejor(u: Union, tipo: Int, th: Double, id: Int) {
@@ -305,6 +321,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             var hit = false
             for (o in shapes) {
                 if (o === cur || o.closed) continue
+                // 2.15: un trazo a mano alzada no se funde con uno corregido (cada uno se pinta y se mide distinto)
+                if (!compat && o.libre != cur.libre) continue
                 val cs = cur.pts[0]; val ce = cur.pts[cur.pts.size - 1]; val os = o.pts[0]; val oe = o.pts[o.pts.size - 1]
                 var A: Forma? = null; var B: Forma? = null
                 if (D(ce, os) < tol) { A = cur; B = o } else if (D(ce, oe) < tol) { A = cur; B = reversed(o) }
@@ -316,7 +334,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 cur = Forma(o.id, false, (A.pts + B.pts.drop(1)).toMutableList(), (A.bulge + B.bulge).toMutableList(),
                     (A.ths + B.ths).toMutableList(), (A.fixed + B.fixed).toMutableList(), o.seed, mutableListOf(),
                     (A.refs + B.refs).toMutableList(), if (A.cara != 0) A.cara else B.cara)
-                if (!compat) unirColineal(cur, junta)
+                cur.libre = A.libre && B.libre
+                if (!compat && !cur.libre) unirColineal(cur, junta)
                 val oo = o; shapes = shapes.filter { it !== oo }.toMutableList(); hit = true; break
             }
             if (!hit) break
@@ -495,6 +514,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     fun inkShape(c: Lienzo, s: Forma) {
         c.fillStyle("#111"); c.strokeStyle("#111")
+        if (s.libre && !compat) { inkLibre(c, s); return }
         if (!hasWall(s)) { inkPoly(c, s, 3.0, s.seed); return }
         val L = caraDe(s, 1); val R = caraDe(s, -1); inkPoly(c, L, 2.6, s.seed); inkPoly(c, R, 2.6, s.seed + 11)
         if (!s.closed) {
@@ -502,6 +522,22 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             if (thAt(s, 0) != 0.0 && tAtt(s, 0) == null) inkPath(c, listOf(toS(L.pts[0]), toS(R.pts[0])), 2.4, s.seed + 5, true)
             if (thAt(s, n - 1) != 0.0 && tAtt(s, 1) == null) inkPath(c, listOf(toS(L.pts[n]), toS(R.pts[n])), 2.4, s.seed + 7, true)
         }
+    }
+
+    /**
+     * 2.15: trazo a mano alzada: una sola línea continua (antes cada pedacito se pintaba aparte, con su remate, y se veía
+     * segmentado). Con grosor, sus dos caras, también continuas, y las puntas cerradas.
+     */
+    private fun inkLibre(c: Lienzo, s: Forma) {
+        fun linea(p: Poli, size: Double, seed: Double) {
+            val P = dense(p, 4 / view.z).map { toS(it) }.toMutableList(); if (p.closed && P.isNotEmpty()) P.add(P[0])
+            inkPath(c, P, size, seed, false)
+        }
+        if (!hasWall(s)) { linea(s, 3.0, s.seed); return }
+        val L = caraDe(s, 1); val R = caraDe(s, -1); linea(L, 2.6, s.seed); linea(R, 2.6, s.seed + 11)
+        if (!s.closed) { val n = s.pts.size - 1
+            if (tAtt(s, 0) == null) inkPath(c, listOf(toS(L.pts[0]), toS(R.pts[0])), 2.4, s.seed + 5, true)
+            if (tAtt(s, 1) == null) inkPath(c, listOf(toS(L.pts[n]), toS(R.pts[n])), 2.4, s.seed + 7, true) }
     }
 
     /** Limpia la unión en T: abre la cara del muro anfitrión. */
@@ -654,6 +690,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
      * punto interior más alejado de los muros) y #30 (una cota que choca con otra o con otro trazo se aleja).
      */
     private fun drawDimsNuevo(c: Lienzo, s: Forma) {
+        if (s.libre) { cotaLibre(c, s); return }
         val m = segN(s); val P = if (s.closed) dense(s, .05) else null; val font = "\"Architects Daughter\",cursive"
         val ejesS = ejes(s)
         for (i in 0 until m) {
@@ -706,11 +743,25 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (s.closed && prefs.totales && !rapido) cotasTotales(c, s)
     }
 
+    /** 2.15: a mano alzada se mide el largo del trazo (y el área si es cerrado), con «≈»: es lo dibujado, no una medida. */
+    private fun cotaLibre(c: Lienzo, s: Forma) {
+        val P = dense(s, .05); if (P.size < 2) return
+        var largo = 0.0; for (i in 1 until P.size) largo += D(P[i - 1], P[i]); if (s.closed) largo += D(P[P.size - 1], P[0])
+        val q = toS(P[P.size / 2]); val font = "\"Architects Daughter\",cursive"
+        val t = "≈ ${Js.toFixed(largo, 2)} m"; c.font("15px $font"); val tw = c.measureText(t)
+        val off = thAt(s, 0) * view.z / 2 + 18
+        c.fillStyle("rgba(255,255,255,.88)"); c.fillRect(q.x - tw / 2 - 4, q.y - off - 11, tw + 8, 22.0)
+        c.fillStyle("#666"); c.textAlign("center"); c.textBaseline("middle"); c.fillText(t, q.x, q.y - off)
+    }
+
     /** Cadena de cotas de un lado con puertas o ventanas: tramos entre esquinas y bordes de cada vano. */
     private fun cotasVanos(c: Lienzo, s: Forma, i: Int, A: Pt, B: Pt, ux: Double, uy: Double, nx: Double, ny: Double, tw0: Double, off: Double) {
         val (a, b) = segAB(s, i); val L = D(a, b); if (L < 1e-6) return
         val ds = sortedSetOf(0.0, L)
-        for (v in s.vanos) if (v.lado == i) vanoGeo(s, v)?.let { g -> ds.add(Js.round(g.d0 * 1e4) / 1e4); ds.add(Js.round(g.d1 * 1e4) / 1e4) }
+        // bordes de cada vano de este lado (redondeados igual que la cadena) para saber qué es cada tramo
+        val bordes = ArrayList<Triple<Double, Double, Int>>()
+        for ((k, v) in s.vanos.withIndex()) if (v.lado == i) vanoGeo(s, v)?.let { g -> val r0 = Js.round(g.d0 * 1e4) / 1e4; val r1 = Js.round(g.d1 * 1e4) / 1e4
+            ds.add(r0); ds.add(r1); bordes.add(Triple(r0, r1, k)) }
         val k = D(A, B) / L
         fun en(d: Double, o: Double) = Pt(A.x + ux * d * k + nx * o, A.y + uy * d * k + ny * o)
         val font = "\"Architects Daughter\",cursive"
@@ -728,7 +779,40 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             c.save(); c.translate(m.x, m.y); c.rotate(ang)
             c.fillStyle("rgba(255,255,255,.88)"); c.fillRect(-tw / 2 - 3, -9.0, tw + 6, 18.0)
             c.fillStyle("#555"); c.textAlign("center"); c.textBaseline("middle"); c.fillText(t, 0.0, 1.0); c.restore()
+            // 2.15: cada tramo se puede tocar para escribir su medida
+            if (!compat) tramoDe(l[q], l[q + 1], L, bordes)?.let { (k, campo, anc, ref) ->
+                tramos.add(EtiquetaTramo(m.x, m.y, ang, Js.max(tw + 14, 44.0), 30.0, s.id, k, campo, anc, ref)) }
         }
+    }
+
+    private data class Tramo(val vano: Int, val campo: String, val anc: String, val ref: Int)
+    /** Qué es el tramo [a, b] de la cadena: el ancho de un vano, de una esquina a un vano o entre dos vanos. */
+    private fun tramoDe(a: Double, b: Double, L: Double, bordes: List<Triple<Double, Double, Int>>): Tramo? {
+        val e = 1e-6
+        bordes.firstOrNull { abs(it.first - a) < e && abs(it.second - b) < e }?.let { return Tramo(it.third, "anc", "a", -1) }
+        val sigue = bordes.firstOrNull { abs(it.first - b) < e }; val antes = bordes.firstOrNull { abs(it.second - a) < e }
+        if (a < e && sigue != null) return Tramo(sigue.third, "pos", "a", -1)
+        if (abs(b - L) < e && antes != null) return Tramo(antes.third, "pos", "b", -1)
+        if (antes != null && sigue != null) return Tramo(sigue.third, "sep", "a", antes.third)
+        return null
+    }
+
+    fun hitTramo(x: Double, y: Double): EtiquetaTramo? {
+        for (k in tramos.indices.reversed()) {
+            val L = tramos[k]; val dx = x - L.cx; val dy = y - L.cy
+            val lx = dx * cos(-L.ang) - dy * sin(-L.ang); val ly = dx * sin(-L.ang) + dy * cos(-L.ang)
+            if (abs(lx) < L.w / 2 && abs(ly) < L.h / 2) return L
+        }
+        return null
+    }
+
+    /** 2.15: abre el teclado con la medida del tramo tocado (el vano queda elegido). */
+    fun abrirTramo(t: EtiquetaTramo) {
+        if (ed != null) closePad(true)
+        val s = byId(t.id) ?: return; val v = s.vanos.getOrNull(t.vano) ?: return
+        selId = s.id; selVano = t.vano; selLado = null; selPunto = null; ladoTocado = v.lado
+        ed = Edicion(s.id, v.lado, snap(), snap(), t.campo, LinkedHashMap(), "", true, t.anc).apply { guardado = false; tipo = "vano"; vano = t.vano; vanoRef = t.ref }
+        setupPad(); padVisible = true; render(); placePad(); ui()
     }
 
     /**
@@ -977,7 +1061,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val step = if (view.z >= 25) 1 else 5; val gp = step * view.z; c.fillStyle("#cfcfcf")
         var x = ((view.x % gp) + gp) % gp
         if (!impresion) while (x < W) { var y = ((view.y % gp) + gp) % gp; while (y < H) { c.fillRect(x - 1, y - 1, 2.0, 2.0); y += gp }; x += gp }
-        labels = ArrayList()
+        labels = ArrayList(); tramos = ArrayList()
         if (!compat) firmaGeo = calcularFirmaGeo()
         if (!compat && calco.isNotEmpty()) pintarCalco(c)
         for (s in shapes) fillShape(c, s)
@@ -992,6 +1076,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         for (s in shapes) if (cotasDe(s)) drawDims(c, s)
         if (!compat) for (L in locales()) if (!rapido || (L.forma?.id ?: L.cuarto?.dueno) == selId) pintarLocal(c, L)
         if (guias.isNotEmpty() && mode == "drag") pintarGuias(c)
+        if (!compat && mode == "drag") pintarIman(c)
         if (!compat) cuartoElegido()?.let { L -> L.cuarto?.let { q ->
             // el cuarto elegido: contorno punteado sobre sus líneas
             c.strokeStyle("#000"); c.lineWidth(1.0); c.setLineDash(listOf(5.0, 5.0)); c.beginPath(); ringPath(c, q.linea.map { toS(it) }); c.closePath(); c.stroke(); c.setLineDash(emptyList()) } }
@@ -1011,7 +1096,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 val m = 6 / view.z
                 val Q = listOf(g.p(g.d0, -g.menos - m), g.p(g.d1, -g.menos - m), g.p(g.d1, g.mas + m), g.p(g.d0, g.mas + m)).map { toS(it) }
                 c.fillStyle("rgba(0,0,0,.16)"); c.beginPath(); ringPath(c, Q); c.closePath(); c.fill() } } }
-            sh.pts.forEachIndexed { i, v -> val q = toS(v); val elegido = !compat && i == selPunto
+            sh.pts.forEachIndexed { i, v -> if (sh.libre && !compat && !sh.closed && i != 0 && i != sh.pts.size - 1 && i != selPunto) return@forEachIndexed
+                if (sh.libre && !compat && sh.closed && i != selPunto) return@forEachIndexed
+                val q = toS(v); val elegido = !compat && i == selPunto
                 c.beginPath(); c.arc(q.x, q.y, if (elegido) 9.0 else 7.0, 0.0, 7.0); c.fillStyle(if (elegido) "#000" else "#fff"); c.fill(); c.lineWidth(2.0); c.stroke() }
         }
         ed?.let { e -> if (e.tipo != "local") byId(e.id)?.let { s ->
@@ -1340,7 +1427,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val hit = (if (gomaRecorta == true) hitColita(p.x, p.y) else hitLado(p.x, p.y))
         if (hit == null) { if (!erased) { val d = distanciaTrazoPx(w); if (d < gomaMinPx) gomaMinPx = d }; return }
         val (s, j) = hit
-        if (prefs.modoGoma == "completo") {
+        if (prefs.modoGoma == "completo" || s.libre) {
             if (!erased) { commit(); erased = true }
             conVanos { shapes.remove(s) }
             if (selId == s.id) selId = null
@@ -1429,7 +1516,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         }
         // 2.4: con el dedo (aunque no dibuje) se agarra el vértice del trazo elegido; sin moverse es elegirlo
         if (!compat && touch && boton == 0 && ptrs.size == 1 && tool != "erase" && colocando == null && ed == null) sel()?.let { s0 ->
-            val w = toW(p); val vi = s0.pts.indexOfFirst { D(it, w) < 22 / view.z }
+            val w = toW(p); val vi = verticeCerca(s0, w, 22 / view.z)
             if (vi >= 0) { mode = "vert"; dragI = vi; downAt = p; return } }
         if (tool == "pan" || boton == 1 || boton == 2 || (touch && !prefs.finger)) {
             mode = "pan"; last = p
@@ -1443,6 +1530,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             if (!compat && dobleToqueBorrador(p)) return
             erase(p); return
         }
+        if (!compat && colocando == null) hitTramo(p.x, p.y)?.let { mode = null; abrirTramo(it); return }
         val L = if (colocando == null) hitLabel(p.x, p.y) else null; if (L != null) { mode = null; openPad(L.id, L.i); return }
         if (ed != null) closePad(true)
         selElemento()?.let { el -> if (!compat && hitElem(p.x, p.y)?.id == el.id) { mode = "elem"; downAt = p; elemMovido = false; elemAntes = el; return } }
@@ -1450,7 +1538,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val sv = selVano
         if (s != null && sv != null) { val hv = hitVano(p.x, p.y); if (hv != null && hv.first === s && hv.second == sv) { mode = "vano"; downAt = p; vanoMovido = false; return } }
         vertPendiente = -1
-        if (s != null) { val w = toW(p); val vi = s.pts.indexOfFirst { D(it, w) < 16 / view.z }; if (vi >= 0) {
+        if (s != null) { val w = toW(p); val vi = verticeCerca(s, w, 16 / view.z); if (vi >= 0) {
             // sin moverse es elegir el punto; al arrastrar más de 7 px empieza a mover el vértice
             if (compat) { commit(); mode = "drag"; dragI = vi; dragAntes = (0 until segN(s)).map { segLen(s, it) }; return }
             // 2.4: con el lápiz, salvo «Siempre», se dibuja: el vértice solo se agarra dejando el lápiz quieto (o nunca)
@@ -1483,7 +1571,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 val k = Js.min(Js.max(pinchV.z * d / pinchD, 3.0), 2000.0) / pinchV.z
                 view.z = pinchV.z * k; view.x = m.x - (pinchM.x - pinchV.x) * k; view.y = m.y - (pinchM.y - pinchV.y) * k; alGesto()
             }
-            "vert" -> if (D(p, downAt ?: p) >= 7) { val s = sel(); if (s != null) { commit(); mode = "drag"; selPunto = null; dragAntes = (0 until segN(s)).map { segLen(s, it) }; s.pts[dragI] = ortoVertice(s, dragI, toW(p)); follow(setOf(s.id)); pintarArrastre() } }
+            "vert" -> if (D(p, downAt ?: p) >= 7) { val s = sel(); if (s != null) { commit(); mode = "drag"; selPunto = null; dragAntes = (0 until segN(s)).map { segLen(s, it) }; s.pts[dragI] = ortoVertice(s, dragI, toW(p))
+                if (!compat) { imanVertice = puntoParaSoldar(s, dragI, s.pts[dragI]); imanVertice?.let { s.pts[dragI] = it } }
+                follow(setOf(s.id)); pintarArrastre() } }
             "vano" -> if (vanoMovido || D(p, downAt ?: p) >= 7) { val s = sel(); val k = selVano
                 if (s != null && k != null && k < s.vanos.size) { val v = s.vanos[k]; val g = vanoGeo(s, v)
                     if (g != null) { if (!vanoMovido) { commit(); vanoMovido = true }
@@ -1492,7 +1582,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             "elem" -> if (elemMovido || D(p, downAt ?: p) >= 7) { val a = elemAntes; val k = elems.indexOfFirst { it.id == a?.id }
                 if (a != null && k >= 0) { if (!elemMovido) { commit(); elemMovido = true }
                     val w0 = toW(downAt!!); val w = toW(p); elems[k] = a.movido(w.x - w0.x, w.y - w0.y); pintarArrastre() } }
-            "drag" -> { val s = sel(); if (s != null) { s.pts[dragI] = ortoVertice(s, dragI, toW(p)); follow(setOf(s.id)); if (compat) render() else pintarArrastre() } }
+            "drag" -> { val s = sel(); if (s != null) { s.pts[dragI] = ortoVertice(s, dragI, toW(p))
+                if (!compat) { imanVertice = puntoParaSoldar(s, dragI, s.pts[dragI]); imanVertice?.let { s.pts[dragI] = it } }
+                follow(setOf(s.id)); if (compat) render() else pintarArrastre() } }
             "erase" -> if (compat) erase(p) else {
                 // un toque con temblor no borra de más: hay que arrastrar al menos 8 px
                 if (!borradorLejos && D(p, downAt ?: p) >= 8) borradorLejos = true
@@ -1511,7 +1603,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (!ptrs.containsKey(id)) return; ptrs.remove(id)
         val st = stroke
         if (mode == "draw" && st != null) quitarGuias()
-        if (mode == "drag") guias = emptyList()
+        if (mode == "drag") { guias = emptyList(); imanVertice = null }
         if (mode == "draw" && st != null) {
             val d0 = downAt!!
             val moved = st.fold(0.0) { m, q -> Js.max(m, D(Pt(q.x, q.y), d0)) }
@@ -1535,6 +1627,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         else if (mode == "vert") { selPunto = if (selPunto == dragI) null else dragI; selLado = null; ui(); render() }
         else if (mode == "pan" && toqueDedo != null && ptrs.isEmpty() && D(toqueDedo!!, last ?: toqueDedo!!) < 8) {
             val q = toqueDedo!!; toqueDedo = null; mode = null
+            if (!compat && colocando == null) hitTramo(q.x, q.y)?.let { abrirTramo(it); return }
             val L = if (colocando == null) hitLabel(q.x, q.y) else null
             if (L != null) { openPad(L.id, L.i); return }
             if (ed != null) closePad(true)
@@ -1571,6 +1664,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Un toque (lápiz o dedo) sin arrastrar: elige una puerta o ventana, un trazo, o cambia o suelta la selección. */
     private fun elegirConToque(q: Pt) {
+        colocando?.let { c -> if (c.startsWith("vano:")) { ponerVanoEn(q, c.substringAfter(':')); return } }
         colocando?.let { c -> if (c !in Elemento.LINEALES) { colocar(c, toW(q)); return } else { alAviso(avisoTrazar(c)); return } }
         val he = hitElem(q.x, q.y)
         if (he != null) { if (selElem == he.id) selElem = null else { selId = null; selElem = he.id }; return }
@@ -1671,6 +1765,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     private fun soltarVertice() {
         val s = sel() ?: return; val m = segN(s); val n = s.pts.size
+        // la punta que se arrastró ya no está «suelta»: si cayó en otro trazo, se une
+        if (!s.closed) { if (dragI == 0) s.suelto = s.suelto and 2.inv(); if (dragI == n - 1) s.suelto = s.suelto and 1.inv() }
         for (j in listOf((dragI - 1 + m) % m, dragI % m)) {
             if (j < 0 || j >= m || (!s.closed && (j == m && dragI == n - 1))) continue
             if (abs(segLen(s, j) - dragAntes.getOrElse(j) { segLen(s, j) }) > 1e-3) s.fixed[j] = false
@@ -1691,10 +1787,75 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         follow(setOf(w.id))
     }
 
+    /** Vértice de s a menos de tol de w (en uno a mano alzada solo cuentan sus puntas), o −1. */
+    private fun verticeCerca(s: Forma, w: Pt, tol: Double): Int {
+        if (s.libre && !compat) { if (s.closed) return -1; val n = s.pts.size - 1; return if (D(s.pts[0], w) < tol) 0 else if (D(s.pts[n], w) < tol) n else -1 }
+        return s.pts.indexOfFirst { D(it, w) < tol }
+    }
+
+    // ---------- 2.15: soldar y separar vértices (Rafael: «quiero correrlos para soldarlos… y viceversa desoldar») ----------
+    /** Al arrastrar un vértice: el vértice de otro trazo (o la otra punta del mismo) al que se va a pegar, o null. */
+    var imanVertice: Pt? = null; private set
+    private fun puntoParaSoldar(s: Forma, i: Int, w: Pt): Pt? {
+        val tol = 18 / view.z; var best: Pt? = null; var bd = tol
+        for (o in shapes) { if (o === s) continue
+            val ends = o.libre; val n = o.pts.size
+            for ((k, v) in o.pts.withIndex()) { if (ends && k != 0 && k != n - 1) continue; val d = D(v, w); if (d < bd) { bd = d; best = v } } }
+        if (!s.closed && s.pts.size > 3 && (i == 0 || i == s.pts.size - 1)) { val otro = s.pts[if (i == 0) s.pts.size - 1 else 0]; if (D(otro, w) < bd) best = otro }
+        return best
+    }
+    private fun pintarIman(c: Lienzo) {
+        val p = imanVertice ?: return; val q = toS(p)
+        c.strokeStyle("#000"); c.lineWidth(2.5); c.beginPath(); c.arc(q.x, q.y, 14.0, 0.0, 7.0); c.stroke()
+        c.lineWidth(1.0); c.beginPath(); c.arc(q.x, q.y, 20.0, 0.0, 7.0); c.stroke()
+    }
+
+    /**
+     * Separa en el punto elegido: un cuarto (cerrado) se abre ahí, y un trazo abierto se parte en dos. Las dos puntas
+     * nuevas quedan en el mismo lugar pero sueltas: no se vuelven a unir solas; se arrastra una para apartarla.
+     */
+    fun separarPunto() {
+        val s = sel() ?: return; val k = selPunto ?: return; val n = s.pts.size; val m = segN(s)
+        if (!s.closed && (k <= 0 || k >= n - 1)) { alAviso("Ese punto ya es una punta: arrástralo para apartarlo"); return }
+        commit()
+        if (s.closed) {
+            fun <T> girar(l: MutableList<T>): MutableList<T> = (l.subList(k, l.size) + l.subList(0, k)).toMutableList()
+            s.pts = (girar(s.pts) + s.pts[k]).toMutableList()
+            s.bulge = girar(s.bulge); s.ths = girar(s.ths); s.fixed = girar(s.fixed); s.refs = girar(s.refs)
+            s.vanos = s.vanos.map { it.copy(lado = (it.lado - k + m) % m) }.toMutableList()
+            val adentro = ladoInterior(s); s.closed = false; s.cara = if (adentro != 0) adentro else 0; s.suelto = 3
+            selPunto = null; changed(); alAviso("Cuarto abierto en ese punto: arrastra una punta para separarla"); return
+        }
+        val B = Forma(nextId++, false, s.pts.subList(k, n).toMutableList(), s.bulge.subList(k, m).toMutableList(), s.ths.subList(k, m).toMutableList(),
+            s.fixed.subList(k, m).toMutableList(), s.seed + 13, mutableListOf(), s.refs.subList(k, m).toMutableList(), s.cara)
+        B.vanos = s.vanos.filter { it.lado >= k }.map { it.copy(lado = it.lado - k) }.toMutableList(); B.libre = s.libre; B.suelto = 1 or (s.suelto and 2)
+        s.pts = s.pts.subList(0, k + 1).toMutableList(); s.bulge = s.bulge.subList(0, k).toMutableList(); s.ths = s.ths.subList(0, k).toMutableList()
+        s.fixed = s.fixed.subList(0, k).toMutableList(); s.refs = s.refs.subList(0, k).toMutableList()
+        s.vanos = s.vanos.filter { it.lado < k }.toMutableList(); s.suelto = (s.suelto and 1) or 2
+        shapes.add(shapes.indexOf(s) + 1, B)
+        selPunto = null; changed(); alAviso("Separado en dos trazos: arrastra una punta para apartarla")
+    }
+
+    /** 2.15: un trazo a mano alzada pasa a geometría limpia (rectas, arcos, Orto) con la corrección de Ajustes (o 50 %). */
+    fun corregirLibre() {
+        val s = sel() ?: return; if (!s.libre) return
+        val pr = prefs.copy(k = if (prefs.k <= 0.0) 50.0 else prefs.k)
+        val raw = s.pts.map { val q = toS(it); Muestra(q.x, q.y, .5) } + (if (s.closed) listOf(toS(s.pts[0]).let { Muestra(it.x, it.y, .5) }) else emptyList())
+        val r = recognize(raw, view, pr, mejorado = true) ?: run { alAviso("No se pudo corregir este trazo"); return }
+        r.libre = false
+        commit()
+        val th = s.ths.maxOrNull() ?: 0.0; val ref = s.ref(0); val thAntes = curTh; val refAntes = curRef
+        conVanos { shapes.remove(s) }
+        curTh = th; curRef = ref
+        val w = try { soltar(r) } finally { curTh = thAntes; curRef = refAntes }
+        selId = w.id; changed(); alAviso("Corregido: ya se mide cada lado")
+    }
+
     /** Lo que pasa con un trazo reconocido al soltar el lápiz (grosor, uniones, soldar). */
     fun soltar(r: Reconocido, seed: Double = rnd() * 100): Forma {
         val sh = Forma(0, r.closed, r.pts, r.bulge, r.bulge.map { curTh }.toMutableList(), r.bulge.map { false }.toMutableList(), seed, mutableListOf(),
             r.bulge.map { if (compat) "c" else curRef }.toMutableList())
+        if (!compat) sh.libre = r.libre
         snapEnds(sh); sh.id = nextId++
         var w = sh
         conVanos { w = weld(sh); shapes.add(w); if (!compat) partirEnUniones(w) }
@@ -1851,6 +2012,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             return when (f) {
                 "anc" -> v.ancho
                 "pos" -> if (g == null) 0.0 else if (e.anc == "b") g.largo - g.d1 else g.d0
+                "sep" -> { val r = s.vanos.getOrNull(e.vanoRef)?.let { vanoGeo(s, it) }; if (g == null || r == null) 0.0 else g.d0 - r.d1 }
                 "alf" -> v.alfeizar
                 else -> v.dintel.takeIf { it > 0 } ?: (if (Vano.esPuerta(v.tipo)) 2.10 else 2.10)
             }
@@ -1864,6 +2026,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         "radio" -> listOf("rad" to "Radio")
         "diag" -> listOf("dia" to "Diagonal")
         "vano" -> { val t = s.vanos.getOrNull(e.vano)?.tipo ?: "vano"
+            (if (e.vanoRef >= 0) listOf("sep" to "Separación") else emptyList()) +
             listOf("anc" to "Ancho", "pos" to "Posición") + (if (Vano.esVentana(t)) listOf("alf" to "Alféizar", "din" to "Dintel") else listOf("din" to "Altura")) }
         else -> camposDe(s, e.i)
     }
@@ -1958,6 +2121,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 v = v.copy(ancho = x, d = if (desdeFin) d1 - x / 2 else d0 + x / 2) }
             "pos" -> { val dd = if (desdeFin) L - x - v.ancho / 2 else x + v.ancho / 2
                 if (x < 0 || dd - v.ancho / 2 < -1e-9 || dd + v.ancho / 2 > L + 1e-9) e.aviso = "No cabe: el muro mide ${Js.toFixed(L, 2)} m" else v = v.copy(d = dd) }
+            "sep" -> { val r = s.vanos.getOrNull(e.vanoRef)?.let { vanoGeo(s, it)?.d1 }
+                // se mueve este vano (con su ancho); el de antes se queda
+                if (r != null) { val d0 = r + x
+                    if (x < 0 || d0 + v.ancho > L + 1e-9) e.aviso = "No cabe: del vano anterior a la esquina hay ${Js.toFixed(L - r, 2)} m" else v = v.copy(d = d0 + v.ancho / 2) } }
             "alf" -> if (x >= 0 && x <= 50) v = v.copy(alfeizar = x)
             "din" -> if (x >= 0 && x <= 50) v = v.copy(dintel = x)
         }
@@ -2076,7 +2243,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             else if (vano != null) "${Vano.nombre(vano.tipo)} ${Js.toFixed(vano.ancho, 2)} m" +
                 (if (Vano.esVentana(vano.tipo) && vano.alfeizar > 0) " · alféizar ${Js.toFixed(vano.alfeizar, 2)}" else "") +
                 (if (vano.dintel > 0) (if (Vano.esVentana(vano.tipo)) " · dintel " else " · h ") + Js.toFixed(vano.dintel, 2) else "")
-            else if (punto != null) "Punto ${punto + 1} de ${s.pts.size}"
+            else if (s.libre && punto == null) "A mano alzada · ≈ ${Js.toFixed(dense(s, .05).zipWithNext { a, b -> D(a, b) }.sum() + (if (s.closed) D(s.pts.last(), s.pts[0]) else 0.0), 2)} m" +
+                (if (s.ths[0] != 0.0) " · muro ${Js.numToString(Js.round(s.ths[0] * 100))} cm" else "")
+            else if (punto != null) (if (s.libre) "Punta" else "Punto ${punto + 1} de ${s.pts.size}")
             else if (lado != null) (if (thAt(s, lado) != 0.0) "Muro ${Js.numToString(Js.round(thAt(s, lado) * 100))} cm" else "Línea") + " · lado ${lado + 1} de ${segN(s)}"
             else (if (s.nombre.isNotEmpty()) s.nombre + " · " else "") +
                 (if (u) (if (s.ths[0] != 0.0) "Muro ${Js.numToString(Js.round(s.ths[0] * 100))} cm" else "Línea") else "Grosores mixtos") +
@@ -2096,13 +2265,15 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         return EstadoUi(tool, thSel, undoS.isNotEmpty(), redoS.isNotEmpty(), s != null && e == null, txt, ref, s != null && !s.closed && hasWall(s),
             modoSel = if (vano != null) "vano" else if (punto != null) "punto" else if (lado != null) "uno" else "todo",
             puedeBorrarPunto = punto != null && s != null && s.pts.size > (if (s.closed) 3 else 2),
-            puedeVano = !compat && esPlanta && s != null && vano == null && punto == null && ladoParaVano(s) != null,
+            puedeVano = !compat && esPlanta && s != null && !s.libre && vano == null && punto == null && ladoParaVano(s) != null,
             esLocal = !compat && esPlanta && s != null && s.closed && vano == null && punto == null,
             vanoAbatible = vano != null && (vano.tipo == "puerta" || vano.tipo == "doble"), colocando = colocando,
             puedeAlargar = !compat && s != null && vano == null && e == null && puntasAlargables(s, punto).isNotEmpty(),
             puedeRedondear = !compat && s != null && punto != null && e == null && esEsquinaRecta(s, punto),
             puedeEsquina = !compat && s != null && punto != null && e == null && parejaEsquina(s, punto) != null,
-            puedeDiagonal = !compat && s != null && punto != null && e == null && s.closed && s.pts.size == 4)
+            puedeDiagonal = !compat && s != null && punto != null && e == null && s.closed && s.pts.size == 4,
+            puedeSeparar = !compat && s != null && punto != null && e == null && (s.closed || (punto > 0 && punto < s.pts.size - 1)),
+            esLibre = !compat && s != null && s.libre && punto == null && vano == null)
     }
 
     fun elegirHerramienta(t: String) { tool = t; if (t != "pen") { selId = null; selElem = null; colocando = null; render() }; ui() }
@@ -2174,6 +2345,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         commit(); s.vanos[k] = v.copy(abre = -v.abre); changed() }
 
     /** Cambia de qué lado está la bisagra. */
+    /** 2.15: cambia la puerta por ventana, hueco, etc., en el mismo lugar (conserva el ancho si cabe). */
+    fun cambiarTipoVano(tipo: String) { val s = sel() ?: return; val k = selVano ?: return; val v = s.vanos.getOrNull(k) ?: return
+        if (v.tipo == tipo) return
+        commit(); s.vanos[k] = v.copy(tipo = tipo, alfeizar = if (Vano.esVentana(tipo)) (v.alfeizar.takeIf { it > 0 } ?: .90) else 0.0,
+            dintel = if (tipo == "vano") v.dintel else (v.dintel.takeIf { it > 0 } ?: 2.10)); changed() }
+
     fun manoVano() { val s = sel() ?: return; val k = selVano ?: return; val v = s.vanos.getOrNull(k) ?: return
         commit(); s.vanos[k] = v.copy(mano = -v.mano); changed() }
 
@@ -2242,7 +2419,18 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** Qué dice la barra mientras se coloca [c]. */
+    /** 2.15: puerta, ventana o hueco desde la biblioteca: se toca el muro donde va (Rafael: «inserción de vanos en el muro»). */
+    private fun ponerVanoEn(q: Pt, tipo: String) {
+        val h = hitLado(q.x, q.y)
+        if (h == null || Js.o0(h.first.bulge.getOrNull(h.second)) != 0.0 || segLen(h.first, h.second) <= .3) {
+            alAviso("Toca un muro recto para poner: " + Vano.nombre(tipo).lowercase()); return }
+        colocando = null
+        selId = h.first.id; selLado = null; selPunto = null; selVano = null; ladoTocado = h.second; toqueW = toW(q)
+        agregarVano(tipo)
+    }
+
     fun textoColocar(c: String): String = when {
+        c.startsWith("vano:") -> "Toca el muro donde va: " + Vano.nombre(c.substringAfter(':')).lowercase()
         c in Elemento.LINEALES -> avisoTrazar(c).substringBefore(',')
         c == "nota" -> "Toca donde va la nota"
         c == "nivel" || c == "nivelz" -> "Toca donde va el nivel"

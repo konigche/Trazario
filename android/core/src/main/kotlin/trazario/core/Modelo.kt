@@ -14,7 +14,7 @@ data class Vano(
         /** Tipos, en el orden del menú: clave, nombre y ancho por defecto. */
         val TIPOS = listOf(
             Triple("puerta", "Puerta", .90), Triple("doble", "Puerta doble", 1.40), Triple("corrediza", "Puerta corrediza", 1.60),
-            Triple("ventana", "Ventana", 1.20), Triple("vcorrediza", "Ventana corrediza", 1.50), Triple("vano", "Vano", .90),
+            Triple("ventana", "Ventana", 1.20), Triple("vcorrediza", "Ventana corrediza", 1.50), Triple("vano", "Hueco (vano)", .90),
         )
         fun nombre(tipo: String) = TIPOS.firstOrNull { it.first == tipo }?.second ?: "Vano"
         fun esPuerta(tipo: String) = tipo == "puerta" || tipo == "doble" || tipo == "corrediza"
@@ -62,16 +62,26 @@ class Forma(
     /** Puertas, ventanas y vanos en los lados rectos del trazo. */
     var vanos: MutableList<Vano> = mutableListOf(),
 ) : Poli(pts, bulge, closed) {
+    /**
+     * 2.15: trazo a mano alzada (corrección en 0 %): se ve como se dibujó, en una sola línea continua, y se mide por su
+     * largo total. «Corregir» lo vuelve geometría limpia.
+     */
+    var libre = false
+    /** 2.15: puntas separadas a mano («Separar»): bit 1 = inicio, bit 2 = final. No se unen solas a otra punta. */
+    var suelto = 0
+
     /** Copia profunda, como JSON.parse(JSON.stringify(s)): -0 pasa a 0. */
     fun copia(): Forma = Forma(id, closed, pts.map { Pt(z(it.x), z(it.y)) }.toMutableList(),
         bulge.map { z(it) }.toMutableList(), ths.map { z(it) }.toMutableList(), fixed.toMutableList(), z(seed),
         att.map { it.copy(t = it.t?.let(::z)) }.toMutableList(), refs.toMutableList(), cara, nombre, z(altura), vanos.toMutableList())
+        .also { it.libre = libre; it.suelto = suelto }
 
     fun ref(i: Int) = refs.getOrNull(i) ?: "c"
 
     override fun equals(other: Any?): Boolean = other is Forma && id == other.id && closed == other.closed &&
         pts == other.pts && bulge == other.bulge && ths == other.ths && fixed == other.fixed && seed == other.seed && att == other.att &&
-        refs == other.refs && cara == other.cara && nombre == other.nombre && altura == other.altura && vanos == other.vanos
+        refs == other.refs && cara == other.cara && nombre == other.nombre && altura == other.altura && vanos == other.vanos &&
+        libre == other.libre && suelto == other.suelto
     override fun hashCode(): Int = id
     override fun toString() = "Forma(id=$id, closed=$closed, pts=$pts, bulge=$bulge, ths=$ths, fixed=$fixed, att=$att)"
 

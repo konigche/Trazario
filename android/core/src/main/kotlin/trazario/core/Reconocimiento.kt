@@ -78,7 +78,10 @@ fun splitRuns(p: List<Pt>, i0: Int, i1: Int, tau: Double, minRun: Int): List<Int
 }
 
 /** Resultado del reconocimiento: pts en metros, bulge por lado, cerrado. */
-class Reconocido(val pts: MutableList<Pt>, val bulge: MutableList<Double>, var closed: Boolean)
+class Reconocido(val pts: MutableList<Pt>, val bulge: MutableList<Double>, var closed: Boolean) {
+    /** 2.15: a mano alzada (corrección en 0 %). */
+    var libre = false
+}
 
 /**
  * @param mejorado correcciones #1 (tramos vecinos que juntos son una recta o un arco se unen),
@@ -269,11 +272,12 @@ private fun esquinasRedondeadas(sh: Reconocido, tl: Double) {
 
 /** 2.14: trazo a mano alzada (corrección en 0 %): la línea como se dibujó, sin el temblor fino. */
 fun manoAlzada(raw: List<Pt>, tl: Double, px: Double): Reconocido {
-    val V = simplificar(raw, 1.5 * px).toMutableList()
+    // 2.15: más fino (0.75 px): la línea se pinta continua y suavizada, así que los puntos no se notan
+    val V = simplificar(raw, .75 * px).toMutableList()
     var closed = false
     if (V.size > 3 && D(V[0], V[V.size - 1]) < Js.max(18 * px, tl * .04) && tl > 60 * px) { V.removeAt(V.size - 1); closed = true }
     if (V.size < 2) return Reconocido(mutableListOf(raw[0], raw[raw.size - 1]), mutableListOf(0.0), false)
-    return Reconocido(V, MutableList(if (closed) V.size else V.size - 1) { 0.0 }, closed)
+    return Reconocido(V, MutableList(if (closed) V.size else V.size - 1) { 0.0 }, closed).also { it.libre = V.size > 2 }
 }
 
 /** Douglas-Peucker: quita los puntos que se apartan menos de [tol] de la recta entre sus vecinos que se quedan. */

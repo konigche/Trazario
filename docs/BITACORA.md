@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.14** (versionCode 32, rama `claude/project-thread-iiub2f`, 2026-12-10): escalímetro de vuelta abajo a la izquierda, menú sin repetir (en tableta el botón es Ajustes directo), Ajustes en páginas, plantas/alzados/cortes desde el nombre de la hoja (Agregar planta alta…), opciones de la Goma (Recortar, Trazo completo, Vaciar la hoja), goma que ya no se salta líneas, corrección en 0 % = mano alzada, y M24 «Copia rápida al tramar» (apagada).
+**Última versión: 2.15** (versionCode 33, rama `claude/project-thread-iiub2f`, 2026-12-10): cotas parciales de vanos editables al tocarlas, puertas/ventanas/huecos desde la Biblioteca (pestaña Vanos), soldar vértices arrastrando (con círculo de aviso), «Separar» un punto, trazo a mano alzada continuo con «Corregir», y la barra de lo elegido con Separar, Corregir, Cambiar (tipo de vano) y Grosor.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.14 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.15 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,54 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.15 · 2026-12-10 · versionCode 33 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Cotas de cómo se divide un lado con vanos:** cada tramo de la cadena (esquina→vano, ancho del vano, entre dos
+     vanos, vano→esquina) se toca y abre el teclado con esa medida. Entre dos vanos se mueve el de después; el ancho
+     deja fijo el borde de inicio; la posición se mide desde la esquina tocada.
+  2. **Huecos y vanos desde la Biblioteca:** pestaña nueva «Vanos» (primera en planta): Puerta, Puerta doble, Puerta
+     corrediza, Ventana, Ventana corrediza y «Hueco (vano)». Se elige y se toca el muro: queda centrado donde tocaste y
+     se abre el teclado con su ancho. El tipo «Vano» ahora se llama «Hueco (vano)».
+  3. **Soldar:** al arrastrar cualquier vértice (también de un cuarto cerrado o uno de en medio) cerca de un vértice de
+     otro trazo (18 px), se pega a él y se dibuja un doble círculo que avisa. Al soltar, si son puntas, se unen como
+     antes (soldar o T).
+  4. **Desoldar («Separar»):** con un punto elegido, «Separar» abre el cuarto en ese punto o parte el trazo en dos.
+     Las puntas nuevas quedan «sueltas» (`Forma.suelto`): no se vuelven a unir solas hasta que se arrastran.
+  5. **Barra de lo elegido completa:** Separar (punto), Corregir (mano alzada), Cambiar (puerta↔ventana↔hueco, en el
+     mismo lugar) y Grosor (muro elegido). Todo también en «Más» si no cabe.
+  6. **Trazo a mano alzada (0 %):** ya no se ve segmentado. Se guarda como `Forma.libre`, se pinta como una sola línea
+     continua (antes cada pedacito era un lado con remate propio), se mide con su largo total «≈ 5.21 m» en vez de una
+     cota por pedacito, solo muestra sus puntas para arrastrar, la goma lo quita completo, y «Corregir» lo vuelve
+     geometría limpia (con la corrección de Ajustes, o 50 % si está en 0).
+- **Dónde:** `core/Plano.kt` (`EtiquetaTramo`, `tramos`, `tramoDe`, `hitTramo`, `abrirTramo`, campo «sep» con
+  `Edicion.vanoRef`; `ponerVanoEn` y `colocando = "vano:<tipo>"`; `imanVertice`, `puntoParaSoldar`, `pintarIman`;
+  `separarPunto`; `corregirLibre`; `inkLibre`, `cotaLibre`, `verticeCerca`; `computeAttNuevo` respeta `suelto`;
+  `weld` no junta libre con corregido; `cambiarTipoVano`; `EstadoUi.puedeSeparar`, `esLibre`), `core/Modelo.kt`
+  (`Forma.libre`, `Forma.suelto`; «Hueco (vano)»), `core/Formato.kt` (`libre`, `suelto` con defecto),
+  `core/Reconocimiento.kt` (`Reconocido.libre`; Douglas-Peucker a 0.75 px), `app/Biblioteca.kt` (pestaña Vanos),
+  `app/PantallaPlano.kt` (botones y popover «tipovano»), `app/Estilo.kt` (iconos hueco, separar, corregir, grosor).
+- **Decisiones de Rafael (sus palabras):** «Cuando inserto una ventana o puerta ya no puedo editar las cotas o medidas
+  de cómo se divide, sino solo la medida general». «Agrega inserción de vanos en el muro, o huecos». «Cuando tengo dos
+  vértices separados y quiero correrlos para soldarlos no se puede. Tampoco se puede viceversa desoldar». «Cuando haya
+  una selección deben aparecer en los menús convenientes todas las opciones que permite esa edición». «El trazo a mano
+  alzada está como segmentado, se ve feo, ¿cómo se puede corregir y seguir midiendo conservando la línea original?».
+  Pidió también ideas de interfaz y herramientas: documento «Trazario: ideas de interfaz y herramientas»
+  (https://claude.ai/artifact/U4HBxPum35De2NLwTmSHB9).
+- **Interpretaciones mías sin confirmar:** que «soldar» sea arrastrar y pegar (no un botón); que al separar se abra el
+  cuarto (en vez de duplicar el punto); que al cambiar el ancho del vano quede fijo su borde de inicio; que entre dos
+  vanos se mueva el de después; que la mano alzada se mida por su largo total y no por lados; el nombre «Hueco (vano)».
+  El «trazo doble» (ver la línea original y medir la corregida) quedó como propuesta en el documento, sin hacer.
+- **Lecciones:** la cadena de cotas de vanos se pintaba pero nunca se registraba como tocable: lo que se ve y parece
+  cota debe poder tocarse. Con el lápiz, agarrar un vértice sigue pidiendo dejarlo quieto (Ajustes → Lápiz → «Mover
+  vértices con el lápiz»); no se tocó la entrada del lápiz.
+- **Pruebas:** `:core:test` 140 pruebas, 0 fallas (`Version215Test`: tramo esquina→vano, tramo entre vanos y ancho,
+  hueco desde la biblioteca, punta que se suelda, esquina de cuarto que se pega, separar sin volver a pegarse, separar
+  abre el cuarto, mano alzada continua y corregir). APK firmadas (a955066c…cb985e). Capturas en
+  `/mnt/project-files/capturas/2.15/`. **Falta en la Viwoods:** que el arrastre con el círculo de aviso no se sienta
+  más lento (es el mismo repintado que ya tenía el arrastre) y probar todo con lápiz y dedo.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.15.apk`
+- **Pendiente para quien siga:** trazo doble; M24 según «Medir rendimiento»; R2/R3.
 
 ### 2.14 · 2026-12-10 · versionCode 32 · commit 6574344 · rama claude/project-thread-iiub2f
 - **Qué cambió (lo que pidió Rafael con el registro de 2.13.1):**

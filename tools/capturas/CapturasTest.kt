@@ -99,6 +99,12 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
     @Test fun t17_ajustesDibujo() = foto("t17-ajustes-dibujo", pantalla()) { tocar(it, "bMenu"); (campo(it, "popover") as PanelAjustes).mostrar("dibujo") }
     @Test fun t18_ajustesLapiz() = foto("t18-ajustes-lapiz", pantalla()) { tocar(it, "bMenu"); (campo(it, "popover") as PanelAjustes).mostrar("lapiz") }
     @Test fun t19_ajustesTinta() = foto("t19-ajustes-tinta", pantalla()) { tocar(it, "bMenu"); (campo(it, "popover") as PanelAjustes).mostrar("tinta") }
+    @Test fun t20_vanos() = foto("t20-vanos", pantalla()) { PanelBiblioteca.pestanaPlanta = "vanos"; tocar(it, "bBiblioteca") }
+    @Test fun t21_libre() = foto("t21-libre", pantalla { p -> p.sample()
+        val r = Reconocido((0..60).map { i -> Pt(1.0 + i * .08, 5.6 + .35 * Math.sin(i / 7.0)) }.toMutableList(), MutableList(60) { 0.0 }, false).also { it.libre = true }
+        p.curTh = 0.0; p.soltar(r) }) { it.pl.fit(); val s = it.pl.shapes.last(); val q = it.pl.toS(s.pts[30]); it.pl.down(1, q.x, q.y, "touch"); it.pl.up(1) }
+    @Test fun t22_vanoElegido() = foto("t22-vano", pantalla { p -> p.sample(); p.shapes[0].vanos.add(trazario.core.Vano(0, 3.0, .9, "puerta")); p.computeAtt() }) {
+        it.pl.fit(); it.pl.render(); val t = it.pl.tramos.first { x -> x.campo == "pos" }; it.pl.abrirTramo(t) }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 
@@ -111,5 +117,6 @@ class Celular : Base(DeviceConfig.PIXEL_5) {
     @Test fun c6_alzado() = foto("c6-alzado", pantalla("alzado") { alzado(it) }) { it.pl.fit() }
     @Test fun c8_modos() = foto("c8-modos", pantalla()) { tocar(it, "bModos") }
     @Test fun c9_buscar() = foto("c9-buscar", pantalla()) { tocar(it, "bBuscar") }
+    @Test fun c10_vanos() = foto("c10-vanos", pantalla()) { PanelBiblioteca.pestanaPlanta = "vanos"; tocar(it, "bBiblioteca") }
     @Test fun c7_mueble() = foto("c7-mueble", pantalla()) { val q = it.pl.toS(Pt(0.0, 0.0)); it.pl.prepararColocar("mueble:cama_queen") }
 }

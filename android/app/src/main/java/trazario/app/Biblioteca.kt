@@ -32,7 +32,7 @@ class PanelBiblioteca(ctx: Context, private val clase: String, espacioLocal: Str
     private val esPlanta = clase == "planta"
     private val cuerpo = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val pestanas = Segmentado(ctx,
-        if (esPlanta) listOf("muebles" to "Muebles", "vegetacion" to "Vegetación", "simbolos" to "Símbolos", "anotar" to "Anotar")
+        if (esPlanta) listOf("vanos" to "Vanos", "muebles" to "Muebles", "vegetacion" to "Vegetación", "simbolos" to "Símbolos", "anotar" to "Anotar")
         else listOf("fachada" to "Fachada", "entorno" to "Entorno", "anotar" to "Anotar"))
 
     init {
@@ -55,6 +55,14 @@ class PanelBiblioteca(ctx: Context, private val clase: String, espacioLocal: Str
                 cuerpo.addView(Chips(context, Muebles.ESPACIOS.map { it.nombre }, e.nombre) { espacio = it; armar() }, LayoutParams(-1, -2).apply { setMargins(dp(12), dp(8), dp(12), dp(2)) })
                 rejilla(e.muebles.map { celdaMueble(it) })
                 pie("Se pega al muro más cercano, de frente al cuarto. Luego ajusta ancho y fondo.")
+            }
+            // 2.15 (Rafael: «agrega inserción de vanos en el muro, o huecos»): se elige y se toca el muro donde va
+            "vanos" -> {
+                titulo("Puertas")
+                rejilla(trazario.core.Vano.TIPOS.filter { trazario.core.Vano.esPuerta(it.first) }.map { (t, n, a) -> celdaIcono("puerta", n, "vano:$t", "${Js.toFixed(a, 2)} m") })
+                titulo("Ventanas y huecos")
+                rejilla(trazario.core.Vano.TIPOS.filter { !trazario.core.Vano.esPuerta(it.first) }.map { (t, n, a) -> celdaIcono(if (t == "vano") "hueco" else "ventana", n, "vano:$t", "${Js.toFixed(a, 2)} m") })
+                pie("Elige y toca el muro donde va: queda centrada donde tocas y se abre el teclado con su ancho. Toca cada cota de la cadena para escribir su medida.")
             }
             "vegetacion" -> {
                 for (e in Muebles.VEGETACION) { titulo(e.nombre); rejilla(e.muebles.map { celdaMueble(it) }) }
@@ -97,7 +105,7 @@ class PanelBiblioteca(ctx: Context, private val clase: String, espacioLocal: Str
     private fun celdaSimbolo(sb: Simbolos.Simbolo) = CeldaCatalogo(context, sb.nombre, null) { c, cx, cy, lado, p ->
         dibujarSimbolo(c, sb, cx, cy, lado * .8f, Estilo.INK, p)
     }.apply { alTocar = { alElegir("simbolo:${sb.clave}") } }
-    private fun celdaIcono(icono: String, nombre: String, que: String) = CeldaCatalogo(context, nombre, null) { c, cx, cy, lado, _ ->
+    private fun celdaIcono(icono: String, nombre: String, que: String, sub: String? = null) = CeldaCatalogo(context, nombre, sub) { c, cx, cy, lado, _ ->
         Iconos.dibujar(c, icono, cx, cy, lado * .62f, Estilo.INK, 1.5f)
     }.apply { alTocar = { alElegir(que) } }
 }

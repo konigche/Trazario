@@ -38,6 +38,8 @@ object Formato {
     ).also { m ->
         // campos nuevos solo si traen algo: los archivos sin locales ni vanos quedan igual que antes
         if (s.nombre.isNotEmpty()) m["nombre"] = s.nombre
+        if (s.libre) m["libre"] = true
+        if (s.suelto != 0) m["suelto"] = s.suelto
         if (s.altura > 0) m["altura"] = s.altura
         if (s.vanos.isNotEmpty()) m["vanos"] = s.vanos.map { v -> linkedMapOf<String, Any?>("lado" to v.lado, "d" to v.d, "ancho" to v.ancho, "tipo" to v.tipo,
             "abre" to v.abre, "mano" to v.mano, "alfeizar" to v.alfeizar, "dintel" to v.dintel) }
@@ -107,7 +109,8 @@ object Formato {
                 if ((num(v["abre"]) ?: 1.0) < 0) -1 else 1, if ((num(v["mano"]) ?: 1.0) < 0) -1 else 1,
                 num(v["alfeizar"])?.coerceIn(0.0, 100.0) ?: 0.0, num(v["dintel"])?.coerceIn(0.0, 100.0) ?: 0.0)
         }?.toMutableList() ?: mutableListOf()
-        return Forma(id, closed, pts, bulge, ths, fixed, seed, mutableListOf(), refs, if (closed) 0 else cara, nombre, altura, vanos)
+        return Forma(id, closed, pts, bulge, ths, fixed, seed, mutableListOf(), refs, if (closed) 0 else cara, nombre, altura, vanos).also {
+            it.libre = m["libre"] == true; it.suelto = (num(m["suelto"])?.toInt() ?: 0) and 3 }
     }
 
     /** Un elemento guardado, validado; null si no se puede salvar. */

@@ -114,6 +114,11 @@ object Iconos {
         // puertas, ventanas y locales
         "puerta" to p("M3 20h4M17 20h4", "M7 20V8", "M7 8A12 12 0 0 1 19 20"),
         "ventana" to p("M3 9h18M3 15h18", "M3 9v6M21 9v6", "M3 11.4h18M3 12.6h18"),
+        // 2.15: hueco en el muro, separar un punto, corregir a mano alzada, grosor del muro
+        "hueco" to p("M2 9h7M2 15h7M15 9h7M15 15h7", "M9 9v6M15 9v6"),
+        "separar" to p("M3 12h6M15 12h6", "M9 8.5v7M15 8.5v7", "M10.5 5l1.5-2 1.5 2M10.5 19l1.5 2 1.5-2"),
+        "corregir" to p("M3 9c2.5-3 4.5 2.5 7 0s4.5-3 7 0c1 1 2 1.5 4 .5", "M3 17h18", "M12 11.5v3.5M10.3 13.3l1.7 1.7 1.7-1.7"),
+        "grosor" to p("M3 7h18M3 17h18", "M6 17l4-10M11 17l4-10M16 17l4-10"),
         "local" to p("M4.5 4.5h15v15h-15z", "M8 10h8M8 13.5h5"),
         "regla" to p("M3.5 15.5l12-12 5 5-12 12z", "M7 12l1.8 1.8M9.8 9.2l2.6 2.6M12.6 6.4l1.8 1.8"),
         "abatir" to p("M4 12h16", "M12 4v5M12 15v5", "M9 6.5L12 4l3 2.5M9 17.5l3 2.5 3-2.5"),
