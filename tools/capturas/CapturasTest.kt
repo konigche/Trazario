@@ -113,6 +113,12 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
         val m = h.javaClass.declaredMethods.first { m -> m.name.startsWith("elegir") }; m.isAccessible = true
         m.invoke(h, "Agregar planta", PanelHojas.PLANTAS, setOf("Planta baja"), "planta") }
     @Test fun t27_porMedidas() = foto("t27-por-medidas", pantalla()) { PanelBiblioteca.pestanaPlanta = "anotar"; tocar(it, "bBiblioteca") }
+    @Test fun t28_dibujarCorte() = foto("t28-dibujar-corte", pantalla { p -> p.sample(); p.elems.add(trazario.core.Elemento(77, "corte", 2.0, -1.0, 2.0, 6.0, texto = "A")) }) { val q = it.pl.toS(trazario.core.Pt(2.0, -.9)); it.pl.elegirEn(q.x, q.y) }
+    @Test fun t29_cortesHojas() = foto("t29-cortes-hojas", pantalla { p -> p.sample(); p.elems.add(trazario.core.Elemento(77, "corte", 2.0, -1.0, 2.0, 6.0, texto = "A")) }) { tocar(it, "tituloHoja"); val h = campo(it, "popover")
+        val m = h.javaClass.declaredMethods.first { m -> m.name.startsWith("elegirCorte") }; m.isAccessible = true; m.invoke(h, setOf("Planta baja")) }
+    @Test fun t30_alzadoNuevo() = foto("t30-alzado-nuevo", pantalla()) { tocar(it, "tituloHoja"); val h = campo(it, "popover")
+        val m = h.javaClass.declaredMethods.first { m -> m.name.startsWith("elegir") && !m.name.startsWith("elegirCorte") }; m.isAccessible = true
+        m.invoke(h, "Agregar alzado", PanelHojas.ALZADOS, setOf("Planta baja"), "alzado") }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 

@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.16.1** (versionCode 35, rama `claude/project-thread-iiub2f`, 2026-12-10): la 2.16 + solo M25 «Arrastrar y elegir por zonas» (apagada; Rafael la prende en Ajustes → Pantalla de tinta para probar). La 2.16 (versionCode 34) trae: medir lado por lado con «›», cuarto y muro por medidas, menú al mantener el dedo, dos dedos deshacen y tres rehacen, «Áreas y muros» con CSV, planta con copia de muros y libreta con plantilla.
+**Última versión: 2.17** (versionCode 36, rama `claude/project-thread-iiub2f`, 2026-12-10): corte y fachada que se dibujan solos desde la planta (botón «Dibujar corte» en la línea de corte; Hojas → Agregar alzado/corte «desde la planta») y «trazo doble» (al Corregir un trazo a mano alzada se sigue viendo tu línea y se mide exacto). Lleva M25 de 2.16.1 (apagada, sin probar por Rafael). 2.16 y 2.16.1 abajo.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.16.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.17 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,44 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.17 · 2026-12-10 · versionCode 36 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Corte desde la planta:** con una línea de corte elegida en planta sale «Dibujar corte» en la barra (y en el menú
+     al mantener). Crea la hoja «Corte A-A′» con: los muros que cruza la línea con su grosor achurado (si pasa por una
+     puerta, solo el pedazo sobre el dintel; por una ventana, antepecho, vidrio y pedazo de arriba), la losa (12 cm)
+     sobre ellos, lo que se ve más allá (aristas de los muros y sus puertas y ventanas), el terreno y los niveles ±0.00
+     y +altura. Mira hacia donde apuntan las flechas de la línea (Voltear la cambia); a la derecha del que mira, x crece.
+  2. **Fachada desde la planta:** Hojas → Agregar alzado → «Empieza con: La fachada de la planta / En blanco». La
+     principal se ve desde abajo del plano; posterior desde arriba; laterales derecha e izquierda. Dibuja el contorno de
+     cada paño visible con su altura, las aristas y las puertas y ventanas de esas caras.
+  3. **Agregar corte** ahora abre una página: «Desde la planta» (una fila por cada línea de corte) o «En blanco».
+     También en Buscar: «Corte o fachada desde la planta».
+  4. **Trazo doble:** «Corregir» en un trazo a mano alzada guarda tu línea (`Forma.mano`, `manoIdx`) y la pinta
+     acomodada a cada lado exacto: las caras y el achurado siguen tu mano, las cotas y la exportación DXF/DWG son exactas.
+     Si cambias una medida, tu línea se estira con el lado. Lados curvos o con vanos, o donde la línea se aparta más de
+     30 cm (o 20 % del lado), se pintan exactos. Interruptor: Ajustes → Dibujo → «Conservar mi trazo al corregir».
+- **Dónde:** `core/Proyeccion.kt` (nuevo: `corte`, `fachada`, `vistaDeNombre`; rayos cada 2 cm a la primera cara de
+  muro), `core/Plano.kt` (`usaMano`, `manoLado`, `conMano`, `asignarMano`, `corregirLibre`, `fillShape`, `inkShape`;
+  margen de zonas M13/M25 para trazos con mano), `core/Modelo.kt` (`Forma.mano`, `manoIdx`, `Prefs.trazoDoble`),
+  `core/Formato.kt` (con defecto; archivos viejos abren igual), `app/PantallaPlano.kt` (`aDibujarCorte`,
+  `dibujarCorte`, `agregarHoja` con proyección, `basePlanta`), `app/Hojas.kt` (`elegirCorte`, `desdePlanta`),
+  `app/Ajustes.kt`. Pruebas: `ProyeccionTest` (2), `TrazoDobleTest` (1).
+- **Decisiones de Rafael:** «Dale inicia con todo lo planeado. Que quede profesional, y con buena interfaz». Sobre la
+  mano alzada (2.15): «¿cómo se puede corregir y seguir midiendo conservando la línea original de trazo?».
+- **Interpretaciones mías sin confirmar:** altura de muro 2.50 m si el local no la dice; losa de 12 cm; dintel 2.10 y
+  alféizar 0.90 por defecto; fachada principal = vista desde abajo del plano; el corte y la fachada se generan una vez
+  (no se actualizan solos si cambias la planta: se vuelve a pedir); trazo doble solo al «Corregir» (los trazos que se
+  corrigen al soltar siguen con el temblor de siempre); se ignoran muebles y muros sin grosor.
+- **Lecciones:** las cotas automáticas de cada línea del alzado salen todas (se ve cargado); si Rafael lo pide, generar
+  con cotas ocultas o solo las generales. Al partir un trazo corregido (uniones) cada pedazo busca su parte de la línea.
+- **Pruebas:** `:core:test` 150 pruebas, 0 fallas. Imágenes del núcleo y capturas de la interfaz en
+  `/mnt/project-files/capturas/2.17/` (corte-A/B, fachada-principal/posterior, doble-0/1/2, t28–t30). APK firmadas.
+  Falta en la Viwoods: generar un corte y una fachada de una planta real y ver si sirven de base; corregir un trazo a
+  mano alzada y ver si se ve como lo dibujó.
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.17.apk
+- **Pendiente para quien siga:** que Rafael pruebe M25 (2.16.1) y mande registro; según lo que diga de cortes y
+  fachadas: actualizar al cambiar la planta, plantas altas (apilar niveles), escaleras, cotas generales en el corte.
 
 ### 2.16.1 · 2026-12-10 · versionCode 35 · rama claude/project-thread-iiub2f
 - **Qué cambió:** solo **M25 «Arrastrar y elegir por zonas»** (Ajustes → Pantalla de tinta, apagada). Al mover un

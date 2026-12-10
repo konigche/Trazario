@@ -17,6 +17,7 @@ import trazario.core.Libretas
 import trazario.core.Muebles
 import trazario.core.Plano
 import trazario.core.Prefs
+import trazario.core.Proyeccion
 import trazario.core.Simbolos
 import trazario.core.Vano
 import trazario.core.Vista
@@ -129,6 +130,8 @@ class PantallaPlano(
     // 2.15 (Rafael: «cuando haya una selección deben aparecer todas las opciones que permite esa edición»)
     private val aSeparar = BotonAccion(ctx, "separar", "Separar")
     private val aCorregir = BotonAccion(ctx, "corregir", "Corregir")
+    /** 2.17: con una línea de corte elegida en planta, dibuja su hoja de corte. */
+    private val aDibujarCorte = BotonAccion(ctx, "cortehoja", "Dibujar corte")
     private val aTipoVano = BotonAccion(ctx, "puerta", "Cambiar")
     private val aGrosor = BotonAccion(ctx, "grosor", "Grosor")
     private val aBorrar = BotonAccion(ctx, "trash", "Borrar", peligro = true)
@@ -136,7 +139,7 @@ class PantallaPlano(
     private var ctxPos: Pair<Int, Int>? = null
     /** Las acciones de la barra de lo elegido que aplican ahora (visibles o mandadas a «Más»). */
     private fun accionesBarra(): List<BotonAccion> = listOf(aVano, aLocal, aCara, aMedidas, aAbatir, aMano, aEditar, aFoto, aGirar, aDuplicar,
-        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aGrosor, aTipoVano, aSeparar, aBorrar).filter { it.visibility == VISIBLE }
+        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aGrosor, aTipoVano, aSeparar, aDibujarCorte, aBorrar).filter { it.visibility == VISIBLE }
     /** Capa a pantalla completa (diálogo de nombre); el lápiz no dibuja debajo. */
     private var capa: View? = null
     // teclado, paneles, aviso
@@ -199,7 +202,7 @@ class PantallaPlano(
         barra.agregar(aMedidas, 95); barra.agregar(aAbatir, 60); barra.agregar(aMano, 55)
         barra.agregar(aEditar, 95); barra.agregar(aFoto, 70); barra.agregar(aGirar, 60); barra.agregar(aDuplicar, 65)
         barra.agregar(aAlargar, 80); barra.agregar(aRedondear, 80); barra.agregar(aEsquina, 82); barra.agregar(aDiagonal, 75)
-        barra.agregar(aCorregir, 92); barra.agregar(aGrosor, 70); barra.agregar(aTipoVano, 88); barra.agregar(aSeparar, 86)
+        barra.agregar(aCorregir, 92); barra.agregar(aGrosor, 70); barra.agregar(aTipoVano, 88); barra.agregar(aSeparar, 86); barra.agregar(aDibujarCorte, 94)
         barra.agregar(aBorrar, 100)
         barra.mas.alTocar = { alternarPopover("mas") }
         barra.cerrar.alTocar = { cerrarPopover(); pl.quitarSeleccion(); actualizar() }
@@ -219,6 +222,7 @@ class PantallaPlano(
             if (pl.elegirEn(x, y)) { actualizar(); ctxPos = (x * Estilo.densidad).toInt() to (y * Estilo.densidad).toInt()
                 if (accionesBarra().isNotEmpty()) alternarPopover("contexto") } }
         aCorregir.alTocar = { cerrarPopover(); pl.corregirLibre(); actualizar() }
+        aDibujarCorte.alTocar = { cerrarPopover(); dibujarCorte() }
         aTipoVano.alTocar = { alternarPopover("tipovano") }
         aGrosor.alTocar = { alternarPopover("grosor") }
         aRedondear.alTocar = { pl.pedirRadio(); actualizar() }
@@ -417,6 +421,7 @@ class PantallaPlano(
         ver(aAlargar, e.puedeAlargar); ver(aRedondear, e.puedeRedondear); ver(aEsquina, e.puedeEsquina); ver(aDiagonal, e.puedeDiagonal)
         ver(aBorrar, !((e.modoSel == "punto" && !e.puedeBorrarPunto) || poniendo || esCuarto))
         ver(aSeparar, e.puedeSeparar); ver(aCorregir, e.esLibre); ver(aTipoVano, esVano); ver(aGrosor, trazo && hoja.clase != "alzado")
+        ver(aDibujarCorte, esElem && el == "corte" && hoja.clase == "planta")
         aTipoVano.activo = popoverTipo == "tipovano"; aGrosor.activo = popoverTipo == "grosor"
         val (icE, txE) = when (el) { "eje" -> "lapiz" to "Nombre"; "corte" -> "lapiz" to "Letra"; "nivel", "nivelz" -> "regla" to "Valor"; "mueble" -> "regla" to "Medidas"; else -> "lapiz" to "Editar" }
         if (aEditar.icono != icE) { aEditar.icono = icE; aEditar.invalidate() }; aEditar.etiqueta = txE
@@ -442,6 +447,8 @@ class PantallaPlano(
         if (clave != ultimaClave) { ultimaClave = clave; requestLayout() }
     }
     private var ultimaClave: Any? = null
+    /** 2.17: el «Conservar mi trazo» con que se pintó (al cambiarlo se repinta el plano). */
+    private var dobleVisto = true
     private var ultimoAviso: String? = null
 
     private fun tecla(k: String) {
@@ -489,6 +496,7 @@ class PantallaPlano(
                     acciones.prefsCambiadas(p)
                     val v = p.tinta != "basica"
                     if (v != plano.permitirViwoods) { plano.permitirViwoods = v; panelAjustes?.estadoTinta(plano.estadoTinta) }
+                    if (p.trazoDoble != dobleVisto) { dobleVisto = p.trazoDoble; pl.render() }
                 },
                 alRegistro = { cerrarYActualizar(); acciones.compartirRegistro() },
                 laser = acciones.estadoLaser(), laserConectado = acciones.laserConectado(),
@@ -542,14 +550,40 @@ class PantallaPlano(
             alAbrir = { hid -> cerrarPopover(); acciones.irAHoja(hid) },
             alAgregar = { nombre, clase, copiar -> cerrarPopover(); agregarHoja(vista, nombre, clase, copiar) },
             alClase = { c -> fijarClase(c); cerrarPopover(); alternarPopover("hoja") },
-            alCerrar = { cerrarYActualizar() })
+            alCerrar = { cerrarYActualizar() },
+            cortes = basePlanta(vista)?.let { b -> elemsDe(b) }?.filter { it.tipo == "corte" }?.map { it.texto }?.distinct() ?: emptyList())
     }
+
+    /** 2.17: la hoja de corte de la línea elegida (si ya hay una con ese nombre, agrega «… 2»). */
+    private fun dibujarCorte() {
+        val e = pl.selElemento()?.takeIf { it.tipo == "corte" } ?: return
+        val info = libretas.info(libreta.id) ?: libreta
+        val nombres = info.hojas.map { it.nombre }.toSet()
+        agregarHoja(info, PanelHojas.libre("Corte ${e.texto}-${e.texto}′", nombres), "corte", true)
+    }
+
+    /** La planta de referencia para una hoja nueva: la abierta si es planta, o la primera de la libreta. */
+    private fun basePlanta(info: Libretas.InfoLibreta): String? = if (hoja.clase == "planta") hoja.id else info.hojas.firstOrNull { it.clase == "planta" }?.id
+    private fun elemsDe(hid: String): List<trazario.core.Elemento> = if (hid == hoja.id) pl.elems else libretas.cargarHoja(libreta.id, hid).elems
+    private fun formasDe(hid: String): List<trazario.core.Forma> = if (hid == hoja.id) pl.shapes else libretas.cargarHoja(libreta.id, hid).shapes
 
     /** Crea la hoja y la abre. Una planta nueva lleva de calco la planta abierta (o la primera), para dibujar encima. */
     private fun agregarHoja(info: Libretas.InfoLibreta, nombre: String, clase: String, copiar: Boolean = false) {
         try {
+            // 2.17: alzado o corte sacados de la planta (si no se puede, se avisa y no se crea la hoja)
+            if (clase != "planta" && copiar) {
+                val b = basePlanta(info)
+                val r = if (b == null) null else if (clase == "alzado") Proyeccion.fachada(formasDe(b), Proyeccion.vistaDeNombre(nombre))
+                    else { val letra = nombre.removePrefix("Corte ").substringBefore("-").trim()
+                        elemsDe(b).firstOrNull { it.tipo == "corte" && it.texto == letra }?.let { Proyeccion.corte(formasDe(b), it) } }
+                if (r == null) { aviso.mostrar(if (b == null) "No hay planta de dónde sacarlo" else "La planta no tiene muros con grosor que se vean de ese lado"); return }
+                val nueva = libretas.crearHoja(libreta.id, nombre, clase)
+                val h = libretas.cargarHoja(libreta.id, nueva.id); h.shapes = r.shapes; h.elems = r.elems; h.nextId = r.nextId; libretas.guardarHoja(libreta.id, h)
+                Registro.log("Hoja nueva: $nombre ($clase) sacada de la planta: ${r.shapes.size} líneas")
+                acciones.irAHoja(nueva.id); return
+            }
             val nueva = libretas.crearHoja(libreta.id, nombre, clase)
-            val base = if (clase != "planta") null else if (hoja.clase == "planta") hoja.id else info.hojas.firstOrNull { it.clase == "planta" }?.id
+            val base = if (clase != "planta") null else basePlanta(info)
             if (base != null) { val h = libretas.cargarHoja(libreta.id, nueva.id)
                 if (copiar) {
                     // 2.16: copia de los muros de la planta de abajo (sin puertas, ventanas ni nombres) y de sus ejes
@@ -616,6 +650,7 @@ class PantallaPlano(
         c("Hoja de planta", "Tipo de hoja", "planta") { fijarClase("planta") }
         c("Hoja de alzado", "Tipo de hoja", "fachada") { fijarClase("alzado") }
         c("Hoja de corte", "Tipo de hoja", "cortehoja", "seccion") { fijarClase("corte") }
+        c("Corte o fachada desde la planta", "Hojas · se dibuja solo", "fachada", "alzado seccion automatico generar") { alternarPopover("hoja") }
         c("Ajustes", "App", "ajustes", "configuracion lapiz laser respaldo") { alternarPopover("ajustes") }
         c("Volver a las libretas", null, "libreta", "salir") { salir() }
         // las piezas de la biblioteca que sirven en esta hoja
@@ -657,6 +692,7 @@ class PantallaPlano(
             aAlargar -> ops.add(Triple("Alargar hasta el muro", "alargar", { cerrarYActualizar(); pl.alargar() }))
             aSeparar -> ops.add(Triple("Separar en este punto", "separar", { cerrarYActualizar(); pl.separarPunto() }))
             aCorregir -> ops.add(Triple("Corregir a geometría limpia", "corregir", { cerrarYActualizar(); pl.corregirLibre() }))
+            aDibujarCorte -> ops.add(Triple("Dibujar la hoja de este corte", "cortehoja", { cerrarPopover(); dibujarCorte() }))
             aTipoVano -> ops.add(Triple("Cambiar a otro tipo", "puerta", { cerrarPopover(); alternarPopover("tipovano") }))
             aGrosor -> ops.add(Triple("Grosor del muro", "grosor", { cerrarPopover(); alternarPopover("grosor") }))
             aRedondear -> ops.add(Triple("Redondear la esquina", "redondear", { cerrarPopover(); pl.pedirRadio(); actualizar() }))

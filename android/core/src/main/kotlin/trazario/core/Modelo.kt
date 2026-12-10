@@ -69,12 +69,18 @@ class Forma(
     var libre = false
     /** 2.15: puntas separadas a mano («Separar»): bit 1 = inicio, bit 2 = final. No se unen solas a otra punta. */
     var suelto = 0
+    /**
+     * 2.17 «trazo doble»: la línea que dibujaste a mano (mundo) y, por vértice, el punto de esa línea que le toca. Se ve
+     * tu línea (acomodada a cada lado exacto) y se mide la geometría. Vacío = se ve como siempre.
+     */
+    var mano: MutableList<Pt> = mutableListOf()
+    var manoIdx: MutableList<Int> = mutableListOf()
 
     /** Copia profunda, como JSON.parse(JSON.stringify(s)): -0 pasa a 0. */
     fun copia(): Forma = Forma(id, closed, pts.map { Pt(z(it.x), z(it.y)) }.toMutableList(),
         bulge.map { z(it) }.toMutableList(), ths.map { z(it) }.toMutableList(), fixed.toMutableList(), z(seed),
         att.map { it.copy(t = it.t?.let(::z)) }.toMutableList(), refs.toMutableList(), cara, nombre, z(altura), vanos.toMutableList())
-        .also { it.libre = libre; it.suelto = suelto }
+        .also { it.libre = libre; it.suelto = suelto; it.mano = mano.toMutableList(); it.manoIdx = manoIdx.toMutableList() }
 
     fun ref(i: Int) = refs.getOrNull(i) ?: "c"
 
@@ -120,6 +126,8 @@ data class Prefs(
     var modoGoma: String = "partes",
     /** 2.16: toque con dos dedos = deshacer, con tres = rehacer. */
     var gestos: Boolean = true,
+    /** 2.17: al corregir un trazo a mano alzada se sigue viendo tu línea (se mide la geometría corregida). */
+    var trazoDoble: Boolean = true,
 )
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

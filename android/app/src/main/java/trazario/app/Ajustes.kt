@@ -209,6 +209,9 @@ class PanelAjustes(ctx: Context, val prefs: Prefs, val mostrarTintaViwoods: Bool
         col.addView(Ui.fila(context, "Dibujar con el dedo", "Apagado: el dedo mueve, hace zoom y toca cotas", dedo, true))
         val ges = Interruptor(context, "Deshacer con dos dedos").apply { encendido = prefs.gestos; alCambiar = { prefs.gestos = it; this@PanelAjustes.alCambiar(prefs) } }
         col.addView(Ui.fila(context, "Deshacer con dos dedos", "Toque rápido: dos dedos deshacen, tres rehacen", ges, true))
+        // 2.17 trazo doble
+        val dob = Interruptor(context, "Conservar mi trazo al corregir").apply { encendido = prefs.trazoDoble; alCambiar = { prefs.trazoDoble = it; this@PanelAjustes.alCambiar(prefs) } }
+        col.addView(Ui.fila(context, "Conservar mi trazo al corregir", "«Corregir» mide cada lado exacto pero se sigue viendo tu línea", dob, true))
         if (!Estilo.tintaElectronica) {
             val anim = Interruptor(context, "Animaciones").apply { encendido = prefs.animaciones; alCambiar = { prefs.animaciones = it; Animar.permitidas = it; this@PanelAjustes.alCambiar(prefs) } }
             col.addView(Ui.fila(context, "Animaciones", "Menús y zoom con movimiento suave (en tinta electrónica siempre apagadas)", anim, true))

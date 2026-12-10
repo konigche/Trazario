@@ -508,7 +508,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun fillShape(c: Lienzo, s: Forma) {
         if (!hasWall(s)) return
         val L = caraDe(s, 1); val R = caraDe(s, -1)
-        val dl = dense(L, 3 / view.z).map { toS(it) }; val dr = dense(R, 3 / view.z).map { toS(it) }
+        val mano = usaMano(s)
+        val dl = (if (mano) conMano(s, L) else dense(L, 3 / view.z)).map { toS(it) }; val dr = (if (mano) conMano(s, R) else dense(R, 3 / view.z)).map { toS(it) }
         c.fillStyle(Lienzo.PATRON); c.beginPath()
         if (s.closed) { for (ring in listOf(dl, dr)) { ringPath(c, ring); c.closePath() }; c.fill(evenOdd = true) }
         else { ringPath(c, dl + dr.reversed()); c.closePath(); c.fill() }
@@ -517,6 +518,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun inkShape(c: Lienzo, s: Forma) {
         c.fillStyle("#111"); c.strokeStyle("#111")
         if (s.libre && !compat) { inkLibre(c, s); return }
+        if (usaMano(s)) { inkLibre(c, s, mano = true); return }
         if (!hasWall(s)) { inkPoly(c, s, 3.0, s.seed); return }
         val L = caraDe(s, 1); val R = caraDe(s, -1); inkPoly(c, L, 2.6, s.seed); inkPoly(c, R, 2.6, s.seed + 11)
         if (!s.closed) {
@@ -530,9 +532,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
      * 2.15: trazo a mano alzada: una sola línea continua (antes cada pedacito se pintaba aparte, con su remate, y se veía
      * segmentado). Con grosor, sus dos caras, también continuas, y las puntas cerradas.
      */
-    private fun inkLibre(c: Lienzo, s: Forma) {
+    private fun inkLibre(c: Lienzo, s: Forma, mano: Boolean = false) {
         fun linea(p: Poli, size: Double, seed: Double) {
-            val P = dense(p, 4 / view.z).map { toS(it) }.toMutableList(); if (p.closed && P.isNotEmpty()) P.add(P[0])
+            val P = (if (mano) conMano(s, p) else dense(p, 4 / view.z)).map { toS(it) }.toMutableList(); if (p.closed && P.isNotEmpty()) P.add(P[0])
             inkPath(c, P, size, seed, false)
         }
         if (!hasWall(s)) { linea(s, 3.0, s.seed); return }
@@ -540,6 +542,78 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (!s.closed) { val n = s.pts.size - 1
             if (tAtt(s, 0) == null) inkPath(c, listOf(toS(L.pts[0]), toS(R.pts[0])), 2.4, s.seed + 5, true)
             if (tAtt(s, 1) == null) inkPath(c, listOf(toS(L.pts[n]), toS(R.pts[n])), 2.4, s.seed + 7, true) }
+    }
+
+    // ---------- 2.17 «trazo doble»: se ve tu línea, se mide la geometría ----------
+    /** El trazo se pinta con la línea que se dibujó a mano (guardada al «Corregir»). */
+    fun usaMano(s: Forma) = !compat && prefs.trazoDoble && !s.libre && s.mano.size >= 3 && s.manoIdx.size == s.pts.size
+
+    /**
+     * Cuánto se aparta tu línea del lado [j] exacto: por cada punto de la línea, su avance t (0–1) sobre el lado y su
+     * distancia d (m) sobre la normal, ya escalada al largo actual del lado (si cambias la medida, tu línea se estira con
+     * él). null si el lado es curvo, tiene vanos o la línea no cuadra (se pinta exacto, como siempre).
+     */
+    private fun manoLado(s: Forma, j: Int): Pair<DoubleArray, DoubleArray>? {
+        if (Js.o0(s.bulge.getOrNull(j)) != 0.0 || s.vanos.any { it.lado == j }) return null
+        val n = s.pts.size; val i0 = s.manoIdx[j]
+        val i1 = if (j + 1 < n) s.manoIdx[j + 1] else if (s.closed) s.manoIdx[0] else return null
+        val M = s.mano
+        val H = if (i1 > i0) M.subList(i0, i1 + 1) else if (s.closed && j == n - 1) M.subList(i0, M.size) + M.subList(0, i1 + 1) else return null
+        if (H.size < 3) return null
+        val h0 = H.first(); val h1 = H.last(); val lh = D(h0, h1); if (lh < 1e-6) return null
+        val A = s.pts[j]; val B = s.pts[(j + 1) % n]; val L = D(A, B); if (L < 1e-6) return null
+        val ux = (h1.x - h0.x) / lh; val uy = (h1.y - h0.y) / lh; val esc = L / lh
+        val T = DoubleArray(H.size); val Dd = DoubleArray(H.size)
+        for ((k, q) in H.withIndex()) { val dx = q.x - h0.x; val dy = q.y - h0.y
+            T[k] = ((dx * ux + dy * uy) / lh).coerceIn(0.0, 1.0); Dd[k] = (-dx * uy + dy * ux) * esc }
+        // una línea que se aparta mucho no es «tu trazo de ese lado»: mejor exacto
+        if (Dd.maxOf { abs(it) } > Js.min(.3, .2 * L)) return null
+        val ord = T.indices.sortedBy { T[it] }
+        return DoubleArray(ord.size) { T[ord[it]] } to DoubleArray(ord.size) { Dd[ord[it]] }
+    }
+    private fun interpolar(P: Pair<DoubleArray, DoubleArray>, t: Double): Double {
+        val (T, Dd) = P; if (t <= T[0]) return Dd[0]; if (t >= T[T.size - 1]) return Dd[Dd.size - 1]
+        var lo = 0; var hi = T.size - 1
+        while (hi - lo > 1) { val m = (lo + hi) / 2; if (T[m] <= t) lo = m else hi = m }
+        val dt = T[hi] - T[lo]; return if (dt < 1e-12) Dd[lo] else Dd[lo] + (Dd[hi] - Dd[lo]) * (t - T[lo]) / dt
+    }
+    /** Los puntos de [F] (el eje o una cara del trazo [s]) movidos como tu línea, cada 3 px. */
+    private fun conMano(s: Forma, F: Poli): MutableList<Pt> {
+        val paso = 3 / view.z
+        if (segN(F) != segN(s)) return dense(F, paso)
+        val out = ArrayList<Pt>(); val n = s.pts.size
+        for (j in 0 until segN(F)) {
+            val (a, b, bu) = segAB(F, j); val ml = manoLado(s, j)
+            val P = if (bu != 0.0) segPts(a, b, bu, paso) else { val k = Js.max(1.0, Math.ceil(D(a, b) / paso)).toInt(); (0..k).map { Pt(a.x + (b.x - a.x) * it / k, a.y + (b.y - a.y) * it / k) } }
+            val A = s.pts[j]; val B = s.pts[(j + 1) % n]; val L = D(A, B)
+            for (k in (if (j == 0) 0 else 1) until P.size) { val p = P[k]
+                if (ml == null || L < 1e-9) { out.add(p); continue }
+                val ux = (B.x - A.x) / L; val uy = (B.y - A.y) / L
+                val t = (((p.x - A.x) * ux + (p.y - A.y) * uy) / L).coerceIn(0.0, 1.0); val d = interpolar(ml, t)
+                out.add(Pt(p.x - uy * d, p.y + ux * d)) }
+        }
+        return out
+    }
+    /** Asigna a [f] la línea a mano [M0] (la que se corrigió): cada vértice toma el punto más cercano, en orden. */
+    private fun asignarMano(f: Forma, M0: List<Pt>) {
+        if (f.pts.size < 2 || M0.size < 3) return
+        val tol = Js.max(.3, 30 / view.z)
+        fun intentar(M: List<Pt>): List<Int>? {
+            val idx = ArrayList<Int>(); var desde = 0
+            for (v in f.pts) {
+                var mejor = -1; var md = Double.MAX_VALUE
+                for (i in desde until M.size) { val d = D(M[i], v)
+                    if (d < md) { md = d; mejor = i }
+                    // el primer mínimo dentro de la tolerancia: no saltar a otra pasada de la línea
+                    else if (md < tol && d > md + tol) break }
+                if (mejor < 0 || md > tol) return null
+                idx.add(mejor); desde = mejor + 1
+            }
+            return idx
+        }
+        val M = M0.toMutableList()
+        val idx = intentar(M) ?: run { M.reverse(); intentar(M) } ?: return
+        f.mano = M; f.manoIdx = idx.toMutableList()
     }
 
     /** Limpia la unión en T: abre la cara del muro anfitrión. */
@@ -1193,7 +1267,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         fun etiquetaCota(e: Etiqueta) { val r = Math.hypot(e.w, e.h) / 2 + 6; R.add(doubleArrayOf(e.cx - r, e.cy - r, e.cx + r, e.cy + r)) }
         fun lado(f: Forma, j: Int, nuevas: Boolean) { val (a, b, bu) = segAB(f, j); val m = (f.ths.maxOrNull() ?: 0.0) * view.z
             // M25: un lado con vanos lleva su cadena de cotas un renglón más afuera
-            caja(segPts(a, b, bu, 4 / view.z).map { toS(it) }, m + mg + (if (vanosPorLado && f.vanos.any { it.lado == j }) 36 else 0))
+            caja(segPts(a, b, bu, 4 / view.z).map { toS(it) }, m + mg + (if (vanosPorLado && f.vanos.any { it.lado == j }) 36 else 0) + (if (usaMano(f)) .3 * view.z else 0.0))
             for (e in (if (nuevas) labels else labelsAntes)) if (e.id == f.id && e.i == j) etiquetaCota(e) }
         fun todo(f: Forma, nuevas: Boolean) { for (j in 0 until segN(f)) lado(f, j, nuevas) }
         fun clave(f: Forma, j: Int): List<Any?> { val (a, b, bu) = segAB(f, j)
@@ -2010,10 +2084,14 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         r.libre = false
         commit()
         val th = s.ths.maxOrNull() ?: 0.0; val ref = s.ref(0); val thAntes = curTh; val refAntes = curRef
+        // 2.17 trazo doble: la línea como la dibujaste se queda para pintarla sobre la geometría corregida
+        val mano = s.pts.map { Pt(it.x, it.y) } + (if (s.closed) listOf(Pt(s.pts[0].x, s.pts[0].y)) else emptyList())
+        val primero = nextId
         conVanos { shapes.remove(s) }
         curTh = th; curRef = ref
         val w = try { soltar(r) } finally { curTh = thAntes; curRef = refAntes }
-        selId = w.id; changed(); alAviso("Corregido: ya se mide cada lado")
+        for (f in shapes) if (f.id >= primero) asignarMano(f, mano)
+        selId = w.id; changed(); alAviso(if (prefs.trazoDoble && shapes.any { it.id >= primero && it.mano.isNotEmpty() }) "Corregido: se ve tu trazo y se mide cada lado" else "Corregido: ya se mide cada lado")
     }
 
     /** Lo que pasa con un trazo reconocido al soltar el lápiz (grosor, uniones, soldar). */

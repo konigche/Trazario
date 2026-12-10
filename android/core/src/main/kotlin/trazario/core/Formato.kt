@@ -40,6 +40,7 @@ object Formato {
         if (s.nombre.isNotEmpty()) m["nombre"] = s.nombre
         if (s.libre) m["libre"] = true
         if (s.suelto != 0) m["suelto"] = s.suelto
+        if (s.mano.size >= 2 && s.manoIdx.size == s.pts.size) { m["mano"] = s.mano.flatMap { listOf(it.x, it.y) }; m["manoIdx"] = s.manoIdx }
         if (s.altura > 0) m["altura"] = s.altura
         if (s.vanos.isNotEmpty()) m["vanos"] = s.vanos.map { v -> linkedMapOf<String, Any?>("lado" to v.lado, "d" to v.d, "ancho" to v.ancho, "tipo" to v.tipo,
             "abre" to v.abre, "mano" to v.mano, "alfeizar" to v.alfeizar, "dintel" to v.dintel) }
@@ -71,7 +72,7 @@ object Formato {
         "k" to p.k, "orto" to p.orto, "finger" to p.finger, "anc" to p.anc, "ref" to p.ref, "ajuste" to p.ajuste, "tinta" to p.tinta,
         "cotas" to p.cotas, "areas" to p.areas, "barra" to p.barra, "totales" to p.totales,
         "respaldo" to p.respaldo, "respaldoNombre" to p.respaldoNombre, "respaldoAuto" to p.respaldoAuto,
-        "iman" to p.iman, "animaciones" to p.animaciones, "modoGoma" to p.modoGoma, "gestos" to p.gestos,
+        "iman" to p.iman, "animaciones" to p.animaciones, "modoGoma" to p.modoGoma, "gestos" to p.gestos, "trazoDoble" to p.trazoDoble,
     ))
 
     // ---------- leer (valida y repara) ----------
@@ -110,7 +111,11 @@ object Formato {
                 num(v["alfeizar"])?.coerceIn(0.0, 100.0) ?: 0.0, num(v["dintel"])?.coerceIn(0.0, 100.0) ?: 0.0)
         }?.toMutableList() ?: mutableListOf()
         return Forma(id, closed, pts, bulge, ths, fixed, seed, mutableListOf(), refs, if (closed) 0 else cara, nombre, altura, vanos).also {
-            it.libre = m["libre"] == true; it.suelto = (num(m["suelto"])?.toInt() ?: 0) and 3 }
+            it.libre = m["libre"] == true; it.suelto = (num(m["suelto"])?.toInt() ?: 0) and 3
+            // 2.17: la línea a mano del trazo doble (si no cuadra con los vértices, se ignora)
+            val mn = (m["mano"] as? List<*>)?.mapNotNull { num(it) }; val mi = (m["manoIdx"] as? List<*>)?.mapNotNull { num(it)?.toInt() }
+            if (mn != null && mi != null && mn.size >= 4 && mn.size % 2 == 0 && mi.size == pts.size && mi.all { k -> k in 0 until mn.size / 2 }) {
+                it.mano = (0 until mn.size / 2).map { k -> Pt(mn[2 * k], mn[2 * k + 1]) }.toMutableList(); it.manoIdx = mi.toMutableList() } }
     }
 
     /** Un elemento guardado, validado; null si no se puede salvar. */
@@ -181,6 +186,7 @@ object Formato {
         (o["respaldoAuto"] as? Boolean)?.let { p.respaldoAuto = it }
         (o["iman"] as? Boolean)?.let { p.iman = it }
         (o["gestos"] as? Boolean)?.let { p.gestos = it }
+        (o["trazoDoble"] as? Boolean)?.let { p.trazoDoble = it }
         (o["modoGoma"] as? String)?.takeIf { it in setOf("partes", "recortar", "completo") }?.let { p.modoGoma = it }
         (o["animaciones"] as? Boolean)?.let { p.animaciones = it }
         return p

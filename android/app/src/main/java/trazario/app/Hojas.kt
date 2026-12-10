@@ -17,7 +17,9 @@ import trazario.core.Libretas
 @SuppressLint("ViewConstructor")
 class PanelHojas(ctx: Context, private val libreta: Libretas.InfoLibreta, private val actual: String, private val claseActual: String,
                  private val alAbrir: (String) -> Unit, private val alAgregar: (nombre: String, clase: String, copiar: Boolean) -> Unit,
-                 private val alClase: (String) -> Unit, private val alCerrar: () -> Unit) : Tarjeta(ctx) {
+                 private val alClase: (String) -> Unit, private val alCerrar: () -> Unit,
+                 /** 2.17: letras de las líneas de corte que hay en la planta (para dibujar el corte desde ella). */
+                 private val cortes: List<String> = emptyList()) : Tarjeta(ctx) {
     companion object {
         val PLANTAS = listOf("Planta baja", "Planta alta", "Segundo nivel", "Tercer nivel", "Cuarto nivel", "Azotea", "Sótano", "Mezzanine")
         val ALZADOS = listOf("Fachada principal", "Fachada posterior", "Fachada lateral derecha", "Fachada lateral izquierda")
@@ -25,6 +27,8 @@ class PanelHojas(ctx: Context, private val libreta: Libretas.InfoLibreta, privat
         fun siguienteCorte(nombres: Set<String>): String { for (c in 'A'..'Z') { val n = "Corte $c-$c′"; if (n !in nombres) return n }; return "Corte" }
         /** 2.16: la planta nueva arranca con la de abajo de calco gris (false) o con una copia de sus muros (true). */
         var copiarMuros = false
+        /** 2.17: el alzado nuevo arranca con la fachada sacada de la planta (true) o en blanco. */
+        var desdePlanta = true
         fun libre(base: String, nombres: Set<String>): String { if (base !in nombres) return base; var i = 2; while ("$base $i" in nombres) i++; return "$base $i" }
     }
 
@@ -50,7 +54,7 @@ class PanelHojas(ctx: Context, private val libreta: Libretas.InfoLibreta, privat
             val agregar = when (clase) { "planta" -> "Agregar planta"; "alzado" -> "Agregar alzado"; else -> "Agregar corte" }
             col.addView(Ui.boton(context, agregar, "plus", Estilo.INK, {
                 when (clase) { "planta" -> elegir("Agregar planta", PLANTAS, nombres, "planta"); "alzado" -> elegir("Agregar alzado", ALZADOS, nombres, "alzado")
-                    else -> alAgregar(siguienteCorte(nombres), "corte", false) }
+                    else -> elegirCorte(nombres) }
             }, lineaArriba = hs.isNotEmpty()))
         }
         col.addView(Ui.titulo(context, "Esta hoja es"))
@@ -61,7 +65,28 @@ class PanelHojas(ctx: Context, private val libreta: Libretas.InfoLibreta, privat
             setLineSpacing(0f, 1.25f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(6), dp(18), dp(6)) } })
     }
 
+    /** 2.17: el corte nuevo sale de una línea de corte de la planta o va en blanco. */
+    private fun elegirCorte(nombres: Set<String>): Unit = armar("Agregar corte", null, { lista() }) { col ->
+        if (cortes.isNotEmpty()) {
+            col.addView(Ui.titulo(context, "Desde la planta"))
+            for ((i, c) in cortes.withIndex()) { val n = "Corte $c-$c′"
+                col.addView(Ui.filaNav(context, "cortehoja", n, if (n in nombres) "Ya existe · agrega otro" else "Se dibuja solo, desde la línea $c", i > 0) { alAgregar(libre(n, nombres), "corte", true) }) }
+        }
+        col.addView(Ui.titulo(context, "En blanco"))
+        val enBlanco = siguienteCorte(nombres + cortes.map { "Corte $it-$it′" })
+        col.addView(Ui.filaNav(context, "cortehoja", enBlanco, "Para dibujarlo a mano", false) { alAgregar(enBlanco, "corte", false) })
+        if (cortes.isEmpty()) col.addView(Ui.texto(context, "Para sacarlo de la planta, traza antes una línea de corte en ella (Biblioteca → Anotar → Línea de corte).", 12.5f, Estilo.G1).apply {
+            setLineSpacing(0f, 1.25f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(8), dp(18), dp(6)) } })
+    }
+
     private fun elegir(titulo: String, opciones: List<String>, nombres: Set<String>, clase: String): Unit = armar(titulo, null, { lista() }) { col ->
+        if (clase == "alzado") {
+            col.addView(Ui.titulo(context, "Empieza con"))
+            val seg = Segmentado(context, listOf("planta" to "La fachada de la planta", "blanco" to "En blanco"))
+            seg.elegido = if (desdePlanta) "planta" else "blanco"; seg.alElegir = { desdePlanta = it == "planta" }
+            col.addView(seg, LayoutParams(-1, -2).apply { setMargins(dp(18), dp(6), dp(18), dp(4)) })
+            col.addView(Ui.titulo(context, "Nombre"))
+        }
         if (clase == "planta") {
             col.addView(Ui.titulo(context, "Empieza con"))
             val seg = Segmentado(context, listOf("calco" to "Calco gris", "copia" to "Copia de los muros"))
@@ -72,7 +97,7 @@ class PanelHojas(ctx: Context, private val libreta: Libretas.InfoLibreta, privat
         var primera = true
         for (o in opciones) {
             val ya = o in nombres
-            col.addView(Ui.filaNav(context, if (clase == "planta") "planta" else "fachada", o, if (ya) "Ya existe · agrega otra" else null, !primera) { alAgregar(libre(o, nombres), clase, clase == "planta" && copiarMuros) })
+            col.addView(Ui.filaNav(context, if (clase == "planta") "planta" else "fachada", o, if (ya) "Ya existe · agrega otra" else null, !primera) { alAgregar(libre(o, nombres), clase, if (clase == "planta") copiarMuros else desdePlanta) })
             primera = false
         }
     }
