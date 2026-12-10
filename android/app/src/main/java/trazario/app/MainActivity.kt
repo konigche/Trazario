@@ -46,6 +46,8 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         super.onCreate(b)
         Estilo.iniciar(this); Registro.iniciar(this); Registro.vigilarCierres(); AjustesLapiz.iniciar(this)
         Registro.log("Inicio ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} (${BuildConfig.FLAVOR} ${BuildConfig.VERSION_NAME})")
+        // 2.17.1: por qué se cerró la vez anterior (Android lo guarda; antes un cierre sin error no dejaba pista)
+        Vigia.encendido = AjustesLapiz.vigia; Vigia.cierreAnterior(this)
         window.statusBarColor = Color.WHITE; window.navigationBarColor = Color.WHITE
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
@@ -127,10 +129,10 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         return super.onKeyDown(code, e)
     }
 
-    override fun onPause() { super.onPause(); plano?.pausar(); if (laser.conectado || laser.direccion != null) laser.desconectar(olvidar = false) }
+    override fun onPause() { super.onPause(); Vigia.finSesion(this); plano?.pausar(); if (laser.conectado || laser.direccion != null) laser.desconectar(olvidar = false) }
     // Al salir de la app con una hoja abierta (apagar la pantalla, cambiar de app) también se respalda lo que cambió.
     override fun onStop() { super.onStop(); val p = plano ?: return; if (prefs.respaldoAuto && prefs.respaldo.isNotEmpty()) p.guardarAhora { respaldar(p.libreta.id, false) } }
-    override fun onResume() { super.onResume(); plano?.reanudar(); if (laser.direccion != null && permisosLaser().isEmpty()) laser.reconectar() }
+    override fun onResume() { super.onResume(); Vigia.inicioSesion(this); plano?.reanudar(); if (laser.direccion != null && permisosLaser().isEmpty()) laser.reconectar() }
 
     // ---------- distanciómetro ----------
     /** Permisos que faltan para buscar y conectar el láser (según la versión de Android y el targetSdk). */

@@ -954,7 +954,7 @@ class PantallaPlano(
         return usada
     }
 
-    fun pausar() { guardarAhora(); plano.limpiarCapa("pausa"); plano.detenerTinta() }
+    fun pausar() { Vigia.activo = false; guardarAhora(); plano.limpiarCapa("pausa"); plano.detenerTinta() }
 
     /** El distanciómetro cambió de estado: se ve en Ajustes y, si se conecta o se pierde, en un aviso. */
     fun estadoLaser(e: String) {
@@ -962,7 +962,7 @@ class PantallaPlano(
         if (e.startsWith("Conectado")) aviso.mostrar("$e · toca una cota y mide")
         else if (e.startsWith("No se") || e.startsWith("Enciende")) aviso.mostrar(e)
     }
-    fun reanudar() { if (plano.listo && visor !is PruebaLapiz) plano.iniciarTinta() }
+    fun reanudar() { Vigia.activo = true; if (plano.listo && visor !is PruebaLapiz) plano.iniciarTinta() }
 
     /** Cuadrícula de nombres de local: botones de texto de 44 dp, tres por fila. */
     private class RejillaNombres(ctx: Context, val nombres: List<String>, val alElegir: (String) -> Unit) : ViewGroup(ctx) {

@@ -214,7 +214,10 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private var avisosM25 = 0
 
     /** El núcleo terminó de pintar el plano: se copia a `pantalla` y se muestra con un solo invalidate. */
+    private var avisosMedia = 0
     private fun alPintar() {
+        if (estadoNativo == "dibuja" && dibujaDirecto && avisosMedia < 10) { avisosMedia++
+            Registro.log("[Vigía] el plano se pintó a media línea (la tinta pasa al hilo de la pantalla) desde: ${Vigia.pilaCorta(Thread.currentThread().stackTrace.drop(3).toTypedArray(), 8)}") }
         dibujaDirecto = false
         // M13: si el núcleo solo repintó lo que cambió, solo eso se trama y se copia a la capa rápida
         val zonas = if (pl.ultimoParcial) pl.zonasUltimas.map { r -> Rect((r[0] * k).toInt() - 2, (r[1] * k).toInt() - 2, (r[2] * k).toInt() + 3, (r[3] * k).toInt() + 3) } else null
@@ -244,8 +247,11 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
      * M13: repaso del plano completo después de pintar por zonas, por si algo cambió fuera de ellas. Con el plano en blanco
      * y negro solo cambian los píxeles que de verdad cambiaron (casi siempre ninguno), así que no se ve el refresco.
      */
+    private var vueltasRepaso = 0
     private val repaso: Runnable = object : Runnable { override fun run() {
-        if (pl.punteros > 0 || estadoNativo != null || pl.mode != null) { h.postDelayed(this, 800); return }
+        // 2.17.1 (batería): si algo se queda «en uso» (un gesto que no terminó), no se reintenta para siempre cada 0.8 s
+        if (pl.punteros > 0 || estadoNativo != null || pl.mode != null) { if (++vueltasRepaso < 40) h.postDelayed(this, 800) else vueltasRepaso = 0; return }
+        vueltasRepaso = 0
         if (esperarPorLapiz(this, "repaso del plano")) return
         pl.render()
     } }
@@ -521,6 +527,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
             }
             linea("6) Arrastrar y elegir por zonas (M25, ${if (AjustesLapiz.zonasArrastre) "prendida" else "apagada"}): tramar y copiar toda la pantalla ${f(med(completoM25))} ms · " +
                 "dos zonas típicas (300×300 y 400×60 px) ${f(med(zonaM25))} ms, sin contar el dibujo")
+            Vigia.resumenSesion(context)?.let { linea("7) Batería y procesador desde que se abrió la app: $it") }
             pl.render(); 100 }
 
         fun correr(i: Int) {
@@ -763,7 +770,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private fun digitalizador(rx: Int, ry: Int, presion: Int, herr: Int, accion0: Int, botones: Int) {
         if (!viwoods || !entradaNativa) return
         val t = System.nanoTime()
-        lapizVistoMs = android.os.SystemClock.uptimeMillis()
+        lapizVistoMs = android.os.SystemClock.uptimeMillis(); Vigia.uso()
         var accion = accion0
         when (accion) {
             MotionEvent.ACTION_HOVER_MOVE -> {
@@ -1098,14 +1105,22 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private var mantener: FloatArray? = null; private var mantenerId = -1
     private val tareaMantener = Runnable {
         val m = mantener ?: return@Runnable; mantener = null
-        if (pl.punteros != 1) return@Runnable
+        if (pl.punteros != 1 || lapizOcupado() || pl.mode == "draw") return@Runnable
         pl.cancelar(mantenerId)
         alMantener?.invoke(m[0] / k.toDouble(), m[1] / k.toDouble())
     }
+    /**
+     * 2.17.1: el lápiz está dibujando o se vio hace menos de [AjustesLapiz.PALMA_MS]. Antes, la palma quieta 0.55 s
+     * mientras se dibujaba abría el menú de lo que estuviera debajo (un mueble) a media línea: se repintaba el plano y
+     * el resto de la tinta pasaba al hilo de la pantalla (la línea «aparecía con trabajo»).
+     */
+    private fun lapizOcupado(): Boolean = estadoNativo != null || duenoLapiz != null ||
+        android.os.SystemClock.uptimeMillis() - lapizVistoMs < AjustesLapiz.PALMA_MS
     private fun vigilarMantener(e: MotionEvent, a: Int) {
         val dedo = e.getToolType(e.actionIndex) == MotionEvent.TOOL_TYPE_FINGER
         when (a) {
-            MotionEvent.ACTION_DOWN -> if (dedo && alMantener != null) { mantener = floatArrayOf(e.x, e.y); mantenerId = e.getPointerId(0); h.postDelayed(tareaMantener, 550) }
+            MotionEvent.ACTION_DOWN -> if (dedo && alMantener != null && !lapizOcupado()) { mantener = floatArrayOf(e.x, e.y); mantenerId = e.getPointerId(0); h.postDelayed(tareaMantener, 550) }
+            MotionEvent.ACTION_POINTER_DOWN -> if (mantener != null) { mantener = null; h.removeCallbacks(tareaMantener) }
             MotionEvent.ACTION_MOVE -> mantener?.let { if (Math.hypot((e.x - it[0]).toDouble(), (e.y - it[1]).toDouble()) > 12 * Estilo.densidad) { mantener = null; h.removeCallbacks(tareaMantener) } }
             else -> if (mantener != null) { mantener = null; h.removeCallbacks(tareaMantener) }
         }
@@ -1113,6 +1128,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val a = e.actionMasked
+        Vigia.uso()
         vigilarMantener(e, a)
         val lapiz = e.getToolType(e.actionIndex).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
         // El toque real del lápiz según Android: confirma el trazo rápido que espera (ver toques fantasma).
@@ -1208,7 +1224,15 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         return super.onGenericMotionEvent(e)
     }
 
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); detenerTinta(); h.removeCallbacksAndMessages(null) }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); Vigia.activo = false; detenerTinta(); h.removeCallbacksAndMessages(null) }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); Vigia.estadoLapiz = { estadoParaVigia() }; Vigia.activo = true; Vigia.uso() }
+    /** Para el vigía: qué hacía el lápiz cuando se trabó. Se lee desde otro hilo: solo campos sueltos. */
+    private fun estadoParaVigia(): String = when {
+        estadoNativo == "dibuja" -> "lápiz dibujando, ${if (dibujaDirecto) "tinta por el hilo del lápiz" else "tinta por el hilo de la pantalla"}"
+        estadoNativo != null -> "lápiz: $estadoNativo"
+        pl.mode != null -> "modo ${pl.mode}"
+        else -> "sin lápiz"
+    }
 
     /** El plano completo como imagen (para la miniatura de la hoja). */
     fun planoBitmap(): Bitmap? = planoBmp

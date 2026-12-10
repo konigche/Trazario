@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.17** (versionCode 36, rama `claude/project-thread-iiub2f`, 2026-12-10): corte y fachada que se dibujan solos desde la planta (botón «Dibujar corte» en la línea de corte; Hojas → Agregar alzado/corte «desde la planta») y «trazo doble» (al Corregir un trazo a mano alzada se sigue viendo tu línea y se mide exacto). Lleva M25 de 2.16.1 (apagada, sin probar por Rafael). 2.16 y 2.16.1 abajo.
+**Última versión: 2.17.1** (versionCode 37, rama `claude/project-thread-iiub2f`, 2026-12-10): la 2.17 más el «vigía de trabas» (anota en el registro en qué se atora la pantalla y por qué se cerró la app la vez anterior), el arreglo del menú que se abría a media línea con la palma quieta, y el gasto de batería por sesión en el registro. 2.17 (corte y fachada desde la planta, trazo doble) abajo. Sigue 2.18 (ventanas y puertas completas, mover y dividir muros, convertir formas).
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.17 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.17.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,51 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.17.1 · 2026-12-10 · versionCode 37 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Vigía de trabas** (Ajustes → Diagnóstico → «Vigilar trabas», prendido): un hilo aparte manda un latido a la
+     pantalla cada 250 ms; si no lo atiende en 600 ms anota `[Vigía] la pantalla se trabó N ms (qué hacía el lápiz;
+     memoria) en: <pila>` y luego `[Vigía] se destrabó tras N ms`. Solo trabaja con la hoja abierta y con uso en los
+     últimos 20 s; si no, duerme (no gasta batería). No toca la tinta ni el panel.
+  2. **Por qué se cerró la vez anterior:** al abrir, `[Cierre anterior] fecha: motivo · descripción · memoria` (Android
+     11+ lo guarda: ANR, error, falta de memoria…); en un ANR, también dónde estaba la pantalla. Una sola vez por cierre.
+  3. **Arreglo: el menú al mantener ya no sale a media línea.** La palma (o un dedo) quieta 0.55 s mientras se dibujaba
+     abría el menú de lo que hubiera debajo (un mueble), repintaba el plano y el resto de la tinta pasaba al hilo de la
+     pantalla. Ahora no se arma con el lápiz dibujando o visto hace menos de 0.8 s, ni con un segundo dedo.
+  4. **Marca** `[Vigía] el plano se pintó a media línea (…) desde: <pila>` si algo repinta el plano con la tinta rápida
+     en curso (hasta 10 por sesión).
+  5. **Batería:** al salir de la app, `[Batería] N min en pantalla: batería A % → B %, procesador X s (Y % de un
+     núcleo)`; también en Medir rendimiento (renglón 7). El repaso de M13 ya no se reintenta para siempre cada 0.8 s si
+     un gesto se queda abierto (máximo 40 vueltas).
+- **Dónde:** `app/Vigia.kt` (nuevo: `Vigia.uso/activo/vigilar/anotar/pilaCorta/cierreAnterior/inicioSesion/finSesion`),
+  `app/PlanoView.kt` (`onAttachedToWindow`, `estadoParaVigia`, `lapizOcupado`, `tareaMantener`, `vigilarMantener`,
+  marca en `alPintar`, `repaso` con tope, renglón 7 de Medir), `app/MainActivity.kt` (`cierreAnterior`, `onPause/onResume`),
+  `app/PantallaPlano.kt` (`pausar/reanudar`), `app/Lapiz.kt` (`AjustesLapiz.vigia`), `app/Ajustes.kt`.
+- **Lo que dijeron los registros de Rafael (2.17, Viwoods, 94bcb2f0 y 934b00e0):** con M25 prendida, la línea que
+  cruzó los muebles (15:27:29) duró 4.8 s con 3097 puntos y la pantalla fue en promedio 905 ms atrás (máx 1.5 s;
+  lápiz→panel 171 ms, normal 2 ms). La siguiente (15:27:34) llegó a «se pegó al eje guía» pero nunca escribió su renglón
+  «Trazo…»: la pantalla se congeló al soltar; el hilo del digitalizador siguió vivo (anotó 4 bajadas del lápiz) y a los
+  ~20 s Android cerró la app sin `CIERRE` (no fue un error de Kotlin: ANR o similar). Tras reabrir, un trazo que empezó
+  0.14 s después de otro esperó 1.1 s. En el núcleo (JVM) la misma escena (cuarto, cama, sofá, comedor, línea de 3000
+  puntos) suelta en 4–8 ms: la traba está del lado de Android (pintado, panel o algo que no se ve en el registro). Por
+  eso el vigía antes de tocar la tinta. M25 sí funciona: arrastre por zonas mediana 38 ms contra 104 completo; M24 en
+  Medir: 65 → 8.6 ms, mismo dibujo.
+- **Decisiones de Rafael:** pidió «rendimiento de batería… sin perjudicar el rendimiento general de la app» y que se
+  optimice el trazo con muebles («tendremos que inventar algo para optimizar los trazados y puedan convivir con los
+  muebles»).
+- **Interpretaciones mías sin confirmar:** que el menú a media línea sea una de las causas (no hay renglón `[M4]` en
+  esas líneas, así que puede no serlo); vigía prendido por defecto; 600 ms como umbral de traba.
+- **Lecciones:** un cierre sin `CIERRE` en el registro no es un error de Kotlin: hay que leer
+  `getHistoricalProcessExitReasons` al abrir. El renglón «Trazo…» se escribe al terminar de pintar al soltar: si falta,
+  la pantalla se quedó en el soltar. «Nativo inicio» solo se anota en los primeros 6 trazos.
+- **Pruebas:** compila; APK firmadas y verificadas (a955066c…cb985e). Sin cambios en el núcleo. Falta en la Viwoods:
+  repetir la línea que cruza los muebles y mandar el registro (debe traer `[Vigía]` y, si se cierra, `[Cierre anterior]`).
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.17.1.apk
+- **Pendiente para quien siga:** con el registro del vigía, arreglar la causa real (sola y con interruptor M26 si toca
+  la tinta). Proponer a Rafael prender M24 y M25 por defecto (sus números lo respaldan). Luego 2.18 (plan en el hilo:
+  ventanas con antepecho/cerramiento/hojas, altura de puerta a la vista, mover muro entero, dividir muro, convertir
+  formas a muro bajo/barra/isla/mesa/estructural, corte y fachada a la vista), 2.19 escaleras, 2.20 reconocimiento.
 
 ### 2.17 · 2026-12-10 · versionCode 36 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

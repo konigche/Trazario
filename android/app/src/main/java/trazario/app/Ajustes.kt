@@ -250,6 +250,8 @@ class PanelAjustes(ctx: Context, val prefs: Prefs, val mostrarTintaViwoods: Bool
         col.addView(Ui.filaNav(context, null, "Compartir el registro", null, false, alRegistro))
         alMedir?.let { col.addView(Ui.filaNav(context, null, "Medir rendimiento", "~10 s", true, it)) }
         alProbarLapiz?.let { col.addView(Ui.filaNav(context, null, "Probar lápiz", null, true, it)) }
+        val vig = Interruptor(context, "Vigilar trabas").apply { encendido = AjustesLapiz.vigia; alCambiar = { AjustesLapiz.vigia = it; Vigia.encendido = it; AjustesLapiz.guardar() } }
+        col.addView(Ui.fila(context, "Vigilar trabas", "Si la pantalla se congela, anota en el registro en qué se atoró. Solo trabaja mientras dibujas", vig, true))
         col.addView(nota("Medir rendimiento prueba en esta tableta el pintado, el blanco y negro, el refresco y la tinta rápida, y resume tu uso real. Todo queda en el registro."))
     }
 

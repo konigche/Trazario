@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 10 de diciembre de 2026, versión **2.11.1** (versionCode 26, rama `claude/project-thread-iiub2f`) de la app Android.
+> Estado al 10 de diciembre de 2026, versión **2.17.1** (versionCode 37, rama `claude/project-thread-iiub2f`) de la app Android. El detalle de cada versión está en `docs/BITACORA.md`.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
 > (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
@@ -192,6 +192,15 @@ Para cualquier función nueva: prueba en `:core` primero (es JVM puro), con el p
 
 No hay `adb shell` ni `logcat`. Todo diagnóstico va a `registro.txt` (`Registro.log`, se escribe en otro hilo) y Rafael lo comparte desde Ajustes. Si agregas algo riesgoso, regístralo.
 
+Desde 2.17.1 el registro también trae:
+- `[Vigía] la pantalla se trabó N ms (… ) en: <pila>`: el hilo de la pantalla no atendió en 600 ms; la pila dice en qué
+  estaba (los renglones con `*` son de Trazario). Luego `[Vigía] se destrabó tras N ms`. Interruptor: Ajustes →
+  Diagnóstico → «Vigilar trabas» (`AjustesLapiz.vigia`).
+- `[Cierre anterior] …`: por qué terminó el proceso la vez anterior (`ActivityManager.getHistoricalProcessExitReasons`,
+  Android 11+). Un cierre sin renglón `CIERRE` no fue un error de Kotlin: búscalo aquí (ANR, memoria…).
+- `[Vigía] el plano se pintó a media línea`: algo repintó con la tinta rápida en curso (la tinta pasa al hilo lento).
+- `[Batería] N min en pantalla: batería A % → B %, procesador X s`: al salir de la app; también Medir rendimiento 7.
+
 ### 2.6 Reglas que no se negocian
 
 - **Interfaz:** desde 2.5 Rafael pidió reorganizar los menús «nivel AAA» (§3.4); la regla vieja de «conservar la
@@ -344,6 +353,10 @@ Trucos ya hechos: caché de etiquetas de área por firma de geometría (`firmaGe
 - El registro se escribe en un hilo de baja prioridad.
 - La escritura de Viwoods se apaga en `onPause`.
 - Reglas para lo nuevo: nada de sondeo; Bluetooth solo conectado mientras se usa el distanciómetro; sincronizar con la nube al cerrar la hoja o a mano, nunca en bucle; fotos comprimidas una sola vez al tomarlas.
+- **Medir antes de optimizar (2.17.1):** el renglón `[Batería]` da batería y procesador por sesión. Lo que más gasta es
+  redibujar: M24 (copia rápida, 65 → 9 ms por redibujado en la Viwoods de Rafael) y M25 (arrastre por zonas, 104 → 38 ms
+  por cuadro) bajan el procesador sin cambiar el dibujo. El vigía duerme si no hay uso en 20 s. Tareas que se
+  reintentan solas (el repaso de M13) llevan tope.
 
 ---
 
@@ -466,6 +479,7 @@ Hace el levantamiento más rápido y más completo.
 
 - **Rendimiento en la Viwoods (2026-12-10):** ver `docs/ANALISIS_VIWOODS_2026-12-10.md`. Lo más caro hoy es el tramado completo de M11 (79–240 ms al tocar, al soltar sin zonas y en cada cuadro de arrastre) y el trabajo de fondo después de soltar, que retrasa el trazo siguiente. Orden propuesto: R1a + R4 → R2 + R3 → R1b → R5 (lápiz, sola).
 - **Medición de Rafael con 2.13.1 (2026-12-10):** el cálculo del tramado ya cuesta ~6 ms en 8 núcleos, pero pintar el plano completo sigue en 103–124 ms porque ~80–100 ms son copiar el bitmap (`getPixels`/`setPixels`). M24 (2.14, apagada) lo ataca; si «Medir rendimiento» 2b dice que ahorra, prenderla por defecto. La teoría R6 no se sostuvo (14–18 ms contra 15–16 ms). La capa rápida cuesta por área (24×24 px 2.7 ms, 300×300 px 19.5 ms). R2/R3 ya están como **M25** (2.16.1, apagada): al arrastrar y al elegir se repinta solo lo que cambia (`ZonasM25Test` lo compara píxel por píxel contra pintar todo). Falta que Rafael la pruebe y mande `[M25]` y «Medir rendimiento» 6; si baja el arrastre de ~100 ms a ~30 ms por cuadro, prenderla por defecto.
+- **Traba con muebles (2.17, registro 94bcb2f0):** una línea que cruza los muebles iba ~0.9 s atrás del lápiz y la siguiente congeló la app al soltar (Android la cerró sin `CIERRE`). En JVM la misma escena suelta en 4–8 ms: está del lado de Android. 2.17.1 trae el vigía para ver la pila exacta; con ese registro, arreglar la causa (si toca la tinta, sola y con M26).
 - **Para medir cualquier cambio de rendimiento (desde 2.13.1):** pedir a Rafael Ajustes → Diagnóstico → «Medir rendimiento» antes y después, y comparar los renglones `[Medir]` del registro. Si agregas algo que cueste en la Viwoods, agrégale su renglón a `PlanoView.medir`.
 
 1. Que Rafael pruebe 2.8.1 (M18: sin punto ni escritura fantasma) y, si hace falta, 2.5.1 para comparar; luego M17 (tinta igual de rápida, botones nítidos, sin parpadeo; si falla, apagarla = 2.7), luego recorte con la goma, alargar, redondear, esquina y diagonal.
