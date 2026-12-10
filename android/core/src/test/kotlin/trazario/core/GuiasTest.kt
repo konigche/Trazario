@@ -48,4 +48,16 @@ class GuiasTest {
         assertEquals(null to null, guias.last())
         assertTrue(n.pts.all { r(it.x) == 4.0 }, "no se pegó: ${n.pts}")
     }
+
+    /** M20: en tinta electrónica no sale ninguna guía al trazar, pero al soltar el trazo igual se pega. */
+    @Test fun sinGuiaEnVivoIgualSePega() {
+        val A = plano(); A.ejeGuia = true; A.guiaEnVivo = false
+        A.soltar(Reconocido(mutableListOf(Pt(0.0, 0.0), Pt(4.0, 0.0)), mutableListOf(0.0), false)); A.computeAtt(); A.fit()
+        var llamadas = 0; A.alGuia = { _, _ -> llamadas++ }; var pego = 0; A.alPegarGuia = { pego++ }
+        val dx = 5 / A.view.z
+        trazo(A, listOf(Pt(4.0 + dx, 2.0), Pt(4.0 + dx, 5.0)))
+        assertEquals(0, llamadas, "no debe pedir pintar guías mientras se traza")
+        assertEquals(1, pego)
+        assertTrue(A.shapes.last().pts.all { r(it.x) == 4.0 }, "no se pegó: ${A.shapes.last().pts}")
+    }
 }

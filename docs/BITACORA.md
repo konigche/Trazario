@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.12** (versionCode 27, rama `claude/project-thread-iiub2f`, 2026-12-10): islas más chicas, solo iconos (el nombre sale al mantener), grosor y tipo de línea al tocar otra vez el Lápiz, Orto/Eje guía/Imán en el riel. No toca el lápiz ni la tinta.
+**Última versión: 2.12.1** (versionCode 28, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.12 + **solo M20** «Guía sin pintar al trazar»: en la Viwoods el eje guía ya no dibuja nada mientras trazas (el trazo queda como en 2.8.1) y se pega al soltar. Instalar esta y no la 2.12.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.10 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17, M18, M19; orto de vértices; biblioteca grande) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.12.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17, M18, M19, M20; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,36 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.12.1 · 2026-12-10 · versionCode 28 · rama claude/project-thread-iiub2f
+- **Qué cambió:** 2.12 + **solo M20** «Guía sin pintar al trazar» (Ajustes → Lápiz y pantalla, encendida). En la Viwoods
+  el eje guía ya no dibuja la línea punteada mientras el lápiz toca, ni la calcula: el trazo hace exactamente lo mismo
+  que en 2.8.1. Al soltar, el trazo igual se pega a la línea de los vértices. En Android normal no cambia nada.
+  Con M20 apagada vuelve la guía de 2.12, pero al soltar ya no tapa las islas.
+- **Dónde:** `Lapiz.kt` (`guiaSinPintar`, `m20`), `Plano.kt` (`guiaEnVivo`, `alPegarGuia`, `alinearConGuias` sin listas,
+  `cercano` sin crear arreglos por punto), `PlanoView.kt` (`aplicarAjustesNucleo`, `mostrarGuia`), `GuiasTest`.
+- **Decisiones de Rafael:** «Con los Ejes activos la viwoods es imposible trazar, por esa razón te dije que hay que
+  inventar en base a investigación cómo funciona de forma correcta en Viwoods e reader. Está terrible.» y después
+  «Siento que fuimos 5 pasos atrás con la optimización, solo agregaste todo y no cuidaste la optimización en viwoods.
+  Debiste investigar y cuidar al máximo lo que teníamos».
+- **Revisión de 2.8.1 → 2.12 (qué corre mientras el lápiz toca):** lo único nuevo en el camino del trazo era M19
+  (2.9, encendida de fábrica): al bajar el lápiz juntaba todos los vértices en listas; en cada punto buscaba guía;
+  y cada vez que la guía cambiaba mandaba tiras de **todo el alto o todo el ancho** de la pantalla por la capa rápida
+  y volvía a pintar toda la tinta del trazo. Además esas tiras se reenviaban enteras al soltar, encima de las islas.
+  Las islas, la biblioteca, Buscar, el Imán y las animaciones (apagadas siempre en tinta) no corren durante el trazo:
+  sus cambios solo repintan un botón cuando su valor cambia de verdad.
+- **Interpretaciones mías sin confirmar:** que la lentitud que siente Rafael viene del eje guía (encendido de fábrica
+  desde 2.9) y no de las islas; si con 2.12.1 sigue lento con el Eje guía apagado, hay que comparar su registro con
+  2.8.1. Que pegar al soltar sin ver la guía le sirve; si no, la siguiente idea es mostrar la guía solo al detener el
+  lápiz ~1 s (como la línea recta de Supernote), en otra APK aparte.
+- **Lecciones:** M19 rompió la regla «nada se pinta encima mientras el lápiz toca» y salió encendida de fábrica sin que
+  Rafael la probara. Toda función nueva en el camino del lápiz: interruptor propio, apagada en tinta hasta su prueba, y
+  sin crear objetos por punto. Ver `SIGUIENTES_PASOS.md` §4.1.
+- **Pruebas:** `:core:test` 124 pasan (nueva `sinGuiaEnVivoIgualSePega`: ninguna llamada a pintar guía durante el
+  trazo y el trazo se pega al soltar). Compilan las dos APK, firma a955066c…cb985e. Falta: Rafael traza en la Viwoods
+  con el Eje guía encendido y manda el registro (buscar `[M20]` y los tiempos «al soltar»).
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.12.1.apk`.
+- **Pendiente:** si sigue lento, comparar con 2.8.1 trazo por trazo; guía al detenerse (idea, sin hacer).
 
 ### 2.12 · 2026-12-10 · versionCode 27 · rama claude/project-thread-iiub2f
 - **Qué cambió:** islas más chicas y menos invasivas. Botones de 48 dp **solo con icono** (Orto, Eje guía, Imán,

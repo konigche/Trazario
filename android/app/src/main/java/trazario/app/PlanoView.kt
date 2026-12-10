@@ -72,6 +72,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         aplicarAjustesNucleo()
         pl.alCancelarTinta = { dibujaDirecto = false; synchronized(candado) { nTinta = 0 }; invalidate() }
         pl.alGuia = { gx, gy -> mostrarGuia(gx, gy) }
+        pl.alPegarGuia = { if (avisosPegar < 5) { avisosPegar++; Registro.log("[M20] al soltar, el trazo se pegó al eje guía") } }
     }
 
     override fun onSizeChanged(w: Int, hh: Int, ow: Int, oh: Int) {
@@ -251,6 +252,8 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private val pincelGuia = Paint().apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.2f * Estilo.densidad
         pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * Estilo.densidad, 5f * Estilo.densidad), 0f) }
     private var avisosM19 = 0
+    private var avisoM20: Boolean? = null
+    private var avisosPegar = 0
 
     /**
      * El núcleo cambió la guía (px de pantalla en dp; null = ninguna). Con la tinta rápida de Viwoods se pinta en el
@@ -283,14 +286,15 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
             nx?.let { if (it != guiaVx) { c.drawLine(it, 0f, it, height.toFloat(), pincelGuia); tiras.add(tiraV(it)) } }
             ny?.let { if (it != guiaHy) { c.drawLine(0f, it, width.toFloat(), it, pincelGuia); tiras.add(tiraH(it)) } }
             guiaVx = nx; guiaHy = ny
-            // al soltar se vuelven a mandar con el plano final (reconciliarPanel)
-            for (r in tiras) enPanel.add(Rect(r))
         }
         val reg = android.graphics.Region()
         for (r in tiras) reg.op(r, android.graphics.Region.Op.UNION)
         for (z in zonasCopia) reg.op(z, android.graphics.Region.Op.DIFFERENCE)
-        val it = android.graphics.RegionIterator(reg); val q = Rect()
-        while (it.next(q)) { val r = Rect(q); r.offset(origenX, origenY); if (!enote.pintar(r)) pidioRecuperar(); Medidor.rects++ }
+        val it = android.graphics.RegionIterator(reg); val q = Rect(); val trozos = ArrayList<Rect>()
+        while (it.next(q)) trozos.add(Rect(q))
+        // al soltar se vuelven a mandar con el plano final (reconciliarPanel), ya recortadas alrededor de los menús
+        synchronized(candado) { for (r in trozos) enPanel.add(Rect(r)) }
+        for (r in trozos) { r.offset(origenX, origenY); if (!enote.pintar(r)) pidioRecuperar(); Medidor.rects++ }
     }
 
     /** Con `candado`. */
@@ -448,6 +452,9 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     /** Los ajustes del lápiz que vive en el núcleo (M13, M15 y los vértices con el lápiz). */
     private fun aplicarAjustesNucleo() {
         pl.pinturaParcial = AjustesLapiz.porZonas; pl.guardarTrazos = AjustesLapiz.guardarTrazos; pl.ejeGuia = AjustesLapiz.ejeGuia
+        // M20: en tinta electrónica, nada de guía durante el trazo (el camino del lápiz queda como en 2.8.1)
+        pl.guiaEnVivo = !(AjustesLapiz.guiaSinPintar && Estilo.tintaElectronica)
+        if (pl.ejeGuia && avisoM20 != pl.guiaEnVivo) { avisoM20 = pl.guiaEnVivo; Registro.log("[M20] guía al trazar: ${if (pl.guiaEnVivo) "se pinta (M20 apagada)" else "sin pintar; solo se pega al soltar"}") }
         trazario.core.Cuartos.guardarCentros = AjustesLapiz.guardarTrazos; pl.lapizVertices = AjustesLapiz.lapizVertices
     }
 
