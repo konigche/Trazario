@@ -72,6 +72,8 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         aplicarAjustesNucleo()
         pl.alCancelarTinta = { dibujaDirecto = false; synchronized(candado) { nTinta = 0 }; invalidate() }
         pl.alGuia = { gx, gy -> mostrarGuia(gx, gy) }
+        // 2.14: la goma que no borró nada deja su marca, para saber si falló por lejos o por rápida
+        pl.alGomaVacia = { n, d -> if (avisosGoma < 30) { avisosGoma++; Registro.log("[Goma] gesto sin borrar: $n puntos, el trazo más cercano a ${if (d > 1e6) "—" else d.toInt()} px") } }
         pl.alPegarGuia = { if (avisosPegar < 5) { avisosPegar++; Registro.log("[M20] al soltar, el trazo se pegó al eje guía") } }
     }
 
@@ -171,7 +173,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         val b = planoBmp ?: return
         try {
             val ms = if (zonas != null) Tramado.aplicar(b, zonas) else Tramado.aplicar(b)
-            if (avisosM11 < 5 || ms > 120) { avisosM11++; Registro.log("[M11] plano tramado en ${"%.1f".format(ms)} ms (${b.width}×${b.height})") }
+            if (avisosM11 < 5 || ms > 120) { avisosM11++; Registro.log("[M11] plano tramado en ${"%.1f".format(ms)} ms (${b.width}×${b.height}${if (AjustesLapiz.copiaRapida) ", M24 copia rápida" else ""})") }
         } catch (t: Throwable) { Registro.log("[M11] el tramado falló: $t") }
     }
 
@@ -270,6 +272,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private var avisosM19 = 0
     private var avisoM20: String? = null
     private var avisosPegar = 0
+    private var avisosGoma = 0
 
     /**
      * El núcleo cambió la guía (px de pantalla en dp; null = ninguna). Con la tinta rápida de Viwoods se pinta en el
@@ -424,11 +427,29 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
                 val c = g.copyOf(); t = System.nanoTime(); trazario.core.Trama.paralelo(c, b.width, b.height, 0, 0); todos.add((System.nanoTime() - t) / 1e6)
                 if (!a.contentEquals(c)) linea("   ¡OJO! el tramado en varios núcleos dio otros píxeles")
             }
-            gris = null
             if (uno.isNotEmpty()) {
                 linea("2) Tramar la pantalla completa: 1 núcleo ${f(med(uno))} ms · ${trazario.core.Trama.nucleos} núcleos ${f(med(todos))} ms (${"%.1f".format(med(uno) / Math.max(.1, med(todos)))} veces más rápido) · ahora se usa: ${if (AjustesLapiz.tramaNucleos) "todos" else "uno"}")
             }
             100 }
+
+        // 2b) M24: copiar el bitmap píxel por píxel (getPixels/setPixels) contra de un jalón (memoria cruda)
+        val lento = ArrayList<Double>(); val rapido = ArrayList<Double>()
+        pasos.add { alAvance("Copiando la pantalla: píxel por píxel contra de un jalón…")
+            val g = gris
+            if (g != null) {
+                val px = IntArray(b.width * b.height); val ib = java.nio.IntBuffer.wrap(px)
+                repeat(5) {
+                    var t = System.nanoTime(); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); b.setPixels(px, 0, b.width, 0, 0, b.width, b.height); lento.add((System.nanoTime() - t) / 1e6)
+                    t = System.nanoTime(); ib.rewind(); b.copyPixelsToBuffer(ib); ib.rewind(); b.copyPixelsFromBuffer(ib); rapido.add((System.nanoTime() - t) / 1e6)
+                }
+                // el mismo dibujo: tramar en crudo y comparar con el tramado normal
+                val normal = g.copyOf(); trazario.core.Trama.paralelo(normal, b.width, b.height, 0, 0)
+                val c = IntArray(g.size) { trazario.core.Trama.cambiarRojoAzul(g[it]) }; trazario.core.Trama.paralelo(c, b.width, b.height, 0, 0, crudo = true)
+                var iguales = true; for (i in c.indices) if (trazario.core.Trama.cambiarRojoAzul(c[i]) != normal[i]) { iguales = false; break }
+                linea("2b) Copiar la pantalla (M24): píxel por píxel ${f(med(lento))} ms · de un jalón ${f(med(rapido))} ms · mismo dibujo: ${if (iguales) "sí" else "¡NO!"} · ahora se usa: ${if (AjustesLapiz.copiaRapida) "de un jalón" else "píxel por píxel"}")
+            }
+            gris = null
+            pl.render(); 100 }
 
         // 3) teoría R6: avisar a Android de toda la vista o solo de un rectángulo
         val ventana = (context as? android.app.Activity)?.window

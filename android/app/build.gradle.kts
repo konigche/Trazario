@@ -21,8 +21,8 @@ android {
         applicationId = "app.trazario"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "2.13.1"
+        versionCode = 32
+        versionName = "2.14"
     }
 
     flavorDimensions += "equipo"

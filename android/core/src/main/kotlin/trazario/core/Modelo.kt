@@ -106,6 +106,8 @@ data class Prefs(
     var iman: Boolean = true,
     /** 2.11: animaciones con resorte en los menús y el zoom (solo en Android normal; en tinta electrónica nunca). */
     var animaciones: Boolean = true,
+    /** 2.14: qué quita la goma: "partes" (el pedazo entre cruces; recorta si empieza en una punta), "recortar" (solo puntas que se pasan) o "completo". */
+    var modoGoma: String = "partes",
 )
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

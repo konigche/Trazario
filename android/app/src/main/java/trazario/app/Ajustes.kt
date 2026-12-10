@@ -138,99 +138,124 @@ object Ui {
  * Popover de Ajustes, ordenado como los ajustes de iOS: secciones con título corto,
  * filas con interruptor y una nota gris al pie de la sección (sin cajas ni colores).
  */
-class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean, estadoTinta: String,
+class PanelAjustes(ctx: Context, val prefs: Prefs, val mostrarTintaViwoods: Boolean, var estadoTintaTexto: String,
                    val alCambiar: (Prefs) -> Unit, val alRegistro: () -> Unit,
-                   laser: String? = null, laserConectado: Boolean = false, val alLaser: () -> Unit = {},
-                   respaldo: Boolean = false, val alCarpeta: () -> Unit = {}, val alRespaldar: () -> Unit = {},
+                   val laser: String? = null, val laserConectado: Boolean = false, val alLaser: () -> Unit = {},
+                   val respaldo: Boolean = false, val alCarpeta: () -> Unit = {}, val alRespaldar: () -> Unit = {},
                    val alLapiz: () -> Unit = {}, val alProbarLapiz: (() -> Unit)? = null, val alMedir: (() -> Unit)? = null,
-                   alVolver: (() -> Unit)? = null, alCerrar: (() -> Unit)? = null) : Tarjeta(ctx) {
+                   val alVolver: (() -> Unit)? = null, val alCerrar: (() -> Unit)? = null) : Tarjeta(ctx) {
     private var filaLaser: LinearLayout? = null
-    private val kOut = Ui.texto(ctx, "${prefs.k.toInt()}%", 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
     private var detalleTinta: TextView? = null
+    private var laserEstado = laser; private var laserOn = laserConectado
+    /**
+     * 2.14 (Rafael: «vamos a organizar el menú ajustes»): Ajustes en páginas cortas en vez de una lista larga. Lo que
+     * ya tiene botón propio (Orto, Eje guía, Imán en la barra; cotas y áreas en Vista; tipo de hoja en el botón de la
+     * hoja) ya no se repite aquí.
+     */
+    var pagina = "inicio"; private set
 
-    init {
-        setPadding(0, dp(4), 0, dp(6))
-        addView(Ui.encabezado(ctx, "Ajustes", null, alVolver, alCerrar))
-        val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER }
-        val col = LinearLayout(ctx).apply { orientation = VERTICAL }
-        scroll.addView(col)
-        addView(scroll, LayoutParams(-1, -2))
-        fun nota(t: String) = Ui.texto(ctx, t, 12.5f, Estilo.G1).apply {
-            setLineSpacing(0f, 1.3f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(2), dp(18), dp(12)) }
+    init { setPadding(0, dp(4), 0, dp(6)); mostrar("inicio") }
+
+    fun mostrar(pag: String) {
+        pagina = pag; removeAllViews(); filaLaser = null; detalleTinta = null
+        val titulos = mapOf("inicio" to "Ajustes", "dibujo" to "Dibujo", "lapiz" to "Lápiz", "tinta" to "Pantalla de tinta",
+            "laser" to "Distanciómetro láser", "respaldo" to "Respaldo en la nube", "diagnostico" to "Diagnóstico")
+        addView(Ui.encabezado(context, titulos[pag] ?: "Ajustes", null, if (pag == "inicio") alVolver else ({ mostrar("inicio") }), alCerrar))
+        val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER }
+        val col = LinearLayout(context).apply { orientation = VERTICAL }
+        scroll.addView(col); addView(scroll, LayoutParams(-1, -2))
+        when (pag) {
+            "inicio" -> inicio(col); "dibujo" -> dibujo(col); "lapiz" -> alProbarLapiz?.let { SeccionLapiz.armar(context, col, mostrarTintaViwoods, alLapiz, it, "lapiz") }
+            "tinta" -> tinta(col); "laser" -> laserPag(col); "respaldo" -> respaldoPag(col); "diagnostico" -> diagnostico(col)
         }
-
-        col.addView(Ui.titulo(ctx, "Dibujo"))
-        // rango de corrección
-        val rng = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(12)) }
-        val lab = LinearLayout(ctx).apply { orientation = HORIZONTAL }
-        lab.addView(Ui.texto(ctx, "Corrección del trazo", 15f), LayoutParams(0, -2, 1f)); lab.addView(kOut)
-        rng.addView(lab)
-        val d = Deslizador(ctx); d.valor = prefs.k.toInt()
-        d.alCambiar = { v -> prefs.k = v.toDouble(); kOut.text = "$v%"; alCambiar(prefs) }
-        rng.addView(d, LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        val ends = LinearLayout(ctx).apply { orientation = HORIZONTAL }
-        ends.addView(Ui.texto(ctx, "Respeta tu mano", 12f, Estilo.G1), LayoutParams(0, -2, 1f))
-        ends.addView(Ui.texto(ctx, "Geometría limpia", 12f, Estilo.G1))
-        rng.addView(ends, LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        col.addView(rng)
-        val orto = Interruptor(ctx, "Orto").apply { encendido = prefs.orto; alCambiar = { prefs.orto = it; this@PanelAjustes.alCambiar(prefs) } }
-        col.addView(Ui.fila(ctx, "Orto", "Endereza a 0° y 90° lo que ya va casi recto, también al mover un vértice", orto, true))
-        val dedo = Interruptor(ctx, "Dibujar con el dedo").apply { encendido = prefs.finger; alCambiar = { prefs.finger = it; this@PanelAjustes.alCambiar(prefs) } }
-        col.addView(Ui.fila(ctx, "Dibujar con el dedo", "Apagado: el dedo mueve, hace zoom y toca cotas", dedo, true))
-        val iman = Interruptor(ctx, "Imán").apply { encendido = prefs.iman; alCambiar = { prefs.iman = it; this@PanelAjustes.alCambiar(prefs) } }
-        col.addView(Ui.fila(ctx, "Imán", "Las puntas de un trazo nuevo se pegan al vértice o muro cercano", iman, true))
-        if (!Estilo.tintaElectronica) {
-            val anim = Interruptor(ctx, "Animaciones").apply { encendido = prefs.animaciones; alCambiar = { prefs.animaciones = it; Animar.permitidas = it; this@PanelAjustes.alCambiar(prefs) } }
-            col.addView(Ui.fila(ctx, "Animaciones", "Menús y zoom con movimiento suave (en tinta electrónica siempre apagadas)", anim, true))
-        }
-
-        if (laser != null) {
-            col.addView(Ui.titulo(ctx, "Distanciómetro láser"))
-            val f = LinearLayout(ctx).apply { orientation = VERTICAL }
-            filaLaser = f; armarLaser(laser, laserConectado)
-            col.addView(f)
-            col.addView(nota("Leica DISTO o Bosch GLM con Bluetooth. Con una cota abierta, cada medida del láser se escribe sola y pasa al lado siguiente."))
-        }
-
-        if (respaldo) {
-            col.addView(Ui.titulo(ctx, "Respaldo en la nube"))
-            val hay = prefs.respaldo.isNotEmpty()
-            col.addView(Ui.fila(ctx, if (hay) "Carpeta" else "Sin carpeta", if (hay) prefs.respaldoNombre.ifEmpty { "Carpeta elegida" } else "Elige una carpeta de Drive, OneDrive o Dropbox", null, false))
-            col.addView(Ui.boton(ctx, if (hay) "Cambiar carpeta" else "Elegir carpeta", "nube", Estilo.INK, alCarpeta))
-            if (hay) {
-                val auto = Interruptor(ctx, "Respaldar al salir de la hoja").apply { encendido = prefs.respaldoAuto; alCambiar = { prefs.respaldoAuto = it; this@PanelAjustes.alCambiar(prefs) } }
-                col.addView(Ui.fila(ctx, "Al salir de la hoja", "Sube solo lo que cambió", auto, true))
-                col.addView(Ui.boton(ctx, "Respaldar esta libreta ahora", "share", Estilo.INK, alRespaldar))
-            }
-            col.addView(nota("En la carpeta queda Trazario/<libreta> con el DXF, DWG y PDF de cada hoja para abrir en la PC, y los datos y fotos para recuperar la libreta."))
-        }
-
-        if (mostrarTintaViwoods) {
-            col.addView(Ui.titulo(ctx, "Pantalla de tinta"))
-            val sw = Interruptor(ctx, "Tinta rápida de Viwoods").apply { encendido = prefs.tinta != "basica"; alCambiar = { prefs.tinta = if (it) "auto" else "basica"; this@PanelAjustes.alCambiar(prefs) } }
-            val f = Ui.fila(ctx, "Tinta rápida", estadoTinta, sw, false)
-            detalleTinta = f.findViewWithTag("detalle")
-            col.addView(f)
-            col.addView(nota("El lápiz dibuja directo en la pantalla, como en las notas de Viwoods. Al soltar, el trazo se vuelve muro."))
-        }
-
-        alProbarLapiz?.let { SeccionLapiz.armar(ctx, col, mostrarTintaViwoods, alLapiz, it) }
-
-        col.addView(Ui.titulo(ctx, "Diagnóstico"))
-        col.addView(Ui.filaNav(ctx, null, "Compartir el registro", null, false, alRegistro))
-        alMedir?.let { col.addView(Ui.filaNav(ctx, null, "Medir rendimiento", "Pintado, tramado, refresco y capa rápida en esta tableta (~10 s)", true, it)) }
-        val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "" }
-        col.addView(Ui.texto(ctx, "Trazario $version", 12f, Estilo.G1).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(8), dp(18), dp(8)) }, LayoutParams(-1, -2))
+        requestLayout()
     }
 
-    fun estadoTinta(t: String) { detalleTinta?.text = t }
+    private fun nota(t: String) = Ui.texto(context, t, 12.5f, Estilo.G1).apply {
+        setLineSpacing(0f, 1.3f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(2), dp(18), dp(12)) }
+    }
+    private fun pct(k: Int) = if (k <= 0) "0 % · a mano alzada" else "$k %"
+
+    private fun inicio(col: LinearLayout) {
+        var primera = true
+        fun nav(icono: String, t: String, valor: String?, pag: String) { col.addView(Ui.filaNav(context, icono, t, valor, !primera) { mostrar(pag) }); primera = false }
+        nav("lapiz", "Dibujo", "Corrección ${pct(prefs.k.toInt())}", "dibujo")
+        if (alProbarLapiz != null) nav("pen", "Lápiz", "Botón, goma, vértices", "lapiz")
+        if (mostrarTintaViwoods) nav("vista", "Pantalla de tinta", if (prefs.tinta != "basica") "Rápida" else "Normal", "tinta")
+        if (laser != null) nav("regla", "Distanciómetro láser", if (laserOn) "Conectado" else null, "laser")
+        if (respaldo) nav("nube", "Respaldo en la nube", if (prefs.respaldo.isNotEmpty()) prefs.respaldoNombre.ifEmpty { "Carpeta elegida" } else "Sin carpeta", "respaldo")
+        nav("sliders", "Diagnóstico", "Registro y rendimiento", "diagnostico")
+        col.addView(nota("Orto, Eje guía e Imán están en la barra de herramientas; cotas y áreas, en Vista; el tipo de hoja y las plantas, en el botón con el nombre de la hoja."))
+        val version = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName } catch (_: Exception) { "" }
+        col.addView(Ui.texto(context, "Trazario $version", 12f, Estilo.G1).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(4), dp(18), dp(8)) }, LayoutParams(-1, -2))
+    }
+
+    private fun dibujo(col: LinearLayout) {
+        val kOut = Ui.texto(context, pct(prefs.k.toInt()), 15f, Estilo.G1).apply { fontFeatureSettings = "tnum" }
+        val rng = LinearLayout(context).apply { orientation = VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(12)) }
+        val lab = LinearLayout(context).apply { orientation = HORIZONTAL }
+        lab.addView(Ui.texto(context, "Corrección del trazo", 15f), LayoutParams(0, -2, 1f)); lab.addView(kOut)
+        rng.addView(lab)
+        val d = Deslizador(context); d.valor = prefs.k.toInt()
+        d.alCambiar = { v -> prefs.k = v.toDouble(); kOut.text = pct(v); alCambiar(prefs) }
+        rng.addView(d, LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val ends = LinearLayout(context).apply { orientation = HORIZONTAL }
+        ends.addView(Ui.texto(context, "A mano alzada", 12f, Estilo.G1), LayoutParams(0, -2, 1f))
+        ends.addView(Ui.texto(context, "Geometría limpia", 12f, Estilo.G1))
+        rng.addView(ends, LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        col.addView(rng)
+        col.addView(nota("En 0 % el trazo queda como lo dibujaste (sin rectas, arcos ni Orto). Desde 5 % se corrige: más alto, más limpio."))
+        val dedo = Interruptor(context, "Dibujar con el dedo").apply { encendido = prefs.finger; alCambiar = { prefs.finger = it; this@PanelAjustes.alCambiar(prefs) } }
+        col.addView(Ui.fila(context, "Dibujar con el dedo", "Apagado: el dedo mueve, hace zoom y toca cotas", dedo, true))
+        if (!Estilo.tintaElectronica) {
+            val anim = Interruptor(context, "Animaciones").apply { encendido = prefs.animaciones; alCambiar = { prefs.animaciones = it; Animar.permitidas = it; this@PanelAjustes.alCambiar(prefs) } }
+            col.addView(Ui.fila(context, "Animaciones", "Menús y zoom con movimiento suave (en tinta electrónica siempre apagadas)", anim, true))
+        }
+    }
+
+    private fun tinta(col: LinearLayout) {
+        val sw = Interruptor(context, "Tinta rápida de Viwoods").apply { encendido = prefs.tinta != "basica"; alCambiar = { prefs.tinta = if (it) "auto" else "basica"; this@PanelAjustes.alCambiar(prefs) } }
+        val f = Ui.fila(context, "Tinta rápida", estadoTintaTexto, sw, false)
+        detalleTinta = f.findViewWithTag("detalle")
+        col.addView(f)
+        col.addView(nota("El lápiz dibuja directo en la pantalla, como en las notas de Viwoods. Al soltar, el trazo se vuelve muro."))
+        alProbarLapiz?.let { SeccionLapiz.armar(context, col, mostrarTintaViwoods, alLapiz, it, "tinta") }
+    }
+
+    private fun laserPag(col: LinearLayout) {
+        val f = LinearLayout(context).apply { orientation = VERTICAL }
+        filaLaser = f; armarLaser(laserEstado ?: "", laserOn)
+        col.addView(f)
+        col.addView(nota("Leica DISTO o Bosch GLM con Bluetooth. Con una cota abierta, cada medida del láser se escribe sola y pasa al lado siguiente."))
+    }
+
+    private fun respaldoPag(col: LinearLayout) {
+        val hay = prefs.respaldo.isNotEmpty()
+        col.addView(Ui.fila(context, if (hay) "Carpeta" else "Sin carpeta", if (hay) prefs.respaldoNombre.ifEmpty { "Carpeta elegida" } else "Elige una carpeta de Drive, OneDrive o Dropbox", null, false))
+        col.addView(Ui.boton(context, if (hay) "Cambiar carpeta" else "Elegir carpeta", "nube", Estilo.INK, alCarpeta))
+        if (hay) {
+            val auto = Interruptor(context, "Respaldar al salir de la hoja").apply { encendido = prefs.respaldoAuto; alCambiar = { prefs.respaldoAuto = it; this@PanelAjustes.alCambiar(prefs) } }
+            col.addView(Ui.fila(context, "Al salir de la hoja", "Sube solo lo que cambió", auto, true))
+            col.addView(Ui.boton(context, "Respaldar esta libreta ahora", "share", Estilo.INK, alRespaldar))
+        }
+        col.addView(nota("En la carpeta queda Trazario/<libreta> con el DXF, DWG y PDF de cada hoja para abrir en la PC, y los datos y fotos para recuperar la libreta."))
+    }
+
+    private fun diagnostico(col: LinearLayout) {
+        col.addView(Ui.filaNav(context, null, "Compartir el registro", null, false, alRegistro))
+        alMedir?.let { col.addView(Ui.filaNav(context, null, "Medir rendimiento", "~10 s", true, it)) }
+        alProbarLapiz?.let { col.addView(Ui.filaNav(context, null, "Probar lápiz", null, true, it)) }
+        col.addView(nota("Medir rendimiento prueba en esta tableta el pintado, el blanco y negro, el refresco y la tinta rápida, y resume tu uso real. Todo queda en el registro."))
+    }
+
+    fun estadoTinta(t: String) { estadoTintaTexto = t; detalleTinta?.text = t }
 
     private fun armarLaser(estado: String, conectado: Boolean) {
         val f = filaLaser ?: return; f.removeAllViews()
         f.addView(Ui.fila(context, if (conectado) "Distanciómetro" else "Sin distanciómetro", estado, null, false))
         f.addView(Ui.boton(context, if (conectado) "Desconectar" else "Conectar distanciómetro", if (conectado) "x" else "plus", if (conectado) Estilo.PELIGRO else Estilo.INK, alLaser))
     }
-    fun estadoLaser(e: String, conectado: Boolean) = armarLaser(e, conectado)
+    fun estadoLaser(e: String, conectado: Boolean) { laserEstado = e; laserOn = conectado; armarLaser(e, conectado) }
 }
 
 /** Botón chico de texto (dentro de una fila): pastilla gris clara, 44 dp de alto para el dedo. */
@@ -257,7 +282,7 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
                 hayDwg: Boolean, hayFotos: Boolean, cotas: Boolean, areas: Boolean, totales: Boolean, calco: String, clase: String,
                 alExportar: (String, Boolean) -> Unit, alPdf: () -> Unit, alFotos: () -> Unit,
                 alCotas: (Boolean) -> Unit, alAreas: (Boolean) -> Unit, alTotales: (Boolean) -> Unit, alCalco: () -> Unit, alEncuadrar: () -> Unit,
-                alClase: (String) -> Unit, alVaciar: () -> Unit, alAjustes: () -> Unit, alCerrar: () -> Unit,
+                alHojas: () -> Unit, alAjustes: () -> Unit, alCerrar: () -> Unit,
                 /** 2.11: qué secciones lleva (las islas abren Vista y Exportar por separado). */
                 secciones: Set<String> = setOf("exportar", "vista", "hoja", "app")) : Tarjeta(ctx) {
     init {
@@ -287,14 +312,11 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
         col.addView(Ui.filaNav(ctx, "fit", "Encuadrar el dibujo", null, true, alEncuadrar))
         }
 
+        // 2.14: el tipo de hoja y Vaciar ya no van aquí (Rafael: «lo estás repitiendo»): el tipo y las plantas están en
+        // el botón de la hoja y Vaciar en la Goma. En el celular, donde el nombre de la hoja no cabe arriba, queda la entrada.
         if ("hoja" in secciones) {
         col.addView(Ui.titulo(ctx, "Hoja"))
-        val seg = Segmentado(ctx, listOf("planta" to "Planta", "alzado" to "Alzado", "corte" to "Corte"))
-        seg.elegido = clase; seg.alElegir = alClase
-        col.addView(seg, LayoutParams(-1, -2).apply { setMargins(dp(18), dp(6), dp(18), dp(4)) })
-        col.addView(Ui.texto(ctx, "En alzado y corte no se calculan locales ni áreas, y la biblioteca trae puertas, ventanas, personas, terreno y niveles.", 12.5f, Estilo.G1).apply {
-            setLineSpacing(0f, 1.25f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(6), dp(18), dp(6)) } })
-        col.addView(Ui.boton(ctx, "Vaciar la hoja", "trash", Estilo.PELIGRO, alVaciar))
+        col.addView(Ui.filaNav(ctx, "planta", "Hojas y plantas", clase.replaceFirstChar { it.uppercase() }, false, alHojas))
         }
 
         if ("app" in secciones) {

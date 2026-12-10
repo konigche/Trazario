@@ -29,6 +29,7 @@ abstract class Base(dc: DeviceConfig) {
         override fun estadoLaser() = "Sin conectar"
         override fun elegirCarpetaRespaldo() {}
         override fun respaldar(lid: String, manual: Boolean) {}
+        override fun irAHoja(hid: String) {}
     }
 
     fun pantalla(clase: String = "planta", armar: (Plano) -> Unit = { it.sample() }): PantallaPlano {
@@ -93,6 +94,11 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
         m.measure(View.MeasureSpec.makeMeasureSpec(1920 - 64, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1075, View.MeasureSpec.EXACTLY)); m.layout(32, 32, 32 + 1856, 32 + 1075)
         paparazzi.snapshot(v, "t15-medicion")
     }
+    @Suppress("UNCHECKED_CAST")
+    @Test fun t16_goma() = foto("t16-goma", pantalla()) { val g = (campo(it, "herramientas") as List<Pair<String, Control>>)[2].second; g.performClick(); g.performClick() }
+    @Test fun t17_ajustesDibujo() = foto("t17-ajustes-dibujo", pantalla()) { tocar(it, "bMenu"); (campo(it, "popover") as PanelAjustes).mostrar("dibujo") }
+    @Test fun t18_ajustesLapiz() = foto("t18-ajustes-lapiz", pantalla()) { tocar(it, "bMenu"); (campo(it, "popover") as PanelAjustes).mostrar("lapiz") }
+    @Test fun t19_ajustesTinta() = foto("t19-ajustes-tinta", pantalla()) { tocar(it, "bMenu"); (campo(it, "popover") as PanelAjustes).mostrar("tinta") }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 

@@ -1310,6 +1310,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     private var toqueBorrador: Triple<Long, Pt, Int>? = null
     private var borradorLejos = false
+    /** 2.14: último punto donde pasó la goma; entre él y el nuevo se borra todo el camino (antes solo en cada punto). */
+    private var ultGoma: Pt? = null
+    /** 2.14: diagnóstico de la goma: puntos del gesto y distancia (px) al trazo más cercano cuando no tocó nada. */
+    private var gomaPuntos = 0; private var gomaMinPx = Double.MAX_VALUE
+    /** Un gesto de goma terminó sin borrar: (puntos, px al trazo más cercano). Para el registro. */
+    var alGomaVacia: (Int, Double) -> Unit = { _, _ -> }
 
     fun erase(p: Pt) {
         if (!compat) { borrarParte(p); return }
@@ -1329,8 +1335,17 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Borrar por partes (§6.2): quita el pedazo del lado tocado entre los cruces más cercanos. */
     private fun borrarParte(p: Pt) {
-        val w = toW(p)
-        val (s, j) = (if (gomaRecorta == true) hitColita(p.x, p.y) else hitLado(p.x, p.y)) ?: return
+        val w = toW(p); gomaPuntos++
+        if (prefs.modoGoma == "recortar") gomaRecorta = true
+        val hit = (if (gomaRecorta == true) hitColita(p.x, p.y) else hitLado(p.x, p.y))
+        if (hit == null) { if (!erased) { val d = distanciaTrazoPx(w); if (d < gomaMinPx) gomaMinPx = d }; return }
+        val (s, j) = hit
+        if (prefs.modoGoma == "completo") {
+            if (!erased) { commit(); erased = true }
+            conVanos { shapes.remove(s) }
+            if (selId == s.id) selId = null
+            changed(); return
+        }
         if (gomaRecorta == null) gomaRecorta = esColita(s, j, w)
         if (!erased) { commit(); erased = true }
         conVanos {
@@ -1346,6 +1361,13 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             if (!consejoRecorte) { consejoRecorte = true; alAviso("Recorte: la goma quita solo la punta que se pasa, el muro se queda") } }
         if (selId == s.id) selId = null
         changed()
+    }
+
+    /** Distancia en px de pantalla al lado más cercano (solo para el diagnóstico de la goma). */
+    private fun distanciaTrazoPx(w: Pt): Double {
+        var bd = Double.MAX_VALUE
+        for (s in shapes) for (j in 0 until segN(s)) { val d = distBanda(s, j, w); if (d < bd) bd = d }
+        return bd * view.z
     }
 
     /** El lado más cercano (como [hitLado]) que sea una colita: una punta suelta que se pasa de otro trazo. */
@@ -1397,7 +1419,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun down(id: Int, x: Double, y: Double, tipo: String, boton: Int = 0, presion: Double = .5) {
         val p = Pt(x, y); val touch = tipo == "touch"
         if (touch && mode == "draw" && penP) return
-        if (popVisible) { popVisible = false; alUi(); return }
+        if (popVisible) { popVisible = false; alUi(); if (tool != "erase") return }
         ptrs[id] = p
         if (ptrs.size == 2 && touch) {
             toqueDedo = null
@@ -1417,6 +1439,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         }
         if (tool == "erase") {
             mode = "erase"; erased = false; downAt = p; borradorLejos = false; gomaRecorta = null; recortesGesto = 0
+            ultGoma = p; gomaPuntos = 0; gomaMinPx = Double.MAX_VALUE
             if (!compat && dobleToqueBorrador(p)) return
             erase(p); return
         }
@@ -1473,7 +1496,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             "erase" -> if (compat) erase(p) else {
                 // un toque con temblor no borra de más: hay que arrastrar al menos 8 px
                 if (!borradorLejos && D(p, downAt ?: p) >= 8) borradorLejos = true
-                if (borradorLejos) erase(p)
+                if (borradorLejos) {
+                    // 2.14: todo el camino desde el punto anterior, cada 6 px: un trazo rápido ya no salta por encima de una línea
+                    val a = ultGoma ?: p; val d = D(a, p); val n = Js.max(1.0, Math.ceil(d / 6)).toInt()
+                    for (i in 1..n) { val t = i.toDouble() / n; erase(Pt(a.x + (p.x - a.x) * t, a.y + (p.y - a.y) * t)) }
+                    ultGoma = p
+                }
             }
         }
     }
@@ -1501,6 +1529,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             if (sh != null && ejeGuia && !compat && alinearConGuias(sh)) alPegarGuia()
             if (sh != null) { commit(); soltar(sh); selId = null; zonaCambio = if (compat) null else zonaCambiada(undoS[undoS.size - 1]); zonaPendiente = zonaCambio; changed() } else render()
         } else if (mode == "drag") { if (!compat) soltarVertice(); changed() }
+        else if (mode == "erase" && !compat && !erased) alGomaVacia(gomaPuntos, gomaMinPx)
         else if (mode == "vano") { if (vanoMovido) changed() else { selVano = null; ui(); render() } }
         else if (mode == "elem") { if (elemMovido) changed() else { selElem = null; ui(); render() } }
         else if (mode == "vert") { selPunto = if (selPunto == dragI) null else dragI; selLado = null; ui(); render() }

@@ -10,13 +10,15 @@ import trazario.core.Vectores.vista
 
 /** Reconocimiento con las correcciones #1, #9 y #27. */
 class ReconocimientoMejoradoTest {
-    private fun r(c: JsonObject, mejorado: Boolean) = recognize(c["trazo"]!!.jsonArray.map { val a = it.jsonArray; Muestra(a[0].d, a[1].d) },
-        vista(c["vista"]!!), Prefs(k = c["k"]!!.d, orto = c["orto"]!!.b), mejorado)
+    /** 2.14: con [kMin] el 0 % de los vectores se prueba como 5 %, la corrección más baja (0 % ahora es a mano alzada). */
+    private fun r(c: JsonObject, mejorado: Boolean, kMin: Double = 0.0) = recognize(c["trazo"]!!.jsonArray.map { val a = it.jsonArray; Muestra(a[0].d, a[1].d) },
+        vista(c["vista"]!!), Prefs(k = Math.max(kMin, c["k"]!!.d), orto = c["orto"]!!.b), mejorado)
 
     @Test fun cuartoEnDConCorreccionCero() {
-        // Bug #1: con k = 0 el cuarto en D salía con 5 vértices; deben ser 4 y una sola curva.
+        // Bug #1: con k = 0 el cuarto en D salía con 5 vértices; deben ser 4 y una sola curva. Desde 2.14 el 0 % es a mano
+        // alzada (lo pidió Rafael), así que el caso se prueba con la corrección más baja que corrige: 5 %.
         for (c in Vectores.casos("reconocimiento").filter { it["nombre"]!!.s.startsWith("cuartoD") && it["k"]!!.d == 0.0 }) {
-            val v = r(c, true)!!; val o = r(c, false)!!
+            val v = r(c, true, 5.0)!!; val o = r(c, false)!!
 
             assertEquals(4, v.pts.size, "${c["nombre"]!!.s}: ${v.pts.size} vértices, bulge ${v.bulge}")
             assertEquals(1, v.bulge.count { it != 0.0 }, "${c["nombre"]!!.s}: bulge ${v.bulge}")

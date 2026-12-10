@@ -92,6 +92,10 @@ fun recognize(rawS: List<Muestra>, view: Vista, prefs: Prefs, mejorado: Boolean 
     if (pS.size < 2) return null
     val raw = pS.map { Pt((it.x - view.x) / view.z, (it.y - view.y) / view.z) }
     val tl = pathLen(raw); val px = 1 / view.z; if (tl < 10 * px) return null
+    // 2.14: corrección en 0 % = a mano alzada (Rafael: «nunca queda en 0 o mano alzada»). Antes el 0 seguía partiendo
+    // en rectas y arcos, juntando tramos y enderezando con Orto. Ahora queda el trazo como se dibujó, solo sin el
+    // temblor de menos de 1.5 px (Douglas-Peucker); se cierra si las puntas casi se tocan.
+    if (mejorado && prefs.k <= 0.0) return manoAlzada(raw, tl, px)
     val S = Js.max(tl / lerp(130.0, 55.0, k), 2.5 * px); val p = smooth(resample(raw, S)); val n = p.size; val w = 3
     val cs = mutableListOf(0)
     if (n > 2 * w + 2) {
@@ -261,4 +265,33 @@ private fun esquinasRedondeadas(sh: Reconocido, tl: Double) {
             cambio = true; break
         }
     }
+}
+
+/** 2.14: trazo a mano alzada (corrección en 0 %): la línea como se dibujó, sin el temblor fino. */
+fun manoAlzada(raw: List<Pt>, tl: Double, px: Double): Reconocido {
+    val V = simplificar(raw, 1.5 * px).toMutableList()
+    var closed = false
+    if (V.size > 3 && D(V[0], V[V.size - 1]) < Js.max(18 * px, tl * .04) && tl > 60 * px) { V.removeAt(V.size - 1); closed = true }
+    if (V.size < 2) return Reconocido(mutableListOf(raw[0], raw[raw.size - 1]), mutableListOf(0.0), false)
+    return Reconocido(V, MutableList(if (closed) V.size else V.size - 1) { 0.0 }, closed)
+}
+
+/** Douglas-Peucker: quita los puntos que se apartan menos de [tol] de la recta entre sus vecinos que se quedan. */
+fun simplificar(p: List<Pt>, tol: Double): List<Pt> {
+    if (p.size < 3) return p.toList()
+    val queda = BooleanArray(p.size); queda[0] = true; queda[p.size - 1] = true
+    val pila = ArrayDeque<IntArray>(); pila.add(intArrayOf(0, p.size - 1))
+    while (pila.isNotEmpty()) {
+        val (a, b) = pila.removeLast().let { it[0] to it[1] }
+        if (b - a < 2) continue
+        val A = p[a]; val B = p[b]; val L = D(A, B)
+        var mi = -1; var md = tol
+        for (i in a + 1 until b) {
+            val q = p[i]
+            val d = if (L < 1e-12) D(q, A) else abs((q.x - A.x) * (B.y - A.y) - (q.y - A.y) * (B.x - A.x)) / L
+            if (d > md) { md = d; mi = i }
+        }
+        if (mi >= 0) { queda[mi] = true; pila.add(intArrayOf(a, mi)); pila.add(intArrayOf(mi, b)) }
+    }
+    return p.filterIndexed { i, _ -> queda[i] }
 }

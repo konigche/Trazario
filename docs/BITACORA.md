@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.13.1** (versionCode 31, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.13 + «Medir rendimiento» (Ajustes → Diagnóstico), una prueba de ~10 s que mide en la tableta el pintado, el tramado, la teoría R6 y la capa rápida, más el uso real de la sesión. No cambia cómo dibuja.
+**Última versión: 2.14** (versionCode 32, rama `claude/project-thread-iiub2f`, 2026-12-10): escalímetro de vuelta abajo a la izquierda, menú sin repetir (en tableta el botón es Ajustes directo), Ajustes en páginas, plantas/alzados/cortes desde el nombre de la hoja (Agregar planta alta…), opciones de la Goma (Recortar, Trazo completo, Vaciar la hoja), goma que ya no se salta líneas, corrección en 0 % = mano alzada, y M24 «Copia rápida al tramar» (apagada).
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.12.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.14 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,75 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.14 · 2026-12-10 · versionCode 32 · rama claude/project-thread-iiub2f
+- **Qué cambió (lo que pidió Rafael con el registro de 2.13.1):**
+  1. **Escalímetro:** en tableta vuelve a la esquina de abajo a la izquierda (desde 2.11 estaba un renglón más arriba
+     para dejar lugar a la isla de modos, que ya no existe en tableta). En celular sigue arriba de las barras.
+  2. **Menú sin repetir:** en tableta el último botón de arriba es **Ajustes** (engrane) y abre Ajustes directo. El
+     tipo de hoja (Planta/Alzado/Corte) salió del menú y vive en el botón con el nombre de la hoja; «Vaciar la hoja» se
+     fue a la Goma; cotas, áreas y calco quedan solo en Vista; Orto, Eje guía e Imán solo en el riel. En el celular el
+     Menú se queda (no caben Vista, Exportar ni el nombre de la hoja) con una entrada «Hojas y plantas».
+  3. **Ajustes en páginas:** Dibujo (corrección del trazo, dibujar con el dedo, animaciones), Lápiz, Pantalla de tinta
+     (modo de tinta y los interruptores M), Distanciómetro, Respaldo, Diagnóstico (registro y «Medir rendimiento»).
+  4. **Plantas:** el botón con el nombre de la hoja abre «Hojas»: Plantas, Alzados y Cortes de la libreta; tocar una la
+     abre. «Agregar planta» ofrece Planta alta, Segundo nivel, Tercer nivel, Cuarto nivel, Azotea, Sótano, Mezzanine;
+     la planta nueva arranca con la planta abierta como calco gris. «Agregar alzado» ofrece las cuatro fachadas;
+     «Agregar corte» nombra solo Corte A-A′, B-B′…
+  5. **Goma:** segundo toque a la Goma (como el Lápiz) abre qué borra: **Por partes** (como antes), **Recortar** (solo
+     puntas que se pasan, como TRIM) y **Trazo completo**, más «Vaciar la hoja». Se guarda en `Prefs.modoGoma`.
+  6. **«El borrador no siempre funciona a la primera»:** tres causas encontradas y corregidas: (a) con el lápiz rápido
+     las muestras quedan separadas y la goma podía saltarse una línea delgada entre una y otra; ahora borra a lo largo
+     del segmento entre muestras, cada 6 px; (b) con un menú abierto el primer toque de la goma solo cerraba el menú;
+     ahora cierra el menú y borra; (c) sin registro no había forma de saber qué pasó: ahora cada gesto de goma que no
+     borra nada deja `[Goma] gesto sin borrar: N puntos, el trazo más cercano a X px` (30 primeros).
+  7. **«La corrección de trazo… nunca queda en 0»:** era cierto: en 0 % el reconocedor igual enderezaba esquinas,
+     ajustaba arcos y aplicaba Orto. Ahora 0 % = **a mano alzada**: solo quita puntos sobrantes (Douglas-Peucker a
+     1.5 px), sin arcos ni Orto, y cierra el cuarto si las puntas casi se tocan. De 5 % en adelante, como antes. El
+     deslizador dice «0 % · a mano alzada» y en los extremos «A mano alzada» / «Geometría limpia».
+  8. **M24 «Copia rápida al tramar» (apagada):** ver abajo.
+- **Lo que dijo la medición de Rafael (2.13.1, tres corridas de «Medir rendimiento» y el uso real):**
+  - Pintar el plano completo: 103–124 ms con tramado, 16–27 ms sin él. El cálculo del tramado en 8 núcleos ya es
+    5.8–6.7 ms (27–48 ms en uno), así que **~80–100 ms son la copia del bitmap** (`getPixels`/`setPixels`).
+  - Teoría R6 (avisar a Android solo de un rectángulo): **no se sostiene**, 14–18 ms contra 15–16 ms.
+  - Capa rápida, costo por área: 24×24 px 2.6–2.9 ms, 300×300 px 19.3–19.8 ms, franja de todo el alto 13–14.7 ms.
+  - Uso real: toques mediana 105–125 ms; trazos por zonas mediana 73 ms; trazo que empieza < 0.9 s tras otro espera
+    mediana 83–101 ms (p90 183–196); después de 1.7 s, 14–16 ms.
+  - La sesión 2.11.1 con M19 en el mismo registro: retraso medio 438 ms (máx 801), confirma el desastre del eje guía.
+- **M24:** si lo que cambió es más de la mitad de la pantalla, se copia la memoria del bitmap de un jalón
+  (`copyPixelsToBuffer`/`FromBuffer`) y se trama en formato crudo (rojo y azul cambiados; blanco y negro iguales).
+  Mismo dibujo (prueba `TramaTest.crudoIgualQueArgb` y paso 2b de «Medir rendimiento», que lo compara en la tableta).
+  Interruptor en Ajustes → Pantalla de tinta → Ajustes finos. **Apagada** por la regla de Rafael (lo nuevo en la
+  Viwoods, apagado hasta que él lo pruebe).
+- **Dónde:** `core/Plano.kt` (`borrarParte` con `modoGoma`, `ultGoma`, borrar a lo largo del segmento,
+  `alGomaVacia`, `distanciaTrazoPx`, `popVisible` ya no se traga la goma); `core/Reconocimiento.kt` (`manoAlzada`,
+  `simplificar`); `core/Modelo.kt` + `Formato.kt` (`Prefs.modoGoma`, con defecto); `core/Trama.kt` (`crudo`,
+  `cambiarRojoAzul`); `app/Hojas.kt` (nuevo: `PanelHojas`, `PanelGoma`); `app/Ajustes.kt` (`PanelAjustes` en
+  páginas, `PanelMenu` sin tipo de hoja ni vaciar); `app/Lapiz.kt` (`SeccionLapiz.armar(parte)`, M24);
+  `app/PantallaPlano.kt` (Goma con segundo toque, `panelHojas`, `agregarHoja`, `bMenu` = Ajustes en tableta,
+  `margenInferior`); `app/MainActivity.kt` (`irAHoja`); `app/Tramado.kt` (`completoCrudo`); `app/PlanoView.kt`
+  (`[Goma]`, paso 2b de `medir`). Pruebas: `Version214Test` (goma rápida, goma vacía avisa, trazo completo, prefs con
+  defecto, 0 % = mano alzada), `TramaTest.crudoIgualQueArgb`; `ReconocimientoMejoradoTest.cuartoEnDConCorreccionCero`
+  ahora usa 5 % (en 0 % ya no se corrige a propósito).
+- **Decisiones de Rafael (sus palabras):** «Se movió de lugar el escalímetro que dice 1m, ya no está en la esquina
+  inferior izquierda». «En menú estás repitiendo planta baja, planta alzado corte y ya está en un botón dedicado,
+  elimínalo y cámbialo a ajustes, y agrupa ajustes; vaciar hoja puede ir en borrador así como está lápiz, puedes meter
+  trim ahora en borrador. Creo que cota ver ocultar cotas, etc. igual lo estás repitiendo, vamos a organizar el menú
+  ajustes». «El botón que dice planta está bien planteado… pero estaría bien que pueda agregar planta alta… de una
+  forma práctica, entendible y profesional». «Checa si la corrección de trazo funciona, parece que siempre está muy
+  fuerte y nunca queda en 0 o mano alzada». «El borrador no siempre funciona a la primera».
+- **Interpretaciones mías sin confirmar:** los nombres de plantas y fachadas; que la planta nueva lleve calco de la
+  abierta; los tres modos de la goma y que «Recortar» sea el TRIM que pidió; que 0 % ignore también el Orto; que en el
+  celular el Menú se quede; que M24 vaya apagada.
+- **Lecciones:** antes de culpar al tramado, medir: el cálculo ya era barato y lo caro era la copia. Sin el renglón
+  `[Medir]` habríamos seguido optimizando la parte equivocada.
+- **Pruebas:** `:core:test` 132 pruebas, 0 fallas. APK viwoods y general compiladas y firmadas (certificado
+  a955066c…cb985e verificado con apksigner). Capturas Paparazzi en `/mnt/project-files/capturas/2.14/` (Ajustes,
+  Hojas, Goma, Dibujo). **Falta en la Viwoods:** la goma a la primera (mandar registro con `[Goma]` si falla), 0 % en
+  el deslizador, agregar Planta alta y cambiar entre hojas, y «Medir rendimiento» con el renglón 2b; si 2b ahorra
+  50 ms o más, prender M24 y volver a medir.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.14.apk`
+- **Pendiente para quien siga:** según 2b, prender M24 por defecto; luego R2/R3 (arrastre y toques por zonas).
 
 ### 2.13.1 · 2026-12-10 · versionCode 31 · rama claude/project-thread-iiub2f
 - **Qué cambió:** nueva prueba **«Medir rendimiento»** en Ajustes → Diagnóstico. En unos 10 s, con el plano abierto,

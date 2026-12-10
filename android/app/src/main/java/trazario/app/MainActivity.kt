@@ -99,6 +99,12 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         plano = null
     }
 
+    /** 2.14: cambiar de hoja dentro de la libreta: guarda la abierta y, ya guardada, abre la otra. */
+    override fun irAHoja(hid: String) {
+        val lid = plano?.libreta?.id ?: return
+        cerrarHoja { L.info(lid)?.let { abrirHoja(it, hid) } }
+    }
+
     override fun volver() {
         val lid = plano?.libreta?.id
         inicio.visibility = View.VISIBLE

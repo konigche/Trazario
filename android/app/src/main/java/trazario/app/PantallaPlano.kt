@@ -57,6 +57,8 @@ class PantallaPlano(
         /** Respaldo en la nube: elegir la carpeta (selector de Android) y respaldar una libreta. */
         fun elegirCarpetaRespaldo()
         fun respaldar(lid: String, manual: Boolean)
+        /** 2.14: guarda esta hoja y abre otra de la misma libreta (plantas, alzados y cortes desde el nombre de la hoja). */
+        fun irAHoja(hid: String)
     }
 
     companion object {
@@ -150,6 +152,8 @@ class PantallaPlano(
         for ((t, b) in herramientas) { b.alTocar = { pl.elegirHerramienta(t); actualizar() } }
         // 2.12: un segundo toque al Lápiz abre el grosor y la línea de referencia (como las herramientas de dibujo)
         herramientas[0].second.alTocar = { if (pl.tool == "pen" || popoverTipo == "muro") alternarPopover("muro") else { pl.elegirHerramienta("pen"); actualizar() } }
+        // 2.14: igual con la Goma: el segundo toque abre qué borra (por partes, recortar, trazo completo) y Vaciar la hoja
+        herramientas[2].second.alTocar = { if (pl.tool == "erase" || popoverTipo == "goma") alternarPopover("goma") else { pl.elegirHerramienta("erase"); actualizar() } }
         for (b in grosores) b.alTocar = {
             pl.elegirGrosor(b.th); grosorSesion = pl.curTh
             // en la lista agrupada, elegir cierra la lista (como un menú)
@@ -172,7 +176,9 @@ class PantallaPlano(
         bBuscar.alTocar = { alternarPopover("buscar") }
         bVista.alTocar = { alternarPopover("vista") }
         bExportar.alTocar = { alternarPopover("exportar") }
-        bMenu.alTocar = { alternarPopover("menu") }
+        // 2.14 (Rafael: el menú repetía lo que ya tiene botón): en tableta el último botón es Ajustes directo;
+        // en el celular sigue siendo el menú (ahí no caben Vista, Exportar ni el nombre de la hoja)
+        bMenu.alTocar = { alternarPopover(if (celular) "menu" else "ajustes") }
         val zOut = BotonIsla(ctx, "minus", "Alejar"); val fit = BotonIsla(ctx, "fit", "Encuadrar"); val zIn = BotonIsla(ctx, "plus", "Acercar")
         pZoom.addView(zOut); pZoom.addView(zIn); pZoom.addView(DivisorIsla(ctx, false)); pZoom.addView(fit)
         for (b in listOf(zOut, zIn, fit)) b.alMantener = { aviso.mostrar(b.etiqueta) }
@@ -245,6 +251,7 @@ class PantallaPlano(
     /** Nombre que dice el aviso al mantener presionado un botón de las islas. */
     private fun nombreDe(b: BotonIsla): String = when (b) {
         herramientas[0].second -> "Lápiz · toca otra vez para grosor y línea"
+        herramientas[2].second -> "Goma · toca otra vez para el modo y vaciar la hoja"
         bOrto -> if (pl.prefs.orto) "Orto encendido" else "Orto apagado"
         bGuia -> if (AjustesLapiz.ejeGuia) "Eje guía encendido" else "Eje guía apagado"
         bIman -> if (pl.prefs.iman) "Imán encendido" else "Imán apagado"
@@ -317,6 +324,8 @@ class PantallaPlano(
         pMenu.removeAllViews()
         pMenu.addView(bBuscar)
         if (!cel) { pMenu.addView(DivisorIsla(context, false)); pMenu.addView(bVista); pMenu.addView(bExportar) }
+        // 2.14: en tableta es Ajustes (engrane); en el celular, el menú
+        bMenu.icono = if (cel) "menu" else "ajustes"; bMenu.etiqueta = if (cel) "Menú" else "Ajustes"; bMenu.contentDescription = if (cel) "Menú: exportar, vista, hojas y ajustes" else "Ajustes"; bMenu.invalidate()
         pMenu.addView(bMenu)
         // (3) herramientas; 2.12: en tableta los modos (Orto, Eje guía, Imán) van al final del riel
         pTop.removeAllViews()
@@ -433,7 +442,10 @@ class PantallaPlano(
         cerrarPopover()
         val nombre = "${libreta.nombre} - ${hoja.nombre}"
         val v: View = when (tipo) {
-            "menu", "hoja", "vista", "exportar" -> PanelMenu(context, when (tipo) { "vista" -> "Vista"; "exportar" -> "Exportar"; else -> hoja.nombre }, "${libreta.nombre} · " + when (hoja.clase) { "alzado" -> "alzado"; "corte" -> "corte"; else -> "planta" },
+            "hoja" -> panelHojas()
+            "goma" -> PanelGoma(context, pl.prefs.modoGoma, alModo = { m -> pl.prefs.modoGoma = m; acciones.prefsCambiadas(pl.prefs) },
+                alVaciar = { cerrarYActualizar(); pl.hojaNueva(); actualizar() })
+            "menu", "vista", "exportar" -> PanelMenu(context, when (tipo) { "vista" -> "Vista"; "exportar" -> "Exportar"; else -> hoja.nombre }, "${libreta.nombre} · " + when (hoja.clase) { "alzado" -> "alzado"; "corte" -> "corte"; else -> "planta" },
                 Exportar.hayDwg, pl.elems.any { it.tipo == "nota" && it.foto.isNotEmpty() }, pl.prefs.cotas, pl.prefs.areas, pl.prefs.totales, nombreCalco(), hoja.clase,
                 alExportar = { f, compartir -> cerrarYActualizar(); acciones.exportar(pl, nombre, f, compartir) },
                 alPdf = { cerrarPopover(); alternarPopover("pdf") },
@@ -443,12 +455,11 @@ class PantallaPlano(
                 alTotales = { pl.prefs.totales = it; acciones.prefsCambiadas(pl.prefs); pl.render() },
                 alCalco = { cerrarPopover(); alternarPopover("calco") },
                 alEncuadrar = { cerrarYActualizar(); encuadrar() },
-                alClase = { c -> fijarClase(c) },
-                alVaciar = { cerrarYActualizar(); pl.hojaNueva(); actualizar() },
+                alHojas = { cerrarPopover(); alternarPopover("hoja") },
                 alAjustes = { cerrarPopover(); alternarPopover("ajustes") },
                 alCerrar = { cerrarYActualizar() },
-                secciones = when (tipo) { "hoja" -> setOf("hoja"); "vista" -> setOf("vista"); "exportar" -> setOf("exportar")
-                    else -> if (celular) setOf("exportar", "vista", "hoja", "app") else setOf("hoja", "app") })
+                secciones = when (tipo) { "vista" -> setOf("vista"); "exportar" -> setOf("exportar")
+                    else -> if (celular) setOf("exportar", "vista", "hoja", "app") else setOf("app") })
             "buscar" -> PanelBuscar(context, comandos(), comandosInicio(), alCerrar = { cerrarYActualizar() })
             "modos" -> PanelMuro(context, grosores, refs, arriba = filasModos())
             "ajustes" -> PanelAjustes(context, pl.prefs, plano.permitirViwoods || EnoteViwoods().disponible() || BuildConfig.FLAVOR == "viwoods", plano.estadoTinta,
@@ -463,7 +474,7 @@ class PantallaPlano(
                 respaldo = true, alCarpeta = { cerrarYActualizar(); acciones.elegirCarpetaRespaldo() },
                 alLapiz = { plano.ajustesLapizCambiados() }, alProbarLapiz = { abrirPruebaLapiz() }, alMedir = { abrirMedicion() },
                 alRespaldar = { cerrarYActualizar(); guardarAhora { acciones.respaldar(libreta.id, true) } },
-                alVolver = { cerrarPopover(); alternarPopover("menu") }, alCerrar = { cerrarYActualizar() }).also { panelAjustes = it }
+                alVolver = if (celular) ({ cerrarPopover(); alternarPopover("menu") }) else null, alCerrar = { cerrarYActualizar() }).also { panelAjustes = it }
             "biblioteca" -> PanelBiblioteca(context, pl.clase, if (pl.clase == "planta") pl.espacioDelLocal() else null,
                 alElegir = { que -> cerrarPopover(); pl.prepararColocar(que); actualizar() }, alCerrar = { cerrarYActualizar() })
             "grosor" -> PanelMuro(context, grosores, null)
@@ -488,8 +499,31 @@ class PantallaPlano(
         }
         popover = v; popoverTipo = tipo; pl.popVisible = true
         addView(v, childCount - 1)
-        Animar.aparecer(v, if (tipo in setOf("vanos", "local", "mas", "grosor", "muro") || (celular && tipo != "hoja")) 14f else -10f)
+        Animar.aparecer(v, if (tipo in setOf("vanos", "local", "mas", "grosor", "muro", "goma") || (celular && tipo != "hoja")) 14f else -10f)
         actualizar()
+    }
+
+    /** 2.14: las hojas de la libreta por tipo; cambiar de hoja y agregar planta, alzado o corte. */
+    private fun panelHojas(): View {
+        val info = libretas.info(libreta.id) ?: libreta
+        // el tipo de esta hoja puede no estar guardado aún: se muestra el de la pantalla
+        val vista = info.copy(hojas = info.hojas.map { if (it.id == hoja.id) it.copy(nombre = hoja.nombre, clase = hoja.clase) else it })
+        return PanelHojas(context, vista, hoja.id, hoja.clase,
+            alAbrir = { hid -> cerrarPopover(); acciones.irAHoja(hid) },
+            alAgregar = { nombre, clase -> cerrarPopover(); agregarHoja(vista, nombre, clase) },
+            alClase = { c -> fijarClase(c); cerrarPopover(); alternarPopover("hoja") },
+            alCerrar = { cerrarYActualizar() })
+    }
+
+    /** Crea la hoja y la abre. Una planta nueva lleva de calco la planta abierta (o la primera), para dibujar encima. */
+    private fun agregarHoja(info: Libretas.InfoLibreta, nombre: String, clase: String) {
+        try {
+            val nueva = libretas.crearHoja(libreta.id, nombre, clase)
+            val base = if (clase != "planta") null else if (hoja.clase == "planta") hoja.id else info.hojas.firstOrNull { it.clase == "planta" }?.id
+            if (base != null) { val h = libretas.cargarHoja(libreta.id, nueva.id); h.calco = base; libretas.guardarHoja(libreta.id, h) }
+            Registro.log("Hoja nueva: $nombre ($clase)" + (if (base != null) ", con calco" else ""))
+            acciones.irAHoja(nueva.id)
+        } catch (e: Exception) { Registro.log("Agregar hoja falló: $e"); aviso.mostrar("No se pudo agregar la hoja") }
     }
 
     /** Celular: Orto, Eje guía e Imán arriba de la tarjeta de grosor. */
@@ -533,6 +567,7 @@ class PantallaPlano(
         c("Cotas", if (pl.prefs.cotas) "Visibles · toca para ocultar" else "Ocultas · toca para mostrar", "cotas", "medidas") { pl.alternarCotas() }
         c("Áreas", if (pl.prefs.areas) "Visibles · toca para ocultar" else "Ocultas · toca para mostrar", "local", "m2 superficie") { pl.alternarAreas() }
         c("Calco de otra hoja", "Vista", "calco", "fondo") { alternarPopover("calco") }
+        c("Hojas y plantas", "Agregar planta alta, alzado o corte", "planta", "nivel piso hoja nueva") { alternarPopover("hoja") }
         c("Hoja de planta", "Tipo de hoja", "planta") { fijarClase("planta") }
         c("Hoja de alzado", "Tipo de hoja", "fachada") { fijarClase("alzado") }
         c("Hoja de corte", "Tipo de hoja", "cortehoja", "seccion") { fijarClase("corte") }
@@ -693,9 +728,10 @@ class PantallaPlano(
         zoomArriba = false
         val filaAbajo = if (celular) pTop.measuredHeight else pZoom.measuredHeight
         topeFila = H - dp(12) - filaAbajo
-        // la escala gráfica va arriba de la fila de abajo (y de la barra de lo elegido en el celular)
+        // la escala gráfica: en tableta va en la esquina de abajo a la izquierda (ahí no hay islas; 2.14, Rafael: «ya no
+        // está en la esquina inferior izquierda»); en el celular, arriba de la barra de herramientas y de la de lo elegido
         // (siempre con lugar para la barra de lo elegido: así no hay que repintar el plano cuando aparece)
-        pl.margenInferior = (dp(12) + filaAbajo + dp(8 + 62)) / Estilo.densidad.toDouble()
+        pl.margenInferior = if (celular) (dp(12) + filaAbajo + dp(8 + 62)) / Estilo.densidad.toDouble() else 0.0
         barra.anchoMax = if (celular) W - dp(16) else W - 2 * (pTop.measuredWidth + dp(20))
         barra.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.AT_MOST), 0)
         teclado.measure(0, 0)
@@ -704,7 +740,7 @@ class PantallaPlano(
         topeAbajo = if (celular) H - dp(12) - pTop.measuredHeight - (if (barra.visibility == VISIBLE) barra.measuredHeight + dp(8) else 0) - dp(8)
             else H - dp(12)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "buscar" -> 420; else -> 380 }
+            val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "goma" -> 340; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "buscar" -> 420; else -> 380 }
             val anchoPx = if (celular && popoverTipo != "muro" && popoverTipo != "grosor") W - dp(16) else Math.min(dp(ancho), W - dp(24))
             val altoMax = if (celular) topeAbajo - topeArriba else if (popoverTipo in setOf("vanos", "local", "mas", "grosor", "muro")) topeFila - dp(160) else topeAbajo - topeArriba
             val exacto = !(popoverTipo == "muro" || popoverTipo == "grosor")
@@ -755,6 +791,7 @@ class PantallaPlano(
                 // grosor y referencia salen arriba de los modos, sobre su botón
                 // grosor y línea salen a un lado del riel, a la altura del Lápiz
                 "muro", "grosor" -> pon(p, pTop.right + dp(8), (pTop.top + herramientas[0].second.top).coerceIn(topeArriba, Math.max(topeArriba, H - m - ph)))
+                "goma" -> pon(p, pTop.right + dp(8), (pTop.top + herramientas[2].second.top).coerceIn(topeArriba, Math.max(topeArriba, H - m - ph)))
                 // la biblioteca sale a un lado del riel, a la altura de su botón
                 "biblioteca" -> pon(p, pTop.right + dp(8), (pTop.top + bBiblioteca.top - dp(40)).coerceIn(topeArriba, Math.max(topeArriba, topeAbajo - ph)))
                 // los menús de lo elegido salen arriba de su barra

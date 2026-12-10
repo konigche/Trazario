@@ -27,6 +27,13 @@ object Tramado {
     fun aplicar(b: Bitmap, zonas: List<android.graphics.Rect>): Double {
         val t0 = System.nanoTime()
         val paralelo = AjustesLapiz.tramaNucleos
+        // M24 (2.14): si lo que cambió es más de la mitad de la pantalla, se copia todo el bitmap de un jalón (memoria
+        // cruda) en vez de píxel por píxel con conversión. La medición de 2.13.1 dio ~90 ms de copia contra ~6 ms de cálculo.
+        if (AjustesLapiz.copiaRapida && b.config == Bitmap.Config.ARGB_8888) {
+            var area = 0L
+            for (z in zonas) { val q = android.graphics.Rect(z); if (q.intersect(0, 0, b.width, b.height)) area += q.width().toLong() * q.height() }
+            if (area * 2 >= b.width.toLong() * b.height) { completoCrudo(b, paralelo); return (System.nanoTime() - t0) / 1e6 }
+        }
         for (z0 in zonas) {
             val z = android.graphics.Rect(z0)
             if (!z.intersect(0, 0, b.width, b.height)) continue
@@ -37,5 +44,16 @@ object Tramado {
             b.setPixels(px, 0, w, z.left, z.top, w, h)
         }
         return (System.nanoTime() - t0) / 1e6
+    }
+
+    private var crudo: IntArray? = null
+    /** M24: todo el bitmap en crudo (copyPixelsToBuffer/FromBuffer, sin conversión de color). Mismo dibujo (`TramaTest`). */
+    fun completoCrudo(b: Bitmap, paralelo: Boolean = AjustesLapiz.tramaNucleos) {
+        val n = b.width * b.height
+        var px = crudo; if (px == null || px.size != n) { px = IntArray(n); crudo = px }
+        val ib = java.nio.IntBuffer.wrap(px)
+        b.copyPixelsToBuffer(ib)
+        if (paralelo) trazario.core.Trama.paralelo(px, b.width, b.height, 0, 0, crudo = true) else trazario.core.Trama.renglones(px, b.width, 0, 0, 0, b.height, crudo = true)
+        ib.rewind(); b.copyPixelsFromBuffer(ib)
     }
 }
