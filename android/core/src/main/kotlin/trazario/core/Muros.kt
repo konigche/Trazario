@@ -21,10 +21,12 @@ fun ladoInterior(s: Forma): Int {
 /** Desplazamiento del eje del muro respecto a la línea dibujada, por lado (en unidades de la normal izquierda). */
 fun ejes(s: Forma): DoubleArray {
     val m = segN(s); val o = DoubleArray(m)
-    if (s.refs.all { it == "c" }) return o
+    if (s.refs.all { it == "c" } && s.desfs.all { it == 0.0 } && s.usos.none { it == "barra" }) return o
     val si = ladoInterior(s)
     for (i in 0 until m) { val t = thAt(s, i)
-        o[i] = when (s.ref(i)) { "i" -> -si * t / 2; "e" -> si * t / 2; else -> 0.0 } }
+        // 2.18: una barra empieza a [desf] de la línea dibujada y crece hacia adentro (con desfase negativo, hacia afuera)
+        o[i] = if (s.uso(i) == "barra") (if (si == 0) 1 else si) * (s.desf(i) + t / 2)
+            else when (s.ref(i)) { "i" -> -si * t / 2; "e" -> si * t / 2; else -> 0.0 } }
     return o
 }
 

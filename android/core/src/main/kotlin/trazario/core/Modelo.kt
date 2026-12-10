@@ -9,7 +9,16 @@ package trazario.core
 data class Vano(
     val lado: Int, val d: Double, val ancho: Double, val tipo: String,
     val abre: Int = 1, val mano: Int = 1, val alfeizar: Double = 0.0, val dintel: Double = 0.0,
+    /** 2.18: hojas de una corrediza (0 = 2, lo de siempre). */
+    val hojas: Int = 0,
+    /** 2.18: bit 1 = sin antepecho (llega al piso), bit 2 = sin cerramiento (llega al techo). */
+    val flags: Int = 0,
 ) {
+    /** 2.18: «antepecho» es la altura del alféizar; «cerramiento» la del dintel (Rafael los nombra así en obra). */
+    val sinAntepecho get() = flags and 1 != 0
+    val sinCerramiento get() = flags and 2 != 0
+    val nHojas get() = if (hojas > 0) hojas else 2
+
     companion object {
         /** Tipos, en el orden del menú: clave, nombre y ancho por defecto. */
         val TIPOS = listOf(
@@ -76,22 +85,56 @@ class Forma(
     var mano: MutableList<Pt> = mutableListOf()
     var manoIdx: MutableList<Int> = mutableListOf()
 
+    /**
+     * 2.18, por lado: uso ("" muro, "bajo" muro bajo, "barra", y en un trazo cerrado "isla", "mesa" o "columna"), altura
+     * en m (0 = la del local o 2.50) y desfase de la cara cercana de una barra desde la línea dibujada (m). Vacías = muro
+     * normal (los archivos viejos y los trazos nuevos). Pueden ser más cortas que los lados: se leen con [uso], [alt], [desf].
+     */
+    var usos: MutableList<String> = mutableListOf()
+    var alts: MutableList<Double> = mutableListOf()
+    var desfs: MutableList<Double> = mutableListOf()
+    fun uso(i: Int) = usos.getOrNull(i) ?: ""
+    fun alt(i: Int) = alts.getOrNull(i) ?: 0.0
+    fun desf(i: Int) = desfs.getOrNull(i) ?: 0.0
+    fun tieneExtras() = usos.any { it.isNotEmpty() } || alts.any { it != 0.0 } || desfs.any { it != 0.0 }
+    /** Todo el trazo es un objeto (isla, mesa, columna): no es muro ni forma cuartos. */
+    val esObjeto get() = closed && usos.isNotEmpty() && (0 until pts.size).all { uso(it) in Forma.OBJETOS }
+    /** Las listas por lado con al menos [m] renglones (lo que falta es muro normal). */
+    fun extrasA(m: Int) { while (usos.size < m) usos.add(""); while (alts.size < m) alts.add(0.0); while (desfs.size < m) desfs.add(0.0) }
+    /** El lado j se partió en dos (j y j+1): el nuevo hereda lo del j. */
+    fun extrasInsertar(j: Int) { if (!tieneExtras()) return; extrasA(j + 1); usos.add(j + 1, usos[j]); alts.add(j + 1, alts[j]); desfs.add(j + 1, desfs[j]) }
+    fun extrasQuitar(j: Int) { if (j < usos.size) usos.removeAt(j); if (j < alts.size) alts.removeAt(j); if (j < desfs.size) desfs.removeAt(j) }
+    /** Reordena las listas por lado como [orden] (índices viejos), si hay algo que reordenar. */
+    fun extrasReordenar(m: Int, orden: List<Int>) { if (!tieneExtras()) return; extrasA(m)
+        val u = orden.map { usos[it] }; val a = orden.map { alts[it] }; val d = orden.map { desfs[it] }
+        usos = u.toMutableList(); alts = a.toMutableList(); desfs = d.toMutableList() }
+    fun copiarExtras(de: Forma) { usos = de.usos.toMutableList(); alts = de.alts.toMutableList(); desfs = de.desfs.toMutableList() }
+
     /** Copia profunda, como JSON.parse(JSON.stringify(s)): -0 pasa a 0. */
     fun copia(): Forma = Forma(id, closed, pts.map { Pt(z(it.x), z(it.y)) }.toMutableList(),
         bulge.map { z(it) }.toMutableList(), ths.map { z(it) }.toMutableList(), fixed.toMutableList(), z(seed),
         att.map { it.copy(t = it.t?.let(::z)) }.toMutableList(), refs.toMutableList(), cara, nombre, z(altura), vanos.toMutableList())
-        .also { it.libre = libre; it.suelto = suelto; it.mano = mano.toMutableList(); it.manoIdx = manoIdx.toMutableList() }
+        .also { it.libre = libre; it.suelto = suelto; it.mano = mano.toMutableList(); it.manoIdx = manoIdx.toMutableList(); it.copiarExtras(this) }
 
     fun ref(i: Int) = refs.getOrNull(i) ?: "c"
 
     override fun equals(other: Any?): Boolean = other is Forma && id == other.id && closed == other.closed &&
         pts == other.pts && bulge == other.bulge && ths == other.ths && fixed == other.fixed && seed == other.seed && att == other.att &&
         refs == other.refs && cara == other.cara && nombre == other.nombre && altura == other.altura && vanos == other.vanos &&
-        libre == other.libre && suelto == other.suelto
+        libre == other.libre && suelto == other.suelto && usos == other.usos && alts == other.alts && desfs == other.desfs
     override fun hashCode(): Int = id
     override fun toString() = "Forma(id=$id, closed=$closed, pts=$pts, bulge=$bulge, ths=$ths, fixed=$fixed, att=$att)"
 
-    private companion object { fun z(v: Double) = if (v == 0.0) 0.0 else v }
+    companion object {
+        private fun z(v: Double) = if (v == 0.0) 0.0 else v
+        /** Usos de un trazo cerrado entero (no son muro). */
+        val OBJETOS = setOf("isla", "mesa", "columna")
+        /** Usos que se pueden elegir, con su nombre. */
+        val USOS = listOf("" to "Muro", "bajo" to "Muro bajo", "barra" to "Barra", "isla" to "Isla", "mesa" to "Mesa", "columna" to "Columna")
+        fun nombreUso(u: String) = USOS.firstOrNull { it.first == u }?.second ?: "Muro"
+        /** Altura por defecto de cada uso (m). */
+        fun alturaUso(u: String) = when (u) { "bajo" -> 1.00; "barra" -> .90; "isla" -> .90; "mesa" -> .75; else -> 0.0 }
+    }
 }
 
 /** Vista: pantalla = mundo·z + (x, y), en px CSS (dp en Android). */

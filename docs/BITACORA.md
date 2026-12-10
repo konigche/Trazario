@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.17.1** (versionCode 37, rama `claude/project-thread-iiub2f`, 2026-12-10): la 2.17 más el «vigía de trabas» (anota en el registro en qué se atora la pantalla y por qué se cerró la app la vez anterior), el arreglo del menú que se abría a media línea con la palma quieta, y el gasto de batería por sesión en el registro. 2.17 (corte y fachada desde la planta, trazo doble) abajo. Sigue 2.18 (ventanas y puertas completas, mover y dividir muros, convertir formas).
+**Última versión: 2.18** (versionCode 38, rama `claude/project-thread-iiub2f`, 2026-12-10): ventanas con antepecho, cerramiento y hojas; altura de puerta a la vista («Medidas y alturas»); convertir un trazo o un lado en muro bajo, barra, isla, mesa o columna; dividir y mover un muro entero; botón Corte en el riel y corte y fachada al principio de Hojas. Sin cambios en el lápiz ni en la tinta. 2.17.1 (vigía de trabas y batería) abajo. Siguen 2.19 (escaleras) y 2.20 (reconocimiento de formas).
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.17.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.18 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,68 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.18 · 2026-12-10 · versionCode 38 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Ventanas:** «Alféizar» ahora se llama **Antepecho** (del piso a donde empieza la ventana) y «Dintel» se llama
+     **Cerramiento** en ventanas (del piso a donde acaba; arriba de eso hay muro hasta el techo). Escribir **0** en
+     cualquiera de los dos = no tiene (la ventana llega al piso o al techo); se respeta en el corte, la fachada y en
+     Áreas y muros. Las corredizas (puerta y ventana) tienen **Hojas** (1 a 12; antes siempre 2) y en la planta se ven
+     sus hojas en rieles alternados.
+  2. **Puertas:** el botón «Medidas» de puertas y ventanas ahora dice **«Medidas y alturas»** (la altura de la puerta ya
+     existía ahí, escondida).
+  3. **Convertir** (barra de lo elegido): Muro, **Muro bajo** (sin rayado, con su altura; 1.00 m), **Barra** (ancho,
+     altura .90 y a qué distancia de la línea empieza; crece hacia dentro desde la línea dibujada, con desfase negativo
+     hacia fuera), y si el trazo es cerrado **Isla** (.90), **Mesa** (.75) o **Columna**. Con «Solo este muro» se
+     convierte solo ese lado. Isla, mesa y columna no cuentan como cuarto ni salen en el corte o la fachada; la barra
+     no cuenta como muro en Áreas y muros. Al convertir sale el teclado de su altura.
+  4. **Columna** directa: una forma cerrada chica (≤ 1.20 m por lado) muestra «Columna» en la barra (elemento
+     estructural, relleno negro).
+  5. **Dividir** un muro donde se tocó (o a la mitad): cada parte con su grosor, altura y uso.
+  6. **Mover** un muro entero: «Mover» abre el teclado (+/− con el sentido escrito en el título) o, con el muro elegido
+     con «Solo este muro», se arrastra con el lápiz o el dedo. Los muros vecinos rectos se alargan o acortan para
+     seguirlo; al arrastrar se pega a los vértices de otros trazos y a los ejes (alinear a un eje).
+  7. **Altura** del lado o del trazo (y grosor/ancho y desfase de la barra) desde la barra.
+  8. **Corte y fachada a la vista:** botón **Corte** en el riel (tableta, en planta). Hojas abre con «Corte y fachada de
+     esta planta»: Trazar una línea de corte, Sacar un corte de la planta (si hay líneas), Sacar una fachada de la planta.
+     Agregar corte sin líneas ofrece trazarla. Al poner una línea de corte, el aviso dice «toca “Dibujar corte”».
+  9. **Revisión de herramientas escondidas:** las nuevas salen en la barra, en «Más», en el menú al mantener y en
+     Buscar (Convertir, Mover un muro entero, Dividir un muro). Lo que seguía escondido: la altura de la puerta (ahora
+     «Medidas y alturas») y el corte (solo en Biblioteca → Anotar; ahora riel y Hojas).
+  10. El control de pestañas del teclado da a cada opción el ancho de su texto cuando no caben iguales (Ancho ·
+      Posición · Antepecho · Cerramiento · Hojas se enciman si no).
+- **Dónde:** `core/Modelo.kt` (`Vano.hojas/flags`, `Forma.usos/alts/desfs`, `Forma.OBJETOS/USOS/alturaUso`),
+  `core/Formato.kt` (campos nuevos solo si no están vacíos, leídos con valor por defecto), `core/Muros.kt` (`ejes`: la
+  barra), `core/Plano.kt` (bloque «2.18» al final: `convertir`, `medirUso`, `dividirLado`, `moverLadoGeo`,
+  `medirMover`, `empezarLado/arrastrarLado`, `pintarUsos`; `hojasCorredizas`; campos alf/din/hoj; `estadoUi` con
+  `usoSel/cerrado/chico/ladoRecto`; aviso del corte en `ponerLineal`), `core/Proyeccion.kt` (`alturaLado`, sin
+  objetos, banderas), `core/Cuantificacion.kt`, `app/PantallaPlano.kt` (botones aConvertir/aColumna/aMover/aDividir/
+  aAltura, popover «convertir», bCorte en el riel, Buscar), `app/Hojas.kt` (sección de corte y fachada),
+  `app/Estilo.kt` (iconos convertir, dividir, mover, columna, altura), `app/Controles.kt` (`Segmentado.bordes`).
+- **Decisiones de Rafael:** «A la ventana… cerramiento si tiene, antepecho si tiene… si es corrediza, de cuántas hojas»;
+  «veo que tiene alfeizar y dintel no sé si es lo mismo, si sí cámbiale el nombre» (le expliqué que no son lo mismo y
+  se renombraron a Antepecho y Cerramiento); «que pueda dividir el muro… quizás uno sea barra… con altura y medidas de
+  anchura y dónde empieza a partir del eje»; «un cuadrado pequeño… opción de elemento estructural»; «mover esa línea
+  sin tener que estar moviendo los vértices uno por uno. Si está unida a otros que se adapten»; «jamás vi cómo agregar
+  una línea de corte o fachada»; «todo super fácil… sin estar rebuscando».
+- **Interpretaciones mías sin confirmar:** la barra crece hacia dentro desde la línea dibujada (el desfase la recorre);
+  alturas por defecto muro bajo 1.00, barra .90, isla .90, mesa .75; la barra no cuenta en el área de muros pero sí
+  recorta el cuarto; isla, mesa y columna fuera de cuartos y de corte/fachada; corrediza sin dato = 2 hojas; «chica»
+  para Columna = ≤ 1.20 m; Mover y Dividir toman el lado tocado aunque esté elegido todo el trazo; botón Corte solo en
+  tableta (en celular: Hojas, Biblioteca → Anotar y Buscar); con un lado elegido («Solo este muro»), el lápiz puesto sobre
+  ese lado lo arrastra en vez de empezar un trazo (lejos de sus vértices).
+- **Lecciones:** `segPts` da 2 puntos en un lado recto: para la etiqueta a media pared hay que calcular el punto medio.
+  Tocar un lado ya elegido lo suelta (las pruebas no deben volver a tocarlo). Maven Central puede dar 429: compilar
+  siempre con `-Ptrazario.espejo=true` (también para Paparazzi).
+- **Pruebas:** `:core:test` 154 pruebas, 0 fallas (nuevo `Version218Test`: barra/isla/columna y cuartos, dividir y muro
+  bajo, mover un lado entero con el teclado y con el lápiz, ventana con antepecho/cerramiento/hojas). Capturas
+  Paparazzi nuevas t31–t35 (muro elegido, Convertir, cocina con barra/isla/columna, Hojas, teclado de ventana)
+  revisadas. APK firmadas y verificadas (a955066c…cb985e). Falta en la Viwoods: convertir, mover y dividir con el
+  lápiz; ver que el arrastre de un muro no se sienta lento.
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.18.apk
+- **Pendiente para quien siga:** el registro de 2.17.1/2.18 con `[Vigía]` (traba con muebles; si el arreglo toca la
+  tinta, solo y con M26). 2.19 escaleras fáciles con uso bajo la escalera (baño, bodega, cava). 2.20 reconocimiento de
+  formas (cuadros chicos salen círculo) con «Volver geometría» y lista de formas parecidas, con interruptor.
 
 ### 2.17.1 · 2026-12-10 · versionCode 37 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

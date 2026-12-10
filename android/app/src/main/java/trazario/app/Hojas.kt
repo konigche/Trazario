@@ -19,7 +19,9 @@ class PanelHojas(ctx: Context, private val libreta: Libretas.InfoLibreta, privat
                  private val alAbrir: (String) -> Unit, private val alAgregar: (nombre: String, clase: String, copiar: Boolean) -> Unit,
                  private val alClase: (String) -> Unit, private val alCerrar: () -> Unit,
                  /** 2.17: letras de las líneas de corte que hay en la planta (para dibujar el corte desde ella). */
-                 private val cortes: List<String> = emptyList()) : Tarjeta(ctx) {
+                 private val cortes: List<String> = emptyList(),
+                 /** 2.18: trazar una línea de corte en esta planta (null si la hoja abierta no es planta). */
+                 private val alTrazarCorte: (() -> Unit)? = null) : Tarjeta(ctx) {
     companion object {
         val PLANTAS = listOf("Planta baja", "Planta alta", "Segundo nivel", "Tercer nivel", "Cuarto nivel", "Azotea", "Sótano", "Mezzanine")
         val ALZADOS = listOf("Fachada principal", "Fachada posterior", "Fachada lateral derecha", "Fachada lateral izquierda")
@@ -44,6 +46,14 @@ class PanelHojas(ctx: Context, private val libreta: Libretas.InfoLibreta, privat
     }
 
     private fun lista(): Unit = armar("Hojas", libreta.nombre, null) { col ->
+        // 2.18 (Rafael: «jamás vi cómo agregar una línea de corte o fachada»): lo primero que se ve
+        val nombres0 = libreta.hojas.map { it.nombre }.toSet()
+        if (claseActual == "planta") {
+            col.addView(Ui.titulo(context, "Corte y fachada de esta planta"))
+            col.addView(Ui.filaNav(context, "corte", "Trazar una línea de corte", if (cortes.isEmpty()) "Con el lápiz, de un extremo al otro; luego «Dibujar corte»" else "Ya hay ${cortes.size} · traza otra", false) { alTrazarCorte?.invoke() })
+            if (cortes.isNotEmpty()) col.addView(Ui.filaNav(context, "cortehoja", "Sacar un corte de la planta", "Se dibuja solo: " + cortes.joinToString(", ") { "$it-$it′" }, true) { elegirCorte(nombres0) })
+            col.addView(Ui.filaNav(context, "fachada", "Sacar una fachada de la planta", "Principal, posterior o laterales · se dibuja sola", true) { desdePlanta = true; elegir("Agregar alzado", ALZADOS, nombres0, "alzado") })
+        }
         val grupos = listOf(Triple("planta", "Plantas", "planta"), Triple("alzado", "Alzados", "fachada"), Triple("corte", "Cortes", "cortehoja"))
         for ((clase, titulo, icono) in grupos) {
             col.addView(Ui.titulo(context, titulo))
@@ -75,8 +85,11 @@ class PanelHojas(ctx: Context, private val libreta: Libretas.InfoLibreta, privat
         col.addView(Ui.titulo(context, "En blanco"))
         val enBlanco = siguienteCorte(nombres + cortes.map { "Corte $it-$it′" })
         col.addView(Ui.filaNav(context, "cortehoja", enBlanco, "Para dibujarlo a mano", false) { alAgregar(enBlanco, "corte", false) })
-        if (cortes.isEmpty()) col.addView(Ui.texto(context, "Para sacarlo de la planta, traza antes una línea de corte en ella (Biblioteca → Anotar → Línea de corte).", 12.5f, Estilo.G1).apply {
-            setLineSpacing(0f, 1.25f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(8), dp(18), dp(6)) } })
+        if (cortes.isEmpty()) {
+            if (alTrazarCorte != null) { col.addView(Ui.titulo(context, "Desde la planta"))
+                col.addView(Ui.filaNav(context, "corte", "Trazar una línea de corte", "Luego tócala y «Dibujar corte»: se dibuja solo", false) { alTrazarCorte.invoke() }) }
+            else col.addView(Ui.texto(context, "Para sacarlo de la planta, abre la planta y traza una línea de corte (botón Corte del riel, o Biblioteca → Anotar).", 12.5f, Estilo.G1).apply {
+                setLineSpacing(0f, 1.25f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(8), dp(18), dp(6)) } }) }
     }
 
     private fun elegir(titulo: String, opciones: List<String>, nombres: Set<String>, clase: String): Unit = armar(titulo, null, { lista() }) { col ->

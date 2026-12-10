@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import trazario.app.Estilo.dp
+import trazario.core.Forma
 import trazario.core.Formato
 import trazario.core.Js
 import trazario.core.Libretas
@@ -82,6 +83,8 @@ class PantallaPlano(
     private val herramientas = listOf("pen" to BotonIsla(ctx, "pen", "Lápiz"), "pan" to BotonIsla(ctx, "hand", "Mano", "Mover el plano"), "erase" to BotonIsla(ctx, "erase", "Goma", "Borrador"))
     private val bNota = BotonIsla(ctx, "nota", "Nota", "Poner una nota o foto")
     private val bEje = BotonIsla(ctx, "eje", "Eje", "Trazar un eje")
+    /** 2.18: la línea de corte a la vista en el riel (en planta, tableta). */
+    private val bCorte = BotonIsla(ctx, "corte", "Corte", "Trazar una línea de corte")
     /** Celular: abre Orto, Eje guía, Imán, grosor y referencia en una tarjeta. */
     private val bModos = BotonIsla(ctx, "sliders", "Modos", "Orto, eje guía, imán y grosor")
     // (4) modos: interruptores a la vista
@@ -116,7 +119,7 @@ class PantallaPlano(
     private val aVano = BotonAccion(ctx, "puerta", "Vanos")
     private val aLocal = BotonAccion(ctx, "local", "Local")
     private val aCara = BotonAccion(ctx, "cara", "Cara")
-    private val aMedidas = BotonAccion(ctx, "regla", "Medidas")
+    private val aMedidas = BotonAccion(ctx, "regla", "Medidas y alturas")
     private val aAbatir = BotonAccion(ctx, "abatir", "Abatir")
     private val aMano = BotonAccion(ctx, "mano", "Bisagra")
     private val aEditar = BotonAccion(ctx, "lapiz", "Editar")
@@ -132,6 +135,12 @@ class PantallaPlano(
     private val aCorregir = BotonAccion(ctx, "corregir", "Corregir")
     /** 2.17: con una línea de corte elegida en planta, dibuja su hoja de corte. */
     private val aDibujarCorte = BotonAccion(ctx, "cortehoja", "Dibujar corte")
+    /** 2.18: muro bajo, barra, isla, mesa o columna; dividir y mover un muro entero; altura del lado o del objeto. */
+    private val aConvertir = BotonAccion(ctx, "convertir", "Convertir")
+    private val aDividir = BotonAccion(ctx, "dividir", "Dividir")
+    private val aMover = BotonAccion(ctx, "mover", "Mover")
+    private val aAltura = BotonAccion(ctx, "altura", "Altura")
+    private val aColumna = BotonAccion(ctx, "columna", "Columna")
     private val aTipoVano = BotonAccion(ctx, "puerta", "Cambiar")
     private val aGrosor = BotonAccion(ctx, "grosor", "Grosor")
     private val aBorrar = BotonAccion(ctx, "trash", "Borrar", peligro = true)
@@ -139,7 +148,7 @@ class PantallaPlano(
     private var ctxPos: Pair<Int, Int>? = null
     /** Las acciones de la barra de lo elegido que aplican ahora (visibles o mandadas a «Más»). */
     private fun accionesBarra(): List<BotonAccion> = listOf(aVano, aLocal, aCara, aMedidas, aAbatir, aMano, aEditar, aFoto, aGirar, aDuplicar,
-        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aGrosor, aTipoVano, aSeparar, aDibujarCorte, aBorrar).filter { it.visibility == VISIBLE }
+        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aConvertir, aColumna, aMover, aDividir, aAltura, aGrosor, aTipoVano, aSeparar, aDibujarCorte, aBorrar).filter { it.visibility == VISIBLE }
     /** Capa a pantalla completa (diálogo de nombre); el lápiz no dibuja debajo. */
     private var capa: View? = null
     // teclado, paneles, aviso
@@ -178,6 +187,7 @@ class PantallaPlano(
         bGrosor.alTocar = { alternarPopover("grosor") }
         bBiblioteca.alTocar = { if (pl.colocando != null && popoverTipo != "biblioteca") { pl.prepararColocar(null) }; alternarPopover("biblioteca") }
         bNota.alTocar = { cerrarPopover(); pl.prepararColocar(if (pl.colocando == "nota") null else "nota"); actualizar() }
+        bCorte.alTocar = { cerrarPopover(); pl.prepararColocar(if (pl.colocando == "corte") null else "corte"); actualizar() }
         bEje.alTocar = { cerrarPopover(); val q = queEje(); pl.prepararColocar(if (pl.colocando == q) null else q); actualizar() }
         bModos.alTocar = { alternarPopover("modos") }
         bOrto.alTocar = { alternarOrto() }
@@ -202,7 +212,8 @@ class PantallaPlano(
         barra.agregar(aMedidas, 95); barra.agregar(aAbatir, 60); barra.agregar(aMano, 55)
         barra.agregar(aEditar, 95); barra.agregar(aFoto, 70); barra.agregar(aGirar, 60); barra.agregar(aDuplicar, 65)
         barra.agregar(aAlargar, 80); barra.agregar(aRedondear, 80); barra.agregar(aEsquina, 82); barra.agregar(aDiagonal, 75)
-        barra.agregar(aCorregir, 92); barra.agregar(aGrosor, 70); barra.agregar(aTipoVano, 88); barra.agregar(aSeparar, 86); barra.agregar(aDibujarCorte, 94)
+        barra.agregar(aCorregir, 92); barra.agregar(aConvertir, 89); barra.agregar(aColumna, 91); barra.agregar(aMover, 87); barra.agregar(aDividir, 78); barra.agregar(aAltura, 84)
+        barra.agregar(aGrosor, 70); barra.agregar(aTipoVano, 88); barra.agregar(aSeparar, 86); barra.agregar(aDibujarCorte, 94)
         barra.agregar(aBorrar, 100)
         barra.mas.alTocar = { alternarPopover("mas") }
         barra.cerrar.alTocar = { cerrarPopover(); pl.quitarSeleccion(); actualizar() }
@@ -223,6 +234,11 @@ class PantallaPlano(
                 if (accionesBarra().isNotEmpty()) alternarPopover("contexto") } }
         aCorregir.alTocar = { cerrarPopover(); pl.corregirLibre(); actualizar() }
         aDibujarCorte.alTocar = { cerrarPopover(); dibujarCorte() }
+        aConvertir.alTocar = { alternarPopover("convertir") }
+        aColumna.alTocar = { cerrarPopover(); pl.convertir("columna"); actualizar() }
+        aMover.alTocar = { cerrarPopover(); pl.medirMover(); actualizar() }
+        aDividir.alTocar = { cerrarPopover(); pl.dividirLado(); actualizar() }
+        aAltura.alTocar = { cerrarPopover(); pl.medirUso(); actualizar() }
         aTipoVano.alTocar = { alternarPopover("tipovano") }
         aGrosor.alTocar = { alternarPopover("grosor") }
         aRedondear.alTocar = { pl.pedirRadio(); actualizar() }
@@ -336,7 +352,7 @@ class PantallaPlano(
         celular = cel
         if (cambio) { val i = indexOfChild(pTop); removeView(pTop); pTop = Isla(context, vertical = !cel); if (i >= 0) addView(pTop, i) }
         val lado = if (cel) 52 else 64
-        for (b in listOf(bLibreta, bDeshacer, bRehacer, bBuscar, bVista, bExportar, bMenu, bBiblioteca, bNota, bEje, bModos, bOrto, bGuia, bIman) + herramientas.map { it.second }) b.lado = lado
+        for (b in listOf(bLibreta, bDeshacer, bRehacer, bBuscar, bVista, bExportar, bMenu, bBiblioteca, bNota, bEje, bCorte, bModos, bOrto, bGuia, bIman) + herramientas.map { it.second }) b.lado = lado
         for (i in 0 until pZoom.childCount) (pZoom.getChildAt(i) as? BotonIsla)?.lado = lado
         // (1) archivo
         pHist.removeAllViews()
@@ -354,7 +370,7 @@ class PantallaPlano(
         pTop.removeAllViews()
         for ((_, b) in herramientas) { quitar(b); pTop.addView(b) }
         if (cel) { quitar(bBiblioteca); pTop.addView(bBiblioteca); pTop.addView(bModos) }
-        else { pTop.addView(DivisorIsla(context, true)); pTop.addView(bBiblioteca); pTop.addView(bNota); pTop.addView(bEje)
+        else { pTop.addView(DivisorIsla(context, true)); pTop.addView(bBiblioteca); pTop.addView(bNota); pTop.addView(bEje); pTop.addView(bCorte)
             pTop.addView(DivisorIsla(context, true)); pTop.addView(bOrto); pTop.addView(bGuia); pTop.addView(bIman) }
         // 2.12: el grosor y la referencia ya no están a la vista: salen con el segundo toque al Lápiz
         pModos.removeAllViews()
@@ -392,6 +408,7 @@ class PantallaPlano(
         bBiblioteca.activo = popoverTipo == "biblioteca" || (e.colocando != null && e.colocando != "nota" && e.colocando != queEje())
         bNota.activo = e.colocando == "nota"
         val q = queEje(); bEje.activo = e.colocando == q
+        bCorte.activo = e.colocando == "corte"; bCorte.visibility = if (hoja.clase == "planta") VISIBLE else GONE
         if (bEje.icono != q) { bEje.icono = q; bEje.etiqueta = if (q == "terreno") "Terreno" else "Eje"; bEje.invalidate() }
         bMenu.activo = popoverTipo == "menu" || popoverTipo == "ajustes"
         bVista.activo = popoverTipo == "vista" || popoverTipo == "calco"
@@ -422,6 +439,13 @@ class PantallaPlano(
         ver(aBorrar, !((e.modoSel == "punto" && !e.puedeBorrarPunto) || poniendo || esCuarto))
         ver(aSeparar, e.puedeSeparar); ver(aCorregir, e.esLibre); ver(aTipoVano, esVano); ver(aGrosor, trazo && hoja.clase != "alzado")
         ver(aDibujarCorte, esElem && el == "corte" && hoja.clase == "planta")
+        val enPlanta = hoja.clase != "alzado"
+        ver(aConvertir, trazo && !e.esLibre && enPlanta); ver(aColumna, trazo && e.chico && e.usoSel != "columna" && enPlanta)
+        // 2.18: Mover y Dividir toman el lado tocado aunque esté elegido todo el trazo (sin cambiar a «Solo este muro»)
+        val objeto = e.cerrado && e.usoSel in Forma.OBJETOS
+        ver(aMover, trazo && e.ladoRecto && !objeto); ver(aDividir, trazo && !e.esLibre && e.ladoRecto && !objeto)
+        ver(aAltura, trazo && enPlanta && e.usoSel != "columna")
+        aConvertir.activo = popoverTipo == "convertir"
         aTipoVano.activo = popoverTipo == "tipovano"; aGrosor.activo = popoverTipo == "grosor"
         val (icE, txE) = when (el) { "eje" -> "lapiz" to "Nombre"; "corte" -> "lapiz" to "Letra"; "nivel", "nivelz" -> "regla" to "Valor"; "mueble" -> "regla" to "Medidas"; else -> "lapiz" to "Editar" }
         if (aEditar.icono != icE) { aEditar.icono = icE; aEditar.invalidate() }; aEditar.etiqueta = txE
@@ -516,6 +540,12 @@ class PantallaPlano(
                 alCerrar = { cerrarYActualizar() })
             "contexto" -> Menu(context, pl.estadoUi().selTexto, accionesBarra().map { b ->
                 Triple(b.etiqueta, b.icono, { cerrarPopover(); b.alTocar?.invoke(); actualizar() }) }, peligrosa = aBorrar.etiqueta)
+            "convertir" -> { val est = pl.estadoUi()
+                val ops = Forma.USOS.filter { (u, _) -> est.cerrado || u !in Forma.OBJETOS }.map { (u, n) ->
+                    val det = when (u) { "" -> "con su grosor, hasta el techo"; "bajo" -> "sin rayado, con su altura"; "barra" -> "ancho, altura y a qué distancia de la línea"
+                        "isla" -> "forma cerrada, no cuenta como cuarto"; "mesa" -> "forma cerrada, no cuenta como cuarto"; else -> "elemento estructural, relleno" }
+                    Triple(n + " · " + det + (if (est.usoSel == u) "  ✓" else ""), if (u == "") "grosor" else if (u == "columna") "columna" else "convertir", { cerrarPopover(); pl.convertir(u); actualizar() }) }
+                Menu(context, if (est.modoSel == "uno") "Convertir este lado en" else "Convertir en", ops) }
             "tipovano" -> {
                 Menu(context, "Cambiar a", Vano.TIPOS.map { (t, n, _) ->
                     Triple(n, if (t == "vano") "hueco" else if (Vano.esVentana(t)) "ventana" else "puerta", { cerrarPopover(); pl.cambiarTipoVano(t); actualizar() }) }) }
@@ -551,6 +581,7 @@ class PantallaPlano(
             alAgregar = { nombre, clase, copiar -> cerrarPopover(); agregarHoja(vista, nombre, clase, copiar) },
             alClase = { c -> fijarClase(c); cerrarPopover(); alternarPopover("hoja") },
             alCerrar = { cerrarYActualizar() },
+            alTrazarCorte = if (hoja.clase == "planta") ({ cerrarPopover(); pl.prepararColocar("corte"); actualizar() }) else null,
             cortes = basePlanta(vista)?.let { b -> elemsDe(b) }?.filter { it.tipo == "corte" }?.map { it.texto }?.distinct() ?: emptyList())
     }
 
@@ -628,6 +659,11 @@ class PantallaPlano(
         if (hoja.clase == "alzado") { c("Terreno ±0.00", "Anotar", "terreno", "nivel suelo") { pl.prepararColocar("terreno") }; c("Nivel", "Anotar", "nivelz", "altura") { pl.prepararColocar("nivelz") } }
         else { c("Eje", "Anotar", "eje", "reticula") { pl.prepararColocar("eje") }; c("Nivel de piso", "Anotar", "nivel", "npt") { pl.prepararColocar("nivel") }
             c("Línea de corte", "Anotar", "corte", "seccion") { pl.prepararColocar("corte") } }
+        if (hoja.clase != "alzado") {
+            c("Convertir en barra, muro bajo, isla, mesa o columna", "Elige un trazo primero", "convertir", "cocina barra isla mesa columna estructural pretil") { if (pl.sel() != null) alternarPopover("convertir") else aviso.mostrar("Toca primero el trazo que quieres convertir") }
+            c("Mover un muro entero", "Elige el muro y «Solo este muro», luego arrastra o escribe", "mover", "alinear eje desplazar recorrer") { if (pl.sel() != null) { pl.elegirAlcance("uno"); pl.medirMover() } else aviso.mostrar("Toca primero el muro que quieres mover") }
+            c("Dividir un muro", "Para darle a cada parte su grosor, altura o uso", "dividir", "partir cortar segmento") { if (pl.sel() != null) { pl.elegirAlcance("uno"); pl.dividirLado() } else aviso.mostrar("Toca primero el muro que quieres dividir") }
+        }
         c("Deshacer", null, "undo", "atras") { pl.deshacer() }
         c("Rehacer", null, "redo") { pl.rehacer() }
         c("Encuadrar el dibujo", "Vista", "fit", "zoom todo ajustar") { encuadrar() }
@@ -698,7 +734,12 @@ class PantallaPlano(
             aRedondear -> ops.add(Triple("Redondear la esquina", "redondear", { cerrarPopover(); pl.pedirRadio(); actualizar() }))
             aEsquina -> ops.add(Triple("Unir en esquina con la punta cercana", "esquina", { cerrarYActualizar(); pl.unirEsquina() }))
             aDiagonal -> ops.add(Triple("Corregir con la diagonal", "diagonal", { cerrarPopover(); pl.pedirDiagonal(); actualizar() }))
-            aMedidas -> ops.add(Triple("Medidas", "regla", { cerrarYActualizar(); aMedidas.alTocar?.invoke() }))
+            aMedidas -> ops.add(Triple("Medidas y alturas", "regla", { cerrarYActualizar(); aMedidas.alTocar?.invoke() }))
+            aConvertir -> ops.add(Triple("Convertir en muro bajo, barra, isla, mesa o columna", "convertir", { cerrarPopover(); alternarPopover("convertir") }))
+            aColumna -> ops.add(Triple("Hacerlo columna (estructural)", "columna", { cerrarYActualizar(); pl.convertir("columna") }))
+            aMover -> ops.add(Triple("Mover este muro entero", "mover", { cerrarPopover(); pl.medirMover(); actualizar() }))
+            aDividir -> ops.add(Triple("Dividir este muro en dos", "dividir", { cerrarYActualizar(); pl.dividirLado() }))
+            aAltura -> ops.add(Triple("Altura, grosor y desfase", "altura", { cerrarPopover(); pl.medirUso(); actualizar() }))
             aEditar -> ops.add(Triple(aEditar.etiqueta, aEditar.icono, { cerrarYActualizar(); aEditar.alTocar?.invoke() }))
             aBorrar -> ops.add(Triple("Borrar", "trash", { aBorrar.alTocar?.invoke() }))
         }
@@ -825,7 +866,7 @@ class PantallaPlano(
         topeAbajo = if (celular) H - dp(12) - pTop.measuredHeight - (if (barra.visibility == VISIBLE) barra.measuredHeight + dp(8) else 0) - dp(8)
             else H - dp(12)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "goma" -> 340; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "tipovano" -> 300; "contexto" -> 300; "cuantificar" -> 440; "buscar" -> 420; else -> 380 }
+            val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "goma" -> 340; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "tipovano" -> 300; "convertir" -> 420; "contexto" -> 300; "cuantificar" -> 440; "buscar" -> 420; else -> 380 }
             val anchoPx = if (celular && popoverTipo != "muro" && popoverTipo != "grosor") W - dp(16) else Math.min(dp(ancho), W - dp(24))
             val altoMax = if (celular) topeAbajo - topeArriba else if (popoverTipo in setOf("vanos", "local", "mas", "grosor", "muro", "tipovano")) topeFila - dp(160) else topeAbajo - topeArriba
             val exacto = !(popoverTipo == "muro" || popoverTipo == "grosor")
@@ -884,7 +925,7 @@ class PantallaPlano(
                 "contexto" -> { val (cx, cy) = ctxPos ?: (W / 2 to H / 2)
                     val y = if (cy + dp(28) + ph <= H - m) cy + dp(28) else (cy - dp(28) - ph).coerceAtLeast(m)
                     pon(p, (cx - pw / 2).coerceIn(m, Math.max(m, W - m - pw)), y) }
-                "vanos", "local", "mas", "tipovano" -> pon(p, (barra.left + barra.width / 2 - pw / 2).coerceIn(m, W - m - pw), (barra.top - dp(8) - ph).coerceAtLeast(m))
+                "vanos", "local", "mas", "tipovano", "convertir" -> pon(p, (barra.left + barra.width / 2 - pw / 2).coerceIn(m, W - m - pw), (barra.top - dp(8) - ph).coerceAtLeast(m))
                 "hoja" -> bajoDe(pHist, pHist.left + tituloHoja.left)
                 "vista", "calco" -> bajoDe(pMenu, pMenu.left + bVista.left)
                 "exportar", "pdf", "cuantificar" -> bajoDe(pMenu, pMenu.left + bExportar.left)

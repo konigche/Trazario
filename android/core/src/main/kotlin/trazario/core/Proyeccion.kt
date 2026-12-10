@@ -31,6 +31,8 @@ object Proyeccion {
     }
 
     private fun alturaDe(s: Forma) = if (s.altura > 0) s.altura else ALTURA
+    /** 2.18: la altura del lado j (muro bajo, barra o una altura propia), o la del trazo. */
+    private fun alturaLado(s: Forma, j: Int) = s.alt(j).takeIf { it > 0 } ?: Forma.alturaUso(s.uso(j)).takeIf { it > 0 } ?: alturaDe(s)
 
     /** Un pedazo recto de la cara de un muro. */
     private class Cara(val s: Forma, val lado: Int, val a: Pt, val b: Pt, val h: Double) {
@@ -40,13 +42,15 @@ object Proyeccion {
     private fun caras(shapes: List<Forma>): List<Cara> {
         val R = ArrayList<Cara>()
         for (s in shapes) {
-            if (s.ths.none { it > 0 } || s.pts.size < 2) continue
+            if (s.ths.none { it > 0 } || s.pts.size < 2 || s.esObjeto) continue
             val h = alturaDe(s)
             for (lado in listOf(1, -1)) { val c = cara(s, lado, true)
                 for (j in 0 until segN(c)) { val (a, b, bu) = segAB(c, j)
                     if (thAt(s, j) <= 0) continue
-                    if (bu == 0.0) R.add(Cara(s, j, a, b, h))
-                    else { val P = segPts(a, b, bu, .05); for (k in 1 until P.size) R.add(Cara(s, j, P[k - 1], P[k], h)) } } }
+                    // 2.18: muro bajo, barra o un lado con su altura propia
+                    val hj = s.alt(j).takeIf { it > 0 } ?: Forma.alturaUso(s.uso(j)).takeIf { it > 0 } ?: h
+                    if (bu == 0.0) R.add(Cara(s, j, a, b, hj))
+                    else { val P = segPts(a, b, bu, .05); for (k in 1 until P.size) R.add(Cara(s, j, P[k - 1], P[k], hj)) } } }
         }
         return R
     }
@@ -90,9 +94,10 @@ object Proyeccion {
 
     /** Alturas de un vano en la vista: (abajo, arriba) en m. */
     private fun alturasVano(v: Vano, h: Double): Pair<Double, Double> = when {
-        Vano.esVentana(v.tipo) -> (if (v.alfeizar > 0) v.alfeizar else ALFEIZAR) to Js.min(h, if (v.dintel > 0) v.dintel else DINTEL)
-        Vano.esPuerta(v.tipo) -> 0.0 to Js.min(h, if (v.dintel > 0) v.dintel else DINTEL)
-        else -> 0.0 to (if (v.dintel > 0) Js.min(h, v.dintel) else h)
+        // 2.18: sin antepecho llega al piso; sin cerramiento llega al techo
+        Vano.esVentana(v.tipo) -> (if (v.sinAntepecho) 0.0 else if (v.alfeizar > 0) v.alfeizar else ALFEIZAR) to (if (v.sinCerramiento) h else Js.min(h, if (v.dintel > 0) v.dintel else DINTEL))
+        Vano.esPuerta(v.tipo) -> 0.0 to (if (v.sinCerramiento) h else Js.min(h, if (v.dintel > 0) v.dintel else DINTEL))
+        else -> 0.0 to (if (v.sinCerramiento) h else if (v.dintel > 0) Js.min(h, v.dintel) else h)
     }
 
     /** Arma la hoja: líneas, muros con grosor, terreno y niveles. */
@@ -176,7 +181,7 @@ object Proyeccion {
         // muros cortados
         class Corte(val u: Double, val w: Double, val s: Forma, val j: Int, val p: Pt)
         val cortes = ArrayList<Corte>()
-        for (s in shapes) { if (s.ths.none { it > 0 }) continue
+        for (s in shapes) { if (s.ths.none { it > 0 } || s.esObjeto) continue
             val ej = ejeReal(s, true)
             for (j in 0 until segN(ej)) { val th = thAt(s, j); if (th <= 0) continue
                 val (a, b, bu) = segAB(ej, j); val P = if (bu == 0.0) listOf(a, b) else segPts(a, b, bu, .05)
@@ -186,8 +191,8 @@ object Proyeccion {
                     if (u < 0 || u > L || t < 0 || t > 1) continue
                     cortes.add(Corte(u, th / sen, s, j, Pt(A.x + U.x * u, A.y + U.y * u))) } } }
         if (cortes.isEmpty() && C.isEmpty()) return null
-        val hMax = (cortes.map { alturaDe(it.s) } + C.map { it.h }).maxOrNull() ?: ALTURA
-        for (c in cortes) { val h = alturaDe(c.s); val xc = x(c.u)
+        val hMax = (cortes.map { alturaLado(it.s, it.j) } + C.map { it.h }).maxOrNull() ?: ALTURA
+        for (c in cortes) { val h = alturaLado(c.s, c.j); val xc = x(c.u)
             // ¿pasa el corte por una puerta o ventana de ese muro?
             val v = c.s.vanos.firstOrNull { v -> v.lado == c.j && vanoGeo(c.s, v)?.let { g -> val t = (c.p.x - g.a.x) * g.u.x + (c.p.y - g.a.y) * g.u.y; t >= g.d0 && t <= g.d1 } == true }
             if (v == null) Ar.linea(listOf(Pt(xc, 0.0), Pt(xc, -h)), grosor = c.w)

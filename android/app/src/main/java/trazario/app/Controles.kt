@@ -174,15 +174,30 @@ class Segmentado(ctx: Context, var opciones: List<Pair<String, String>>, val chi
 
     fun fijarOpciones(o: List<Pair<String, String>>) { if (o != opciones) { opciones = o; invalidate() } }
 
+    /**
+     * 2.18: dónde empieza cada opción. Iguales si caben; si no (p. ej. Ancho · Posición · Antepecho · Cerramiento ·
+     * Hojas), cada una del ancho de su texto, para que ninguna se encime con la de al lado.
+     */
+    private fun bordes(): FloatArray {
+        val n = opciones.size; val xs = FloatArray(n + 1); val util = width - dp(4f) - dp(2f) * (n - 1)
+        txt.textSize = dp(if (chico) 12.5f else 13f)
+        val tws = FloatArray(n) { txt.measureText(opciones[it].second) + dp(10f) }
+        val igual = tws.all { it <= util / n }
+        val suma = tws.sum()
+        var x = dp(2f)
+        for (i in 0 until n) { xs[i] = x; x += (if (igual) util / n else util * tws[i] / suma) + dp(2f) }
+        xs[n] = x; return xs
+    }
+
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(anchoFijo?.let { dp(it) } ?: MeasureSpec.getSize(w), dp(if (chico) 32 else 36))
 
     override fun onDraw(c: Canvas) {
         r.set(0f, 0f, width.toFloat(), height.toFloat()); p.color = Estilo.G3; p.style = Paint.Style.FILL
         c.drawRoundRect(r, dp(10f), dp(10f), p)
         val n = opciones.size; if (n == 0) return
-        val bw = (width - dp(4f) - dp(2f) * (n - 1)) / n
+        val xs = bordes()
         for ((i, o) in opciones.withIndex()) {
-            val x = dp(2f) + i * (bw + dp(2f)); val b = RectF(x, dp(2f), x + bw, height - dp(2f))
+            val x = xs[i]; val bw = xs[i + 1] - x - dp(2f); val b = RectF(x, dp(2f), x + bw, height - dp(2f))
             val on = o.first == elegido
             if (on) {
                 if (!Estilo.tintaElectronica) { p.color = 0x26000000; c.drawRoundRect(RectF(b.left, b.top + dp(1f), b.right, b.bottom + dp(1.5f)), dp(8f), dp(8f), p) }
@@ -200,7 +215,7 @@ class Segmentado(ctx: Context, var opciones: List<Pair<String, String>>, val chi
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_UP && habilitado && opciones.isNotEmpty()) {
-            val i = (e.x / width * opciones.size).toInt().coerceIn(0, opciones.size - 1)
+            val xs = bordes(); var i = 0; while (i < opciones.size - 1 && e.x >= xs[i + 1]) i++
             val k = opciones[i].first
             if (k != elegido) { elegido = k; alElegir?.invoke(k) }
         }

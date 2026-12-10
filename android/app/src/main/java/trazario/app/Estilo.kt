@@ -148,6 +148,12 @@ object Iconos {
         "persona" to listOf(El.Circ(12f, 5f, 2.2f), El.P("M8.8 21v-6.6L7.6 13V9.8A1.8 1.8 0 0 1 9.4 8h5.2a1.8 1.8 0 0 1 1.8 1.8V13l-1.2 1.4V21"), El.P("M12 15v6")),
         "fachada" to p("M3.5 20h17", "M5.5 20V10.2L12 5l6.5 5.2V20", "M10 20v-5h4v5", "M8 11.5h2M14 11.5h2"),
         "planta" to p("M4 4h16v16H4z", "M4 12.5h6.5v3", "M14.5 4v6M14.5 14v6M14.5 12.5H20"),
+        // 2.18: convertir, dividir, mover un muro, columna y altura
+        "convertir" to listOf(El.Rect(3f, 3f, 8.5f, 8.5f, 1.6f), El.Circ(16.5f, 16.5f, 4.2f), El.P("M14 6.5h4.5V11"), El.P("M16.5 9l2 2 2-2")),
+        "dividir" to p("M3 12h18", "M12 6.5v11", "M9.5 6.5h5M9.5 17.5h5"),
+        "mover" to p("M3 12h18", "M12 3.5v5M9.8 5.7 12 3.5l2.2 2.2", "M12 20.5v-5M9.8 18.3l2.2 2.2 2.2-2.2"),
+        "columna" to listOf(El.Rect(6.5f, 6.5f, 11f, 11f, 1f), El.P("M6.5 6.5l11 11M17.5 6.5l-11 11")),
+        "altura" to p("M12 4v16", "M9.5 6.5 12 4l2.5 2.5", "M9.5 17.5 12 20l2.5-2.5", "M4 20h16", "M4 4h16"),
         "cortehoja" to p("M3.5 20h17", "M5.5 20V10.2L12 5l6.5 5.2V20", "M5.5 13.5h13", "M8 13.5 5.5 16M11 13.5 8 17M14 13.5l-3 3.5M17 13.5l-3 3.5"),
         "duplicar" to listOf(El.Rect(8.5f, 8.5f, 11.5f, 11.5f, 2f), El.P("M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5")),
         "voltear" to p("M5 8.5h14", "M15.5 5 19 8.5 15.5 12", "M19 15.5H5", "M8.5 12 5 15.5 8.5 19"),

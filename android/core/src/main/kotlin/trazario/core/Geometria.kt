@@ -127,6 +127,7 @@ fun segLen(s: Poli, i: Int): Double { val (a, b) = segAB(s, i); return D(a, b) }
 
 fun reversed(s: Forma) = Forma(s.id, s.closed, s.pts.reversed().toMutableList(), s.bulge.reversed().map { -it }.toMutableList(),
     s.ths.reversed().toMutableList(), s.fixed.reversed().toMutableList(), s.seed, mutableListOf(), s.refs.reversed().toMutableList(), -s.cara)
+    .also { r -> val m = segN(s); if (s.tieneExtras()) { r.copiarExtras(s); r.extrasReordenar(m, (0 until m).reversed().toList()) } }
 
 /** Dirección desde el extremo hacia el cuerpo del trazo. */
 fun endDir(s: Poli, end: Int): Pt {

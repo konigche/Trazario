@@ -119,6 +119,23 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
     @Test fun t30_alzadoNuevo() = foto("t30-alzado-nuevo", pantalla()) { tocar(it, "tituloHoja"); val h = campo(it, "popover")
         val m = h.javaClass.declaredMethods.first { m -> m.name.startsWith("elegir") && !m.name.startsWith("elegirCorte") }; m.isAccessible = true
         m.invoke(h, "Agregar alzado", PanelHojas.ALZADOS, setOf("Planta baja"), "alzado") }
+    // 2.18: convertir, mover y dividir un muro; barra e isla; ventana con antepecho, cerramiento y hojas; corte a la vista
+    fun tocarLado(v: PantallaPlano, j: Int) { v.pl.fit(); v.pl.render(); val s = v.pl.shapes[0]; val a = s.pts[j]; val b = s.pts[(j + 1) % s.pts.size]
+        val q = v.pl.toS(Pt((a.x + b.x) / 2 + .4, (a.y + b.y) / 2)); v.pl.elegirEn(q.x, q.y) }
+    @Test fun t31_muroElegido() = foto("t31-muro-elegido", pantalla()) { tocarLado(it, 2) }
+    @Test fun t32_convertir() = foto("t32-convertir", pantalla()) { tocarLado(it, 2); val m = PantallaPlano::class.java.getDeclaredMethod("alternarPopover", String::class.java); m.isAccessible = true; m.invoke(it, "convertir") }
+    @Test fun t33_cocina() = foto("t33-cocina", pantalla { p -> p.sample()
+        p.soltar(Reconocido(mutableListOf(Pt(.15, 1.0), Pt(.15, 3.4)), MutableList(1) { 0.0 }, false))
+        p.soltar(Reconocido(mutableListOf(Pt(2.0, 1.8), Pt(3.2, 1.8), Pt(3.2, 2.7), Pt(2.0, 2.7)), MutableList(4) { 0.0 }, true))
+        p.soltar(Reconocido(mutableListOf(Pt(5.0, 3.2), Pt(5.4, 3.2), Pt(5.4, 3.6), Pt(5.0, 3.6)), MutableList(4) { 0.0 }, true)) }) {
+        val pl = it.pl; val n = pl.shapes.size
+        pl.selId = pl.shapes[n - 3].id; pl.convertir("barra"); pl.closePad(true)
+        pl.selId = pl.shapes[n - 2].id; pl.convertir("isla"); pl.closePad(true)
+        pl.selId = pl.shapes[n - 1].id; pl.convertir("columna"); pl.selId = null; pl.fit(); pl.ui() }
+    @Test fun t34_hojasCorte() = foto("t34-hojas-corte", pantalla()) { tocar(it, "tituloHoja") }
+    @Test fun t35_ventana() = foto("t35-ventana", pantalla { p -> p.sample(); p.shapes[0].vanos.add(trazario.core.Vano(2, 2.0, 1.8, "vcorrediza", hojas = 3)); p.computeAtt() }) {
+        it.pl.fit(); it.pl.render(); val s = it.pl.shapes[0]; val a = s.pts[2]; val b = s.pts[3]; val L = Math.hypot(b.x - a.x, b.y - a.y); val t = 2.9 / L
+        val q = it.pl.toS(Pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)); it.pl.elegirEn(q.x, q.y); tocar(it, "aMedidas") }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 

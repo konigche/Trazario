@@ -42,8 +42,10 @@ object Formato {
         if (s.suelto != 0) m["suelto"] = s.suelto
         if (s.mano.size >= 2 && s.manoIdx.size == s.pts.size) { m["mano"] = s.mano.flatMap { listOf(it.x, it.y) }; m["manoIdx"] = s.manoIdx }
         if (s.altura > 0) m["altura"] = s.altura
+        // 2.18: uso, altura y desfase por lado, solo si alguno no es el de un muro normal
+        if (s.tieneExtras()) { val n = segN(s); s.extrasA(n); m["usos"] = s.usos.take(n); m["alts"] = s.alts.take(n); m["desfs"] = s.desfs.take(n) }
         if (s.vanos.isNotEmpty()) m["vanos"] = s.vanos.map { v -> linkedMapOf<String, Any?>("lado" to v.lado, "d" to v.d, "ancho" to v.ancho, "tipo" to v.tipo,
-            "abre" to v.abre, "mano" to v.mano, "alfeizar" to v.alfeizar, "dintel" to v.dintel) }
+            "abre" to v.abre, "mano" to v.mano, "alfeizar" to v.alfeizar, "dintel" to v.dintel).also { q -> if (v.hojas > 0) q["hojas"] = v.hojas; if (v.flags != 0) q["flags"] = v.flags } }
     }
 
     fun formas(l: List<Forma>) = l.map { forma(it) }
@@ -108,10 +110,16 @@ object Formato {
             if (lado !in 0 until n) return@mapNotNull null
             Vano(lado, d, ancho, (v["tipo"] as? String)?.takeIf { it in tipos } ?: "vano",
                 if ((num(v["abre"]) ?: 1.0) < 0) -1 else 1, if ((num(v["mano"]) ?: 1.0) < 0) -1 else 1,
-                num(v["alfeizar"])?.coerceIn(0.0, 100.0) ?: 0.0, num(v["dintel"])?.coerceIn(0.0, 100.0) ?: 0.0)
+                num(v["alfeizar"])?.coerceIn(0.0, 100.0) ?: 0.0, num(v["dintel"])?.coerceIn(0.0, 100.0) ?: 0.0,
+                num(v["hojas"])?.toInt()?.coerceIn(0, 12) ?: 0, (num(v["flags"])?.toInt() ?: 0) and 3)
         }?.toMutableList() ?: mutableListOf()
         return Forma(id, closed, pts, bulge, ths, fixed, seed, mutableListOf(), refs, if (closed) 0 else cara, nombre, altura, vanos).also {
             it.libre = m["libre"] == true; it.suelto = (num(m["suelto"])?.toInt() ?: 0) and 3
+            // 2.18: por lado (lo que falte o no se entienda = muro normal)
+            val usosValidos = Forma.USOS.map { u -> u.first }.toSet()
+            (m["usos"] as? List<*>)?.let { l -> it.usos = l.take(n).map { u -> (u as? String)?.takeIf { x -> x in usosValidos } ?: "" }.toMutableList() }
+            (m["alts"] as? List<*>)?.let { l -> it.alts = l.take(n).map { a -> num(a)?.takeIf { x -> x in 0.0..100.0 } ?: 0.0 }.toMutableList() }
+            (m["desfs"] as? List<*>)?.let { l -> it.desfs = l.take(n).map { a -> num(a)?.takeIf { x -> Math.abs(x) <= 100 } ?: 0.0 }.toMutableList() }
             // 2.17: la línea a mano del trazo doble (si no cuadra con los vértices, se ignora)
             val mn = (m["mano"] as? List<*>)?.mapNotNull { num(it) }; val mi = (m["manoIdx"] as? List<*>)?.mapNotNull { num(it)?.toInt() }
             if (mn != null && mi != null && mn.size >= 4 && mn.size % 2 == 0 && mi.size == pts.size && mi.all { k -> k in 0 until mn.size / 2 }) {

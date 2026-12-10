@@ -74,6 +74,12 @@ data class EstadoUi(
     val puedeSeparar: Boolean = false,
     /** 2.15: el trazo elegido es a mano alzada: se puede corregir a geometría limpia. */
     val esLibre: Boolean = false,
+    /** 2.18: uso del lado elegido (o del objeto, o "" si es muro): "bajo", "barra", "isla", "mesa", "columna". */
+    val usoSel: String = "",
+    /** 2.18: el trazo elegido es cerrado (puede ser isla, mesa o columna) y si es chico (≤ 1.2 m: columna a la mano). */
+    val cerrado: Boolean = false, val chico: Boolean = false,
+    /** 2.18: el lado elegido (o el último tocado) es recto: se puede mover entero o dividir. */
+    val ladoRecto: Boolean = false,
 )
 
 /** Lo que muestra el teclado flotante (setupPad/showVal). */
@@ -376,7 +382,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         s.pts.removeAt(k)
         // el lado ip se alarga hasta c; se quita el lado ik
         s.fixed[ip] = fx
-        s.bulge.removeAt(ik); s.ths.removeAt(ik); s.fixed.removeAt(ik); if (ik < s.refs.size) s.refs.removeAt(ik)
+        s.bulge.removeAt(ik); s.ths.removeAt(ik); s.fixed.removeAt(ik); if (ik < s.refs.size) s.refs.removeAt(ik); s.extrasQuitar(ik)
         if (ik < ip) { /* k = 0 en un cerrado: el lado ip pasa a ser el último */ }
     }
 
@@ -970,9 +976,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     /** Los cuartos que forman todos los trazos (se recalculan solo cuando cambia la geometría). */
     fun cuartos(): List<Cuarto> {
         var f = calcularFirmaGeo()
-        for (o in shapes) { for (t in o.ths) f = 31 * f + t.toRawBits(); f = 31 * f + o.refs.hashCode(); f = 31 * f + o.cara }
+        for (o in shapes) { for (t in o.ths) f = 31 * f + t.toRawBits(); f = 31 * f + o.refs.hashCode(); f = 31 * f + o.cara; f = 31 * f + o.usos.hashCode() + o.desfs.hashCode() }
         cacheCuartos?.let { if (it.first == f) return it.second }
-        val r = try { Cuartos.calcular(shapes) } catch (t: Throwable) { emptyList() }
+        // 2.18: una isla, mesa o columna no forma cuartos
+        val r = try { Cuartos.calcular(shapes.filter { !it.esObjeto }) } catch (t: Throwable) { emptyList() }
         cacheCuartos = f to r; return r
     }
 
@@ -987,7 +994,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val r = localesCalc(); cacheLocales = k to r; return r
     }
     private fun localesCalc(): List<Local> {
-        if (compat) return shapes.filter { it.closed }.map { s -> Local(s.nombre, abs(areaOf(dense(s, .05))), s.altura, etiquetaArea(s), areaClosets(s), s, null, null) }
+        if (compat) return shapes.filter { it.closed && !it.esObjeto }.map { s -> Local(s.nombre, abs(areaOf(dense(s, .05))), s.altura, etiquetaArea(s), areaClosets(s), s, null, null) }
         val cs = cuartos(); val porDueno = cs.groupingBy { it.dueno }.eachCount()
         val r = ArrayList<Local>(cs.size)
         for (q in cs) {
@@ -997,7 +1004,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             r.add(Local(e?.texto ?: "", q.area, e?.valor ?: 0.0, q.centro, areaClosetsEn(q.linea), null, q, e))
         }
         // respaldo: un trazo cerrado que no dio ningún cuarto (p. ej. se cruza a sí mismo) se cuenta como antes
-        for (s in shapes) if (s.closed && porDueno[s.id] == null)
+        for (s in shapes) if (s.closed && !s.esObjeto && porDueno[s.id] == null)
             r.add(Local(s.nombre, abs(areaOf(dense(s, .05))), s.altura, etiquetaArea(s), areaClosets(s), s, null, null))
         return r
     }
@@ -1039,16 +1046,21 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             when (v.tipo) {
                 "puerta" -> if (v.mano > 0) hoja(g.d0, g.d1, v.ancho, 0) else hoja(g.d1, g.d0, v.ancho, 0)
                 "doble" -> { hoja(g.d0, g.d1, v.ancho / 2, 0); hoja(g.d1, g.d0, v.ancho / 2, 1) }
-                "corrediza" -> { val o = Js.max((m1 - m0) * .18, 2 / view.z); val c0 = g.centro
-                    linea(g.d0, mid + o, c0 + .05, mid + o, 2.4); linea(c0 - .05, mid - o, g.d1, mid - o, 2.4) }
+                "corrediza" -> { val o = Js.max((m1 - m0) * .18, 2 / view.z); hojasCorredizas(v.nHojas, g.d0, g.d1, mid, o, 2.4, ::linea) }
                 "ventana" -> { linea(g.d0, m0, g.d1, m0, 1.0); linea(g.d0, m1, g.d1, m1, 1.0)
                     val o = Js.max((m1 - m0) * .08, 1.5 / view.z); linea(g.d0, mid - o, g.d1, mid - o, 1.4); linea(g.d0, mid + o, g.d1, mid + o, 1.4) }
                 "vcorrediza" -> { linea(g.d0, m0, g.d1, m0, 1.0); linea(g.d0, m1, g.d1, m1, 1.0)
-                    val o = Js.max((m1 - m0) * .14, 2 / view.z); val c0 = g.centro
-                    linea(g.d0, mid + o, c0 + .05, mid + o, 1.6); linea(c0 - .05, mid - o, g.d1, mid - o, 1.6) }
+                    val o = Js.max((m1 - m0) * .14, 2 / view.z); hojasCorredizas(v.nHojas, g.d0, g.d1, mid, o, 1.6, ::linea) }
                 else -> { c.setLineDash(listOf(6.0, 5.0)); linea(g.d0, m0, g.d1, m0, 1.0); linea(g.d0, m1, g.d1, m1, 1.0); c.setLineDash(emptyList()) }
             }
         }
+    }
+
+    /** 2.18: [n] hojas de una corrediza en dos rieles alternados, cada una con 5 cm de traslape (con 2 = lo de siempre). */
+    private fun hojasCorredizas(n: Int, d0: Double, d1: Double, mid: Double, o: Double, w: Double, linea: (Double, Double, Double, Double, Double) -> Unit) {
+        val paso = (d1 - d0) / n
+        for (i in 0 until n) { val a = d0 + i * paso - (if (i > 0) .05 else 0.0); val b = d0 + (i + 1) * paso + (if (i < n - 1) .05 else 0.0)
+            val k = if (i % 2 == 0) mid + o else mid - o; linea(a, k, b, k, w) }
     }
 
     /** Firma de la geometría de todos los trazos: si no cambia, los puntos de las áreas siguen valiendo. */
@@ -1142,6 +1154,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (!compat && calco.isNotEmpty()) pintarCalco(c)
         for (s in shapes) fillShape(c, s)
         for (s in shapes) inkShape(c, s)
+        if (!compat) for (s in shapes) pintarUsos(c, s)
         for (s in shapes) if (!s.closed) patchT(c, s)
         if (!compat) { limpiarCruces(c); for (s in shapes) pintarVanos(c, s) }
         ed?.let { e -> if (e.tipo != "local") byId(e.id)?.let { s ->
@@ -1337,7 +1350,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Lo llama la interfaz en el siguiente cuadro tras alPedirPintar. */
     fun pintarPedido() {
-        if (mode != "drag" && mode != "vano" && mode != "elem") return
+        if (mode != "drag" && mode != "vano" && mode != "elem" && mode != "lado") return
         rapido = true
         val Z = if (zonasM25) zonasArrastre() else null
         porM25 = Z != null; ultimoParcial = Z != null; zonasUltimas = Z ?: emptyList(); zonaUltima = Z?.let { caja(it) }
@@ -1746,6 +1759,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val sv = selVano
         if (s != null && sv != null) { val hv = hitVano(p.x, p.y); if (hv != null && hv.first === s && hv.second == sv) { mode = "vano"; downAt = p; vanoMovido = false; return } }
         vertPendiente = -1
+        // 2.18: con «Solo este muro», arrastrar el lado elegido lo mueve entero (lejos de sus vértices)
+        if (!compat && s != null && sv == null && selPunto == null) selLado?.takeIf { it < segN(s) && Js.o0(s.bulge.getOrNull(it)) == 0.0 }?.let { j ->
+            val w = toW(p); if (verticeCerca(s, w, 16 / view.z) < 0 && nearOnSeg(s, j, w).d < thAt(s, j) / 2 + 14 / view.z) { empezarLado(s, j, p); return } }
         if (s != null) { val w = toW(p); val vi = verticeCerca(s, w, 16 / view.z); if (vi >= 0) {
             // sin moverse es elegir el punto; al arrastrar más de 7 px empieza a mover el vértice
             if (compat) { commit(); mode = "drag"; dragI = vi; dragAntes = (0 until segN(s)).map { segLen(s, it) }; return }
@@ -1790,6 +1806,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             "elem" -> if (elemMovido || D(p, downAt ?: p) >= 7) { val a = elemAntes; val k = elems.indexOfFirst { it.id == a?.id }
                 if (a != null && k >= 0) { if (!elemMovido) { commit(); elemMovido = true }
                     val w0 = toW(downAt!!); val w = toW(p); elems[k] = a.movido(w.x - w0.x, w.y - w0.y); pintarArrastre() } }
+            "lado" -> arrastrarLado(p)
             "drag" -> { val s = sel(); if (s != null) { s.pts[dragI] = ortoVertice(s, dragI, toW(p))
                 if (!compat) { imanVertice = puntoParaSoldar(s, dragI, s.pts[dragI]); imanVertice?.let { s.pts[dragI] = it } }
                 follow(setOf(s.id)); if (compat) render() else pintarArrastre() } }
@@ -1845,6 +1862,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         else if (mode == "erase" && !compat && !erased) alGomaVacia(gomaPuntos, gomaMinPx)
         else if (mode == "vano") { if (vanoMovido) changed() else { selVano = null; ui(); render() } }
         else if (mode == "elem") { if (elemMovido) changed() else { selElem = null; ui(); render() } }
+        else if (mode == "lado") { ladoBase = null; if (ladoMovido) changed() else { downAt?.let { elegirConToque(it) }; ui(); render() } }
         else if (mode == "vert") { selPunto = if (selPunto == dragI) null else dragI; selLado = null; ui(); render() }
         else if (mode == "pan" && toqueDedo != null && ptrs.isEmpty() && D(toqueDedo!!, last ?: toqueDedo!!) < 8) {
             val q = toqueDedo!!; toqueDedo = null; mode = null
@@ -2061,6 +2079,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             fun <T> girar(l: MutableList<T>): MutableList<T> = (l.subList(k, l.size) + l.subList(0, k)).toMutableList()
             s.pts = (girar(s.pts) + s.pts[k]).toMutableList()
             s.bulge = girar(s.bulge); s.ths = girar(s.ths); s.fixed = girar(s.fixed); s.refs = girar(s.refs)
+            s.extrasReordenar(m, (0 until m).map { (it + k) % m })
             s.vanos = s.vanos.map { it.copy(lado = (it.lado - k + m) % m) }.toMutableList()
             val adentro = ladoInterior(s); s.closed = false; s.cara = if (adentro != 0) adentro else 0; s.suelto = 3
             selPunto = null; changed(); alAviso("Cuarto abierto en ese punto: arrastra una punta para separarla"); return
@@ -2068,6 +2087,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val B = Forma(nextId++, false, s.pts.subList(k, n).toMutableList(), s.bulge.subList(k, m).toMutableList(), s.ths.subList(k, m).toMutableList(),
             s.fixed.subList(k, m).toMutableList(), s.seed + 13, mutableListOf(), s.refs.subList(k, m).toMutableList(), s.cara)
         B.vanos = s.vanos.filter { it.lado >= k }.map { it.copy(lado = it.lado - k) }.toMutableList(); B.libre = s.libre; B.suelto = 1 or (s.suelto and 2)
+        if (s.tieneExtras()) { s.extrasA(m); B.usos = s.usos.subList(k, m).toMutableList(); B.alts = s.alts.subList(k, m).toMutableList(); B.desfs = s.desfs.subList(k, m).toMutableList()
+            s.usos = s.usos.subList(0, k).toMutableList(); s.alts = s.alts.subList(0, k).toMutableList(); s.desfs = s.desfs.subList(0, k).toMutableList() }
         s.pts = s.pts.subList(0, k + 1).toMutableList(); s.bulge = s.bulge.subList(0, k).toMutableList(); s.ths = s.ths.subList(0, k).toMutableList()
         s.fixed = s.fixed.subList(0, k).toMutableList(); s.refs = s.refs.subList(0, k).toMutableList()
         s.vanos = s.vanos.filter { it.lado < k }.toMutableList(); s.suelto = (s.suelto and 1) or 2
@@ -2185,6 +2206,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         // los pedazos de una medida confirmada ya no son la medida confirmada
         s.fixed[j] = false; s.fixed.add(j + 1, false)
         if (j < s.refs.size) s.refs.add(j + 1, s.refs[j])
+        s.extrasInsertar(j)
     }
 
     fun wheel(x: Double, y: Double, deltaY: Double) { zoomAt(x, y, Js.exp(-deltaY * .0015)); alGesto() }
@@ -2248,6 +2270,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (e.tipo == "mueble") return elems.firstOrNull { it.id == e.vano }?.let { if (f == "fon") it.fondo else it.ancho } ?: 0.0
         val s = edS()
         if (e.tipo == "local") return s.altura.takeIf { it > 0 } ?: 2.50
+        if (e.tipo == "uso") return valorUso(e, s, f)
+        if (e.tipo == "mover") return 0.0
         if (e.tipo == "radio") return 0.0
         if (e.tipo == "diag") { val B = e.base.firstOrNull { it.id == e.id } ?: s; return D(B.pts[e.i], B.pts[(e.i + 2) % 4]) }
         if (e.tipo == "vano") {
@@ -2256,8 +2280,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 "anc" -> v.ancho
                 "pos" -> if (g == null) 0.0 else if (e.anc == "b") g.largo - g.d1 else g.d0
                 "sep" -> { val r = s.vanos.getOrNull(e.vanoRef)?.let { vanoGeo(s, it) }; if (g == null || r == null) 0.0 else g.d0 - r.d1 }
-                "alf" -> v.alfeizar
-                else -> v.dintel.takeIf { it > 0 } ?: (if (Vano.esPuerta(v.tipo)) 2.10 else 2.10)
+                "alf" -> if (v.sinAntepecho) 0.0 else v.alfeizar.takeIf { it > 0 } ?: .90
+                "hoj" -> v.nHojas.toDouble()
+                else -> if (v.sinCerramiento) 0.0 else v.dintel.takeIf { it > 0 } ?: 2.10
             }
         }
         val c = segLen(s, e.i); val bu = Js.o0(s.bulge.getOrNull(e.i)); return if (f == "len") c else if (f == "ang") angOf(s, e.i) else bu * c / 2
@@ -2269,8 +2294,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         "radio" -> listOf("rad" to "Radio")
         "diag" -> listOf("dia" to "Diagonal")
         "vano" -> { val t = s.vanos.getOrNull(e.vano)?.tipo ?: "vano"
+            // 2.18: como se dice en obra: antepecho (altura del alféizar) y cerramiento (altura del dintel); 0 = no tiene
             (if (e.vanoRef >= 0) listOf("sep" to "Separación") else emptyList()) +
-            listOf("anc" to "Ancho", "pos" to "Posición") + (if (Vano.esVentana(t)) listOf("alf" to "Alféizar", "din" to "Dintel") else listOf("din" to "Altura")) }
+            listOf("anc" to "Ancho", "pos" to "Posición") + (if (Vano.esVentana(t)) listOf("alf" to "Antepecho", "din" to "Cerramiento") else listOf("din" to "Altura")) +
+            (if (t == "corrediza" || t == "vcorrediza") listOf("hoj" to "Hojas") else emptyList()) }
+        "uso" -> camposUso(e, s)
+        "mover" -> listOf("mov" to "Mover")
         else -> camposDe(s, e.i)
     }
 
@@ -2281,7 +2310,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     private fun setupPad() {
         val e = ed!!; val F = if (e.tipo == "nivel") listOf("niv" to "Nivel") else if (e.tipo == "cuarto") listOf("alt" to "Altura") else if (e.tipo == "mueble") camposMueble(e) else camposEd(e, edS())
         if (F.none { it.first == e.f }) e.f = F[0].first
-        e.str = Js.toFixed(curVal(e.f), if (e.f == "ang") 1 else 2); e.fresh = true
+        e.str = Js.toFixed(curVal(e.f), if (e.f == "ang") 1 else if (e.f == "hoj") 0 else 2); e.fresh = true
     }
 
     fun teclado(): EstadoTeclado? {
@@ -2296,6 +2325,12 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
         val s = byId(e.id) ?: return null; val i = e.i
         if (e.tipo == "local") return EstadoTeclado((s.nombre.ifEmpty { "Local" }) + " · altura de piso a plafón", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
+            prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
+        if (e.tipo == "uso") { val j = Js.max(e.vano.toDouble(), 0.0).toInt()
+            val t = Forma.nombreUso(s.uso(j)) + (if (e.vano >= 0 && segN(s) > 1) " · lado ${e.vano + 1} de ${segN(s)}" else if (!s.esObjeto && segN(s) > 1) " · todo el trazo" else "") +
+                (if (e.f == "dsf") " · de la línea a la barra" else if (e.f == "alt") " · altura sobre el piso" else "")
+            return EstadoTeclado(t, camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m", prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false) }
+        if (e.tipo == "mover") return EstadoTeclado("Mover el lado ${i + 1} · ${textoMover(s, i)}", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
             prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
         if (e.tipo == "radio") return EstadoTeclado("Redondear la esquina · punto ${i + 1}", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
             prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
@@ -2353,6 +2388,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     private fun aplicarMedidaExtra(e: Edicion, s: Forma) {
         e.aviso = null
         if (e.tipo == "local") { e.vals["alt"]?.let { if (it > 0 && it <= 50) s.altura = it else if (it > 50) e.aviso = "Máximo 50 m" }; return }
+        if (e.tipo == "uso") { aplicarUso(e, s); return }
+        if (e.tipo == "mover") { e.vals["mov"]?.let { d -> if (Js.abs(d) > 100) e.aviso = "Máximo 100 m" else if (!moverLadoGeo(s, e.i, d * signoMover(s, e.i))) e.aviso = "Solo se mueve un lado recto" }
+            follow(setOf(s.id)); return }
         var v = s.vanos.getOrNull(e.vano) ?: return
         val (a, b) = segAB(s, v.lado); val L = D(a, b)
         val desdeFin = e.anc == "b"
@@ -2368,8 +2406,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 // se mueve este vano (con su ancho); el de antes se queda
                 if (r != null) { val d0 = r + x
                     if (x < 0 || d0 + v.ancho > L + 1e-9) e.aviso = "No cabe: del vano anterior a la esquina hay ${Js.toFixed(L - r, 2)} m" else v = v.copy(d = d0 + v.ancho / 2) } }
-            "alf" -> if (x >= 0 && x <= 50) v = v.copy(alfeizar = x)
-            "din" -> if (x >= 0 && x <= 50) v = v.copy(dintel = x)
+            // 2.18: 0 = no tiene (sin antepecho: llega al piso; sin cerramiento: llega al techo)
+            "alf" -> if (x >= 0 && x <= 50) v = if (x == 0.0 && Vano.esVentana(v.tipo)) v.copy(flags = v.flags or 1) else v.copy(alfeizar = x, flags = v.flags and 1.inv())
+            "din" -> if (x >= 0 && x <= 50) v = if (x == 0.0) v.copy(flags = v.flags or 2) else v.copy(dintel = x, flags = v.flags and 2.inv())
+            "hoj" -> if (x >= 1 && x <= 12) v = v.copy(hojas = x.toInt()) else e.aviso = "De 1 a 12 hojas"
         }
         s.vanos[e.vano] = v
     }
@@ -2382,7 +2422,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         // 2.16: acepta y abre el lado siguiente (en un cuarto da la vuelta; queda fijo el inicio, como al ir midiendo en obra)
         if (k == "next") { if (e.tipo != "lado" || compat) return; val id = e.id; val n = byId(id)?.let { segN(it) } ?: return
             closePad(true); openPad(id, (e.i + 1) % n); return }
-        if (e.tipo != "lado" && (k == "curve" || (k == "neg" && e.tipo != "nivel"))) return
+        if (e.tipo != "lado" && (k == "curve" || (k == "neg" && e.tipo != "nivel" && e.tipo != "mover" && !(e.tipo == "uso" && e.f == "dsf")))) return
         if (k == "curve") { if (!compat) marcarCambio(); bake(); val s = edS(); s.bulge[e.i] = if (Js.o0(s.bulge.getOrNull(e.i)) != 0.0) 0.0 else .3; e.base = snap(); setupPad(); render(); return }
         if (!compat && e.bloqueado) return
         if (e.fresh && k != "back" && k != "neg") { e.str = ""; e.fresh = false }
@@ -2410,7 +2450,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (e.tipo == "mueble") { if (camposMueble(e).none { it.first == f }) return; if (e.vals.isNotEmpty()) bake(); e.f = f; e.str = Js.toFixed(curVal(f), 2); e.fresh = true; alUi(); return }
         val s = byId(e.id) ?: return
         if (camposEd(e, s).none { it.first == f }) return
-        e.f = f; e.str = Js.toFixed(curVal(f), if (f == "ang") 1 else 2); e.fresh = true; alUi()
+        e.f = f; e.str = Js.toFixed(curVal(f), if (f == "ang") 1 else if (f == "hoj") 0 else 2); e.fresh = true; alUi()
     }
 
     /** Qué extremo queda fijo (Inicio = "a", Final = "b"). */
@@ -2487,12 +2527,15 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             txt = if (compat) (if (u) (if (s.ths[0] != 0.0) "Muro ${Js.numToString(Js.round(s.ths[0] * 100))} cm" else "Línea") else "Muros mixtos") +
                 (if (s.closed) " · cerrado" else "") + " · ${segN(s)} lados"
             else if (vano != null) "${Vano.nombre(vano.tipo)} ${Js.toFixed(vano.ancho, 2)} m" +
-                (if (Vano.esVentana(vano.tipo) && vano.alfeizar > 0) " · alféizar ${Js.toFixed(vano.alfeizar, 2)}" else "") +
-                (if (vano.dintel > 0) (if (Vano.esVentana(vano.tipo)) " · dintel " else " · h ") + Js.toFixed(vano.dintel, 2) else "")
+                (if (Vano.esVentana(vano.tipo)) (if (vano.sinAntepecho) " · sin antepecho" else if (vano.alfeizar > 0) " · antepecho ${Js.toFixed(vano.alfeizar, 2)}" else "") else "") +
+                (if (vano.sinCerramiento) " · sin cerramiento" else if (vano.dintel > 0) (if (Vano.esVentana(vano.tipo)) " · cerramiento " else " · h ") + Js.toFixed(vano.dintel, 2) else "") +
+                (if ((vano.tipo == "corrediza" || vano.tipo == "vcorrediza") && vano.hojas > 0) " · ${vano.hojas} hojas" else "")
             else if (s.libre && punto == null) "A mano alzada · ≈ ${Js.toFixed(dense(s, .05).zipWithNext { a, b -> D(a, b) }.sum() + (if (s.closed) D(s.pts.last(), s.pts[0]) else 0.0), 2)} m" +
                 (if (s.ths[0] != 0.0) " · muro ${Js.numToString(Js.round(s.ths[0] * 100))} cm" else "")
             else if (punto != null) (if (s.libre) "Punta" else "Punto ${punto + 1} de ${s.pts.size}")
-            else if (lado != null) (if (thAt(s, lado) != 0.0) "Muro ${Js.numToString(Js.round(thAt(s, lado) * 100))} cm" else "Línea") + " · lado ${lado + 1} de ${segN(s)}"
+            else if (s.esObjeto) Forma.nombreUso(s.uso(0)) + (if (s.alt(0) > 0) " · h ${Js.toFixed(s.alt(0), 2)}" else "")
+            else if (lado != null) (if (s.uso(lado).isNotEmpty()) Forma.nombreUso(s.uso(lado)) + " ${Js.numToString(Js.round(thAt(s, lado) * 100))} cm" else if (thAt(s, lado) != 0.0) "Muro ${Js.numToString(Js.round(thAt(s, lado) * 100))} cm" else "Línea") +
+                (if (s.alt(lado) > 0) " · h ${Js.toFixed(s.alt(lado), 2)}" else "") + " · lado ${lado + 1} de ${segN(s)}"
             else (if (s.nombre.isNotEmpty()) s.nombre + " · " else "") +
                 (if (u) (if (s.ths[0] != 0.0) "Muro ${Js.numToString(Js.round(s.ths[0] * 100))} cm" else "Línea") else "Grosores mixtos") +
                 (if (s.closed && s.nombre.isEmpty()) " · cerrado" else "") + " · ${segN(s)} lados"
@@ -2519,7 +2562,11 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             puedeEsquina = !compat && s != null && punto != null && e == null && parejaEsquina(s, punto) != null,
             puedeDiagonal = !compat && s != null && punto != null && e == null && s.closed && s.pts.size == 4,
             puedeSeparar = !compat && s != null && punto != null && e == null && (s.closed || (punto > 0 && punto < s.pts.size - 1)),
-            esLibre = !compat && s != null && s.libre && punto == null && vano == null)
+            esLibre = !compat && s != null && s.libre && punto == null && vano == null,
+            usoSel = if (s == null || compat) "" else if (s.esObjeto) s.uso(0) else lado?.let { s.uso(it) } ?: (s.uso(0).takeIf { u -> (0 until segN(s)).all { s.uso(it) == u } } ?: ""),
+            cerrado = s != null && s.closed && !s.libre,
+            chico = s != null && s.closed && !s.libre && s.pts.let { P -> (P.maxOf { it.x } - P.minOf { it.x }) <= 1.2 && (P.maxOf { it.y } - P.minOf { it.y }) <= 1.2 },
+            ladoRecto = s != null && !s.libre && ((lado ?: ladoTocado).let { j -> j < segN(s) && Js.o0(s.bulge.getOrNull(j)) == 0.0 }))
     }
 
     fun elegirHerramienta(t: String) { tool = t; if (t != "pen") { selId = null; selElem = null; colocando = null; render() }; ui() }
@@ -2747,6 +2794,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         }
         commit(); elems.add(e); selId = null; selElem = e.id; zonaCambio = zonaElem(e); zonasCambio = listOf(zonaCambio!!); changed()
         if (tipo == "terreno") alAviso("Terreno ±0.00 · los niveles se miden desde aquí")
+        // 2.18 (Rafael: «jamás vi cómo agregar una línea de corte»): el paso que sigue, dicho al ponerla
+        if (tipo == "corte") alAviso("Corte ${e.texto} listo · toca «Dibujar corte» para sacarlo en su hoja")
     }
 
     /**
@@ -3241,7 +3290,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         commit()
         val antesV = vanosEnMundo(shapes)
         val m = segN(s)
-        fun quitar(j: Int) { if (j < s.bulge.size) s.bulge.removeAt(j); if (j < s.ths.size) s.ths.removeAt(j); if (j < s.fixed.size) s.fixed.removeAt(j); if (j < s.refs.size) s.refs.removeAt(j) }
+        fun quitar(j: Int) { if (j < s.bulge.size) s.bulge.removeAt(j); if (j < s.ths.size) s.ths.removeAt(j); if (j < s.fixed.size) s.fixed.removeAt(j); if (j < s.refs.size) s.refs.removeAt(j); s.extrasQuitar(j) }
         if (!s.closed && v == 0) { s.pts.removeAt(0); quitar(0) }
         else if (!s.closed && v == n - 1) { s.pts.removeAt(n - 1); quitar(m - 1) }
         else {
@@ -3302,4 +3351,191 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             Forma(3, false, mutableListOf(Pt(1.2, 4.2), Pt(1.2, 3.3)), mutableListOf(0.0), mutableListOf(0.0), mutableListOf(false), 41.0),
         ); nextId = 4
     }
+
+    // ---------- 2.18: usos por lado (muro bajo, barra, isla, mesa, columna), dividir y mover un muro ----------
+    /**
+     * Rafael (2.17): «que pueda dividir el muro o el trazo, para ponerle grosor diferente y altura diferente, quizás uno
+     * sea barra»; «barras de cocina, islas… que un rectángulo, círculo, polígono pueda convertir en muro bajo, barra,
+     * mesa»; «un cuadrado pequeño… opción de elemento estructural»; «mover esa línea sin mover los vértices uno por uno».
+     */
+    private fun ladosSel(s: Forma): List<Int> = selLado?.takeIf { it < segN(s) }?.let { listOf(it) } ?: (0 until segN(s)).toList()
+    private fun ponerTh(s: Forma, j: Int, v: Double) { while (s.ths.size < segN(s)) s.ths.add(thAt(s, 0)); s.ths[j] = v }
+
+    /** Convierte el trazo elegido (o solo su lado, con «Solo este muro») en muro, muro bajo, barra, isla, mesa o columna. */
+    fun convertir(uso: String) {
+        val s = sel() ?: return
+        if (uso in Forma.OBJETOS && !s.closed) { alAviso("Isla, mesa y columna son para una forma cerrada: dibújala cerrada"); return }
+        if (ed != null) closePad(true)
+        commit(); val m = segN(s); s.extrasA(m)
+        val L = if (uso in Forma.OBJETOS || s.uso(ladosSel(s).first()) in Forma.OBJETOS) (0 until m).toList() else ladosSel(s)
+        for (j in L) {
+            val antes = s.uso(j); s.usos[j] = uso
+            when (uso) {
+                "" -> { s.desfs[j] = 0.0; if (antes != "") s.alts[j] = 0.0; if (thAt(s, j) == 0.0 && antes in Forma.OBJETOS) ponerTh(s, j, if (curTh > 0) curTh else .15) }
+                "bajo" -> { s.desfs[j] = 0.0; if (antes != "bajo") s.alts[j] = Forma.alturaUso("bajo"); if (thAt(s, j) == 0.0) ponerTh(s, j, .15) }
+                "barra" -> { if (antes != "barra") s.alts[j] = Forma.alturaUso("barra"); if (thAt(s, j) < .3) ponerTh(s, j, .45) }
+                else -> { ponerTh(s, j, 0.0); s.desfs[j] = 0.0; if (antes != uso) s.alts[j] = Forma.alturaUso(uso) }
+            }
+        }
+        if (uso in Forma.OBJETOS) { selLado = null; s.nombre = "" }
+        changed()
+        alAviso(when (uso) { "" -> "Muro"; "columna" -> "Columna (elemento estructural)"; else -> Forma.nombreUso(uso) + " · escribe su altura" })
+        if (uso == "bajo" || uso == "barra" || uso == "isla" || uso == "mesa") medirUso()
+    }
+
+    /** Teclado de altura, grosor (o ancho) y desfase del lado elegido, o de todo el trazo. */
+    fun medirUso() {
+        val s = sel() ?: return
+        if (ed != null) closePad(true)
+        val j = selLado?.takeIf { it < segN(s) && !s.esObjeto } ?: -1
+        ed = Edicion(s.id, Js.max(j.toDouble(), 0.0).toInt(), snap(), snap(), "alt", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "uso"; vano = j }
+        setupPad(); padVisible = true; render(); placePad(); ui()
+    }
+
+    private fun camposUso(e: Edicion, s: Forma): List<Pair<String, String>> {
+        val u = s.uso(Js.max(e.vano.toDouble(), 0.0).toInt())
+        return listOf("alt" to "Altura") + (if (u !in Forma.OBJETOS) listOf("grs" to (if (u == "barra") "Ancho" else "Grosor")) else emptyList()) +
+            (if (u == "barra") listOf("dsf" to "Desde la línea") else emptyList())
+    }
+    private fun valorUso(e: Edicion, s: Forma, f: String): Double {
+        val j = Js.max(e.vano.toDouble(), 0.0).toInt(); val u = s.uso(j)
+        return when (f) {
+            "grs" -> thAt(s, j)
+            "dsf" -> s.desf(j)
+            else -> s.alt(j).takeIf { it > 0 } ?: Forma.alturaUso(u).takeIf { it > 0 } ?: s.altura.takeIf { it > 0 } ?: 2.50
+        }
+    }
+    private fun aplicarUso(e: Edicion, s: Forma) {
+        val m = segN(s); s.extrasA(m)
+        val L = if (e.vano >= 0 && e.vano < m) listOf(e.vano) else (0 until m).toList()
+        for ((f, x) in e.vals) when (f) {
+            "alt" -> if (x < 0 || x > 50) e.aviso = "Entre 0 y 50 m" else for (j in L) s.alts[j] = x
+            "grs" -> if (x < 0 || x > 3) e.aviso = "Entre 0 y 3 m" else for (j in L) ponerTh(s, j, x)
+            "dsf" -> if (Js.abs(x) > 10) e.aviso = "Máximo 10 m" else for (j in L) s.desfs[j] = x
+        }
+    }
+
+    /** Parte el lado tocado en dos donde se tocó (o a la mitad): cada parte con su grosor, altura y uso. */
+    fun dividirLado() {
+        val s = sel() ?: return
+        if (s.libre) { alAviso("Corrige el trazo a mano alzada para dividirlo"); return }
+        val j = (selLado ?: ladoTocado).takeIf { it < segN(s) } ?: return
+        val (a, b, bu) = segAB(s, j); val L = D(a, b)
+        var P = toqueW?.let { nearOnSeg(s, j, it) }?.takeIf { it.t * L > .05 && (1 - it.t) * L > .05 }?.p
+        if (P == null) P = if (bu == 0.0) Pt((a.x + b.x) / 2, (a.y + b.y) / 2) else arcInfo(a, b, bu).M
+        if (ed != null) closePad(true)
+        commit(); conVanos { insertarVertice(s, j, P) }
+        selPunto = null; selVano = null; selLado = j + 1
+        changed(); alAviso("Muro dividido en dos · elige cada parte para darle su grosor, altura o uso")
+    }
+
+    /** Hacia dónde es «+» al mover el lado j: a la derecha (lado vertical) o hacia arriba (horizontal); +1/−1 sobre su normal izquierda. */
+    private fun signoMover(s: Forma, j: Int): Int { val (a, b) = segAB(s, j); val L = D(a, b).let { if (it == 0.0) 1e-9 else it }
+        val nx = -(b.y - a.y) / L; val ny = (b.x - a.x) / L
+        return if (Js.abs(nx) >= Js.abs(ny)) (if (nx >= 0) 1 else -1) else (if (ny <= 0) 1 else -1) }
+    private fun textoMover(s: Forma, j: Int): String { val (a, b) = segAB(s, j); return if (Js.abs(b.x - a.x) <= Js.abs(b.y - a.y)) "+ a la derecha, − a la izquierda" else "+ hacia arriba, − hacia abajo" }
+
+    /** Mueve el lado j [d] m sobre su normal izquierda; sus vecinos rectos se alargan o acortan para seguirlo. */
+    fun moverLadoGeo(s: Forma, j: Int, d: Double): Boolean {
+        val m = segN(s); val n = s.pts.size
+        if (j !in 0 until m) return false
+        val (a, b, bu) = segAB(s, j); if (bu != 0.0) return false
+        val L = D(a, b); if (L < 1e-9) return false
+        val nx = -(b.y - a.y) / L; val ny = (b.x - a.x) / L
+        val a2 = Pt(a.x + nx * d, a.y + ny * d); val b2 = Pt(b.x + nx * d, b.y + ny * d)
+        fun cruce(p: Pt, q: Pt): Pt? { // recta p-q contra recta a2-b2
+            val rx = q.x - p.x; val ry = q.y - p.y; val sx = b2.x - a2.x; val sy = b2.y - a2.y
+            val den = rx * sy - ry * sx; if (Js.abs(den) < 1e-9 * Js.hypot(rx, ry) * Js.hypot(sx, sy) + 1e-15) return null
+            val t = ((a2.x - p.x) * sy - (a2.y - p.y) * sx) / den; return Pt(p.x + rx * t, p.y + ry * t) }
+        val prev = if (s.closed || j > 0) (j - 1 + m) % m else -1
+        val next = if (s.closed || j < m - 1) (j + 1) % m else -1
+        var na = a2; var nb = b2
+        if (prev >= 0 && prev != j && Js.o0(s.bulge.getOrNull(prev)) == 0.0) { val (pa, pb) = segAB(s, prev); cruce(pa, pb)?.let { na = it } }
+        if (next >= 0 && next != j && Js.o0(s.bulge.getOrNull(next)) == 0.0) { val (qa, qb) = segAB(s, next); cruce(qa, qb)?.let { nb = it } }
+        s.pts[j] = na; s.pts[(j + 1) % n] = nb
+        if (prev >= 0) s.fixed[prev] = false; if (next >= 0) s.fixed[next] = false
+        return true
+    }
+
+    /** Teclado «Mover»: el lado elegido se recorre la distancia escrita (los muros unidos lo siguen). */
+    fun medirMover() {
+        val s = sel() ?: return
+        val j = (selLado ?: ladoTocado).takeIf { it < segN(s) } ?: return
+        if (Js.o0(s.bulge.getOrNull(j)) != 0.0) { alAviso("Solo se mueve un lado recto"); return }
+        if (ed != null) closePad(true)
+        selLado = j
+        ed = Edicion(s.id, j, snap(), snap(), "mov", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "mover" }
+        setupPad(); padVisible = true; render(); placePad(); ui()
+    }
+
+    /** Arrastre de un lado elegido: base, punto de partida y si ya se movió. */
+    private var ladoBase: Forma? = null; private var ladoMovido = false; private var ladoGuias = DoubleArray(0)
+    private fun empezarLado(s: Forma, j: Int, p: Pt) {
+        mode = "lado"; downAt = p; ladoMovido = false; ladoBase = s.copia(); dragI = j
+        // valores (x o y, mundo) de los vértices de los demás trazos: el lado se pega a ellos al pasar cerca (alinear a un eje)
+        val (a, b) = segAB(s, j); val vertical = Js.abs(b.x - a.x) < 1e-6; val horizontal = Js.abs(b.y - a.y) < 1e-6
+        ladoGuias = if (!vertical && !horizontal) DoubleArray(0) else shapes.filter { it.id != s.id }.flatMap { o -> o.pts.map { if (vertical) it.x else it.y } }
+            .plus(elems.filter { it.tipo == "eje" }.flatMap { listOf(if (vertical) it.x else it.y, if (vertical) it.x2 else it.y2) }).sorted().toDoubleArray()
+    }
+    private fun arrastrarLado(p: Pt) {
+        val s = sel() ?: return; val B = ladoBase ?: return; val j = dragI
+        if (!ladoMovido && D(p, downAt ?: p) < 7) return
+        if (!ladoMovido) { commit(); ladoMovido = true }
+        s.pts = B.pts.toMutableList(); s.fixed = B.fixed.toMutableList()
+        val (a, b) = segAB(B, j); val L = D(a, b).let { if (it == 0.0) 1e-9 else it }
+        val nx = -(b.y - a.y) / L; val ny = (b.x - a.x) / L
+        val w0 = toW(downAt!!); val w = toW(p)
+        var d = (w.x - w0.x) * nx + (w.y - w0.y) * ny
+        // pegar a la línea de otro vértice (8 px)
+        if (ladoGuias.isNotEmpty()) { val vertical = Js.abs(nx) > .5; val actual = (if (vertical) a.x + nx * d else a.y + ny * d)
+            var mejor = Double.NaN; var md = 8 / view.z
+            for (g in ladoGuias) { val dd = Js.abs(g - actual); if (dd < md) { md = dd; mejor = g } }
+            if (!mejor.isNaN()) d = if (vertical) (mejor - a.x) / nx else (mejor - a.y) / ny }
+        moverLadoGeo(s, j, d); follow(setOf(s.id)); pintarArrastre()
+    }
+
+    /** 2.18: pinta lo que no es muro normal: muro bajo y barra (sin rayado, con su altura), isla, mesa y columna. */
+    private fun pintarUsos(c: Lienzo, s: Forma) {
+        if (s.usos.none { it.isNotEmpty() }) return
+        val m = segN(s); val font = "\"Architects Daughter\",cursive"
+        if (s.esObjeto) {
+            val P = dense(s, 3 / view.z).map { toS(it) }
+            val u = s.uso(0)
+            if (u == "columna") { c.fillStyle("#111"); c.beginPath(); ringPath(c, P); c.closePath(); c.fill(); return }
+            val g = toS(etiquetaArea(s)); val h = s.alt(0)
+            val t = Forma.nombreUso(u) + (if (h > 0) " h ${Js.toFixed(h, 2)}" else "")
+            // la mesa con su cubierta: una segunda línea adentro
+            if (u == "isla" || u == "mesa") { val ins = dense(offsetPolyD(s, DoubleArray(segN(s)) { ladoInterior(s) * .05 }), 3 / view.z).map { toS(it) }
+                if (u == "isla" && ins.size > 2) { c.strokeStyle("#555"); c.lineWidth(1.0); c.setLineDash(listOf(4.0, 4.0)); c.beginPath(); ringPath(c, ins); c.closePath(); c.stroke(); c.setLineDash(emptyList()) } }
+            c.font("13px $font"); c.fillStyle("#333"); c.textAlign("center"); c.textBaseline("middle"); c.fillText(t, g.x, g.y)
+            return
+        }
+        val Lc = caraDe(s, 1); val Rc = caraDe(s, -1)
+        for (j in 0 until m) {
+            val u = s.uso(j); if (u != "bajo" && u != "barra") continue
+            if (thAt(s, j) <= 0) continue
+            val (la, lb, lbu) = segAB(Lc, j); val (ra, rb, rbu) = segAB(Rc, j)
+            val A = segPts(la, lb, lbu, 3 / view.z).map { toS(it) }; val B = segPts(ra, rb, rbu, 3 / view.z).map { toS(it) }
+            // sin rayado: se ve que no llega al techo
+            c.fillStyle("#fff"); c.beginPath(); ringPath(c, A + B.reversed()); c.closePath(); c.fill()
+            c.strokeStyle("#111"); c.lineWidth(1.6); c.beginPath(); ringPath(c, A); c.stroke(); c.beginPath(); ringPath(c, B); c.stroke()
+            // remates donde empieza y termina (contra el muro de al lado)
+            c.lineWidth(1.2); c.beginPath(); c.moveTo(A[0].x, A[0].y); c.lineTo(B[0].x, B[0].y); c.moveTo(A.last().x, A.last().y); c.lineTo(B.last().x, B.last().y); c.stroke()
+            if (u == "barra") { // la cubierta: una línea a 3/4 del ancho
+                c.strokeStyle("#555"); c.lineWidth(1.0); c.setLineDash(listOf(5.0, 4.0)); c.beginPath()
+                A.forEachIndexed { i, q -> val r = B[Js.min(i.toDouble(), (B.size - 1).toDouble()).toInt()]; val x = q.x + (r.x - q.x) * .75; val y = q.y + (r.y - q.y) * .75; if (i == 0) c.moveTo(x, y) else c.lineTo(x, y) }
+                c.stroke(); c.setLineDash(emptyList()) }
+            val h = s.alt(j); val t = (if (u == "bajo") "M. bajo" else "Barra") + (if (h > 0) " h ${Js.toFixed(h, 2)}" else "")
+            fun mitad(P: List<Pt>) = if (P.size == 2) Pt((P[0].x + P[1].x) / 2, (P[0].y + P[1].y) / 2) else P[P.size / 2]
+            val mA = mitad(A); val mB = mitad(B); val mx = (mA.x + mB.x) / 2; val my = (mA.y + mB.y) / 2
+            var ang = Js.atan2(A.last().y - A[0].y, A.last().x - A[0].x); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI
+            c.font("12px $font"); val tw = c.measureText(t)
+            val ancho = D(mA, mB)
+            c.save(); c.translate(mx, my); c.rotate(ang)
+            if (ancho < 16) { c.fillStyle("rgba(255,255,255,.9)"); c.fillRect(-tw / 2 - 3, -ancho / 2 - 18.0, tw + 6, 15.0); c.fillStyle("#333"); c.textAlign("center"); c.textBaseline("middle"); c.fillText(t, 0.0, -ancho / 2 - 10.5) }
+            else { c.fillStyle("#333"); c.textAlign("center"); c.textBaseline("middle"); c.fillText(t, 0.0, 1.0) }
+            c.restore()
+        }
+    }
+
 }

@@ -21,6 +21,9 @@ object Cuantificacion {
 
     /** Alto de un vano en el muro: puertas y huecos hasta su dintel; ventanas de alféizar a dintel (1.20 si no hay dato). */
     fun altoVano(v: Vano, altura: Double): Double = when {
+        // 2.18: sin antepecho / sin cerramiento
+        Vano.esVentana(v.tipo) && (v.sinAntepecho || v.sinCerramiento) -> (if (v.sinCerramiento) altura else (v.dintel.takeIf { it > 0 } ?: 2.10)) - (if (v.sinAntepecho) 0.0 else (v.alfeizar.takeIf { it > 0 } ?: .90))
+        v.sinCerramiento -> altura
         Vano.esVentana(v.tipo) -> if (v.dintel > v.alfeizar && v.dintel > 0) v.dintel - v.alfeizar else 1.20
         v.dintel > 0 -> v.dintel
         Vano.esPuerta(v.tipo) -> 2.10
@@ -31,7 +34,9 @@ object Cuantificacion {
         val por = LinkedHashMap<Long, DoubleArray>() // grosor en mm → largo, bruto, vanos
         for (s in pl.shapes) for (j in 0 until segN(s)) {
             val th = thAt(s, j); if (th <= 0) continue
-            val h = if (s.altura > 0) s.altura else ALTURA
+            // 2.18: la barra no es muro; el muro bajo y el lado con altura propia van con la suya
+            if (s.uso(j) == "barra" || s.esObjeto) continue
+            val h = s.alt(j).takeIf { it > 0 } ?: Forma.alturaUso(s.uso(j)).takeIf { it > 0 } ?: if (s.altura > 0) s.altura else ALTURA
             val (a, b, bu) = segAB(s, j); val L = if (bu == 0.0) D(a, b) else arcInfo(a, b, bu).let { abs(it.sw) * it.R }
             val q = por.getOrPut(Math.round(th * 1000)) { DoubleArray(3) }
             q[0] += L; q[1] += L * h
