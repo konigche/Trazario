@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.16** (versionCode 34, rama `claude/project-thread-iiub2f`, 2026-12-10): medir lado por lado con «›» (aceptar y pasar al siguiente), cuarto y muro por medidas desde la Biblioteca, mantener el dedo sobre algo abre su menú con todas sus acciones, dos dedos deshacen y tres rehacen, tabla «Áreas y muros» con CSV, planta nueva con copia de los muros y libreta nueva con plantilla de hojas.
+**Última versión: 2.16.1** (versionCode 35, rama `claude/project-thread-iiub2f`, 2026-12-10): la 2.16 + solo M25 «Arrastrar y elegir por zonas» (apagada; Rafael la prende en Ajustes → Pantalla de tinta para probar). La 2.16 (versionCode 34) trae: medir lado por lado con «›», cuarto y muro por medidas, menú al mantener el dedo, dos dedos deshacen y tres rehacen, «Áreas y muros» con CSV, planta con copia de muros y libreta con plantilla.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.16 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.16.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,34 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.16.1 · 2026-12-10 · versionCode 35 · rama claude/project-thread-iiub2f
+- **Qué cambió:** solo **M25 «Arrastrar y elegir por zonas»** (Ajustes → Pantalla de tinta, apagada). Al mover un
+  vértice, una puerta/ventana o un mueble, cada cuadro repinta solo donde estaba y donde está lo que se mueve (antes,
+  toda la pantalla en cada cuadro). Al elegir algo (tocar o mantener), solo se repintan las marcas de lo que se elige y
+  de lo que se suelta. El primer cuadro del arrastre y el soltar siguen pintando todo. Sin cambios en el lápiz ni en
+  la tinta rápida.
+- **Dónde:** `core/Plano.kt` (`zonasM25`, `pintarPedido`, `zonasArrastre`, `zonasEleccion`, `cajasSeleccion`,
+  `recordarPintado`, `motivoM25`; `zonasCambiadas` con parámetros opcionales que por defecto dejan M13 igual),
+  `app/Lapiz.kt` (`zonasArrastre`, `m25`), `app/PlanoView.kt` (`alPintar`, medición de cada cuadro, paso 6 de
+  «Medir rendimiento»), `app/Medidor.kt` (`cuadro`, `finArrastre`, renglones nuevos de «Uso real»). Prueba nueva
+  `ZonasM25Test` (2 escenarios). Detalle en `MEJORAS_TINTA_2.1.md` fila 25.
+- **Decisiones de Rafael:** «Dale inicia con todo lo planeado» (plan 2.16 → 2.16.1 → 2.17). Regla suya vigente: lo de
+  rendimiento en APK aparte, con interruptor y apagado en la Viwoods hasta que lo pruebe.
+- **Interpretaciones mías sin confirmar:** el tope del 55 % de pantalla para pasar a pintar todo; sin repaso de 1.5 s
+  tras los cuadros del arrastre (al soltar se pinta todo); con repaso tras un toque por zonas (como M13).
+- **Lecciones:** (1) el pase sin pintar (`Grabador`) mide el texto distinto que la pantalla: para comparar cotas entre
+  ese pase y el pintado real no se usa el ancho, o toda cota parece «cambiada». (2) La cadena de cotas de un lado con
+  vanos va ~36 px más afuera que el margen de M13 (M13 lo tapa con su repaso; M25 lo incluye). (3) `elegirEn` ya pinta:
+  no volver a llamar `render()` después o se pierde la comparación. (4) Con el dedo y «dibujar con el dedo» apagado,
+  solo los vértices se arrastran; puertas y muebles se mueven con el lápiz (así era desde antes; no se cambió).
+- **Pruebas:** `:core:test` 147 pruebas, 0 fallas. `ZonasM25Test`: 24 cuadros por escenario, 15–18 por zonas, 0 píxeles
+  distintos contra pintar todo; área media 25 % (vértice de esquina ~48 %, puerta ~22 %, mueble ~12 %, elegir un muro
+  3–27 %). APK firmadas. Falta en la Viwoods: prender M25, mover vértices, puertas y muebles, y mandar el registro
+  (renglones `[M25]`) y «Medir rendimiento» (paso 6 y «Uso real») para comparar con M25 apagada.
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.16.1.apk
+- **Pendiente para quien siga:** si Rafael la aprueba, prenderla por defecto. Sigue 2.17: corte y fachada automáticos
+  desde la planta y «trazo doble».
 
 ### 2.16 · 2026-12-10 · versionCode 34 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

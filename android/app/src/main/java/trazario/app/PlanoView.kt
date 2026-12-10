@@ -67,7 +67,9 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         pl.lienzo = lienzo
         pl.alPintar = { alPintar() }
         pl.alGesto = { gesto() }
-        pl.alPedirPintar = { modoRapido(); calidadPronto(); if (!pintarPendiente) { pintarPendiente = true; postOnAnimation { pintarPendiente = false; pl.pintarPedido() } } }
+        pl.alPedirPintar = { modoRapido(); calidadPronto(); if (!pintarPendiente) { pintarPendiente = true; postOnAnimation { pintarPendiente = false
+            val t0 = System.nanoTime(); val m = pl.mode; pl.pintarPedido()
+            if (m != null && pl.mode == m) Medidor.cuadro((System.nanoTime() - t0) / 1e6, pl.porM25, pctZonas()) } } }
         pl.alTinta = { a, q -> tintaA(a, q) }
         aplicarAjustesNucleo()
         pl.alCancelarTinta = { dibujaDirecto = false; synchronized(candado) { nTinta = 0 }; invalidate() }
@@ -207,6 +209,10 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     private val finGC = Runnable { if (viwoods && modoPanel == 17) { val m = if (quedarseRapido()) 4 else 3; if (fijarModo(m)) modoPanel = m } }
     private fun calidadPronto() { h.removeCallbacks(invalidarTarde); h.postDelayed(invalidarTarde, 900) }
 
+    /** Parte de la pantalla que ocupan las zonas del último pintado (%, sumando las encimadas). */
+    private fun pctZonas(): Double = if (!pl.ultimoParcial) 100.0 else pl.zonasUltimas.sumOf { (it[2] - it[0]) * (it[3] - it[1]) } * k * k * 100.0 / Math.max(1, width * height)
+    private var avisosM25 = 0
+
     /** El núcleo terminó de pintar el plano: se copia a `pantalla` y se muestra con un solo invalidate. */
     private fun alPintar() {
         dibujaDirecto = false
@@ -220,9 +226,14 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
         }
         invalidate()
         reconciliarPanel()
-        if (zonas != null) { h.removeCallbacks(repaso); h.postDelayed(repaso, 1500) }
+        // M25: un cuadro del arrastre no necesita repaso (al soltar se pinta todo); un toque por zonas sí, como M13
+        val cuadroArrastre = pl.porM25 && pl.mode.let { it == "drag" || it == "vano" || it == "elem" }
+        if (zonas != null && !cuadroArrastre) { h.removeCallbacks(repaso); h.postDelayed(repaso, 1500) }
+        // terminó un arrastre: su renglón en el registro
+        if (pl.mode == null) Medidor.finArrastre(AjustesLapiz.zonasArrastre)
         if (soltadoEn != 0L) {
-            val extra = if (zonas != null) " [M13] por zonas (${zonas.size}, ${"%.0f".format(zonas.sumOf { it.width().toLong() * it.height() } * 100.0 / Math.max(1, width * height))} % de la pantalla)" else ""
+            val extra = if (zonas != null) " [${if (pl.porM25) "M25" else "M13"}] por zonas (${zonas.size}, ${"%.0f".format(zonas.sumOf { it.width().toLong() * it.height() } * 100.0 / Math.max(1, width * height))} % de la pantalla)"
+                else if (AjustesLapiz.zonasArrastre && viwoods && avisosM25 < 20 && pl.motivoM25.isNotEmpty()) { avisosM25++; " [M25] completo: ${pl.motivoM25}" } else ""
             Medidor.alSoltar((System.nanoTime() - soltadoEn) / 1e6, extra); soltadoEn = 0L
             // la capa rápida termina su propio refresco al soltar; un segundo invalidate deja el plano firme
             if (viwoods) calidadPronto()
@@ -498,6 +509,20 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
             for (l in Medidor.resumenUso().split('\n')) linea(l)
             0 }
 
+        // 6) M25: un cuadro de arrastre por zonas contra uno completo (con lo elegido, como al mover un vértice)
+        val completoM25 = ArrayList<Double>(); val zonaM25 = ArrayList<Double>()
+        if (viwoods) pasos.add { alAvance("Midiendo un cuadro de arrastre por zonas…")
+            synchronized(candado) {
+                val z = listOf(Rect(width / 2 - 150, height / 2 - 150, width / 2 + 150, height / 2 + 150), Rect(width / 4, height / 3, width / 4 + 400, height / 3 + 60))
+                repeat(5) {
+                    var t = System.nanoTime(); tramar(null); cPantalla?.drawBitmap(b, 0f, 0f, null); completoM25.add((System.nanoTime() - t) / 1e6)
+                    t = System.nanoTime(); tramar(z); for (r in z) cPantalla?.drawBitmap(b, r, r, null); zonaM25.add((System.nanoTime() - t) / 1e6)
+                }
+            }
+            linea("6) Arrastrar y elegir por zonas (M25, ${if (AjustesLapiz.zonasArrastre) "prendida" else "apagada"}): tramar y copiar toda la pantalla ${f(med(completoM25))} ms · " +
+                "dos zonas típicas (300×300 y 400×60 px) ${f(med(zonaM25))} ms, sin contar el dibujo")
+            pl.render(); 100 }
+
         fun correr(i: Int) {
             if (i >= pasos.size) { alFin(out.toString()); return }
             val espera = try { pasos[i]() } catch (t: Throwable) { linea("   (este paso falló: $t)"); 0L }
@@ -660,7 +685,7 @@ class PlanoView(ctx: Context, val pl: Plano) : View(ctx) {
     /** Cambió algo en Ajustes → Lápiz y pantalla: lo que se lee al vuelo no necesita nada; el modo por app sí. */
     /** Los ajustes del lápiz que vive en el núcleo (M13, M15 y los vértices con el lápiz). */
     private fun aplicarAjustesNucleo() {
-        pl.pinturaParcial = AjustesLapiz.porZonas; pl.guardarTrazos = AjustesLapiz.guardarTrazos; pl.ejeGuia = AjustesLapiz.ejeGuia
+        pl.pinturaParcial = AjustesLapiz.porZonas; pl.zonasM25 = AjustesLapiz.zonasArrastre; pl.guardarTrazos = AjustesLapiz.guardarTrazos; pl.ejeGuia = AjustesLapiz.ejeGuia
         // M20: en tinta electrónica, nada de guía durante el trazo (el camino del lápiz queda como en 2.8.1)
         // M21: con marcas chicas sí se calcula (las marcas cuestan lo que un punto de tinta)
         val marcas = Estilo.tintaElectronica && AjustesLapiz.guiaMarcas

@@ -1138,9 +1138,13 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val z = zonaPendiente; zonaPendiente = null
         val firmaSel = firmaSeleccion()
         val parcial = z != null && pinturaParcial && !compat && rv == view && firmaSel == selPintada
-        selPintada = firmaSel
-        ultimoParcial = parcial; zonaUltima = if (parcial) z else null; zonasUltimas = if (parcial) zonasCambio else emptyList()
-        if (parcial) pintarZonas(lienzo, zonasCambio) else pintar(lienzo)
+        // M25 (R3): solo cambió lo elegido
+        motivoM25 = if (parcial) "M13" else if (z != null) "zona M13 sin usar" else if (firmaSel == selPintada) "no cambió lo elegido" else ""
+        val Z = if (!parcial && z == null && zonasM25 && firmaSel != selPintada) zonasEleccion(firmaSel) else null
+        selPintada = firmaSel; porM25 = Z != null
+        ultimoParcial = parcial || Z != null; zonaUltima = if (parcial) z else Z?.let { caja(it) }; zonasUltimas = if (parcial) zonasCambio else Z ?: emptyList()
+        if (parcial) pintarZonas(lienzo, zonasCambio) else if (Z != null) pintarZonas(lienzo, Z) else pintar(lienzo)
+        if (zonasM25) recordarPintado() else pintado = null
         rv = view.copy(); alPintar()
     }
 
@@ -1176,19 +1180,20 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
      * los trazos cerrados que cambiaron y las etiquetas de los cuartos que cambiaron. Así partir el muro de afuera no
      * obliga a repintar toda la casa.
      */
-    private fun zonasCambiadas(antes: List<Forma>): List<DoubleArray> {
+    private fun zonasCambiadas(antes: List<Forma>, recalcular: Boolean = true, vanosPorLado: Boolean = false): List<DoubleArray> {
         val previos = antes.associateBy { it.id }
         val localesAntes = cacheLocales?.second ?: emptyList()
         val labelsAntes = labels
         // una pasada sin pintar (solo el núcleo, <1 ms con los trazos guardados) da dónde quedan las cotas nuevas
-        computeAtt(); pintarTodo(Grabador(false), 1.0)
+        if (recalcular) computeAtt(); pintarTodo(Grabador(false), 1.0)
         val R = ArrayList<DoubleArray>()
         val mg = 44.0 // líneas de cota y banda del muro
         fun caja(P: List<Pt>, m: Double) { if (P.isEmpty()) return
             R.add(doubleArrayOf(P.minOf { it.x } - m, P.minOf { it.y } - m, P.maxOf { it.x } + m, P.maxOf { it.y } + m)) }
         fun etiquetaCota(e: Etiqueta) { val r = Math.hypot(e.w, e.h) / 2 + 6; R.add(doubleArrayOf(e.cx - r, e.cy - r, e.cx + r, e.cy + r)) }
         fun lado(f: Forma, j: Int, nuevas: Boolean) { val (a, b, bu) = segAB(f, j); val m = (f.ths.maxOrNull() ?: 0.0) * view.z
-            caja(segPts(a, b, bu, 4 / view.z).map { toS(it) }, m + mg)
+            // M25: un lado con vanos lleva su cadena de cotas un renglón más afuera
+            caja(segPts(a, b, bu, 4 / view.z).map { toS(it) }, m + mg + (if (vanosPorLado && f.vanos.any { it.lado == j }) 36 else 0))
             for (e in (if (nuevas) labels else labelsAntes)) if (e.id == f.id && e.i == j) etiquetaCota(e) }
         fun todo(f: Forma, nuevas: Boolean) { for (j in 0 until segN(f)) lado(f, j, nuevas) }
         fun clave(f: Forma, j: Int): List<Any?> { val (a, b, bu) = segAB(f, j)
@@ -1213,7 +1218,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             if (a == f) continue
             hubo = true
             if (firmaTotales(a) != firmaTotales(f)) { totales(f); totales(a) }
-            if (a.closed != f.closed || a.cara != f.cara || a.vanos != f.vanos) { todo(f, true); todo(a, false); continue }
+            if (a.closed != f.closed || a.cara != f.cara || (a.vanos != f.vanos && !vanosPorLado)) { todo(f, true); todo(a, false); continue }
+            // M25: al arrastrar un vano solo cambia su lado y el hueco con su abatimiento (no todo el trazo)
+            if (a.vanos != f.vanos) { for (v in a.vanos) if (v !in f.vanos) { if (v.lado < segN(a)) lado(a, v.lado, false); R.add(cajaVano(a, v)) }
+                for (v in f.vanos) if (v !in a.vanos) { if (v.lado < segN(f)) lado(f, v.lado, true); R.add(cajaVano(f, v)) } }
             val ka = (0 until segN(a)).map { clave(a, it) }.toHashSet(); val kf = (0 until segN(f)).map { clave(f, it) }.toHashSet()
             for (j in 0 until segN(f)) if (clave(f, j) !in ka) lado(f, j, true)
             for (j in 0 until segN(a)) if (clave(a, j) !in kf) lado(a, j, false)
@@ -1221,7 +1229,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         for (a in antes) if (shapes.none { it.id == a.id }) { todo(a, false); totales(a); hubo = true }
         if (!hubo) return emptyList()
         // cotas de otros lados que se movieron (al acomodarse para no encimarse con lo nuevo)
-        fun claveE(e: Etiqueta) = listOf(e.cx, e.cy, e.ang, e.w)
+        // M25: sin el ancho (el pase sin pintar mide el texto distinto que la pantalla)
+        fun claveE(e: Etiqueta) = if (vanosPorLado) listOf(e.cx, e.cy, e.ang, e.id, e.i) else listOf(e.cx, e.cy, e.ang, e.w)
         val ea = labelsAntes.map { claveE(it) }.toHashSet(); val en = labels.map { claveE(it) }.toHashSet()
         for (e in labels) if (claveE(e) !in ea) etiquetaCota(e)
         for (e in labelsAntes) if (claveE(e) !in en) etiquetaCota(e)
@@ -1253,7 +1262,127 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** Lo llama la interfaz en el siguiente cuadro tras alPedirPintar. */
-    fun pintarPedido() { if (mode != "drag" && mode != "vano" && mode != "elem") return; ultimoParcial = false; zonasUltimas = emptyList(); rapido = true; pintar(lienzo); rapido = false; rv = view.copy(); alPintar() }
+    fun pintarPedido() {
+        if (mode != "drag" && mode != "vano" && mode != "elem") return
+        rapido = true
+        val Z = if (zonasM25) zonasArrastre() else null
+        porM25 = Z != null; ultimoParcial = Z != null; zonasUltimas = Z ?: emptyList(); zonaUltima = Z?.let { caja(it) }
+        if (Z != null) pintarZonas(lienzo, Z) else pintar(lienzo)
+        if (zonasM25) recordarPintado() else pintado = null
+        rapido = false; rv = view.copy(); alPintar()
+    }
+
+    // ---------- M25 (2.16.1): arrastrar y elegir repintando solo lo que cambia ----------
+    /**
+     * M25: al arrastrar (vértice, vano, mueble) cada cuadro repinta solo donde estaba y donde está lo que se mueve, y
+     * al elegir algo solo lo que se marca y lo que se desmarca, como M13 al soltar. Lo apaga la interfaz.
+     */
+    var zonasM25 = false
+    /** El último pintado fue por zonas de M25 (para la marca del registro). */
+    var porM25 = false; private set
+    /** Lo que había en pantalla en el último pintado (copias), para saber qué cambió. */
+    private var pintado: Pintado? = null
+    private class Pintado(val formas: List<Forma>, val elems: List<Elemento>, val rapido: Boolean, val w: Double, val h: Double, val calco: Int,
+        val guias: List<Pair<Pt, Pt>>, val iman: Pt?, val seleccion: List<DoubleArray>, val firma: List<Any?>, val tramos: List<EtiquetaTramo>)
+    private fun recordarPintado() { pintado = Pintado(deepCopy(shapes), elems.toList(), rapido, W, H, System.identityHashCode(calco), guias, imanVertice, cajasSeleccion(), firmaSeleccion(), tramos.toList()) }
+    /** Cotas de la cadena de vanos que cambiaron (no están en las etiquetas de lado). */
+    private fun cajasTramos(antes: List<EtiquetaTramo>, R: MutableList<DoubleArray>) {
+        fun k(t: EtiquetaTramo) = listOf(t.cx, t.cy, t.ang, t.id, t.vano, t.campo)
+        val a = antes.map { k(it) }.toHashSet(); val n = tramos.map { k(it) }.toHashSet()
+        fun caja(t: EtiquetaTramo) { val r = Math.hypot(t.w, t.h) / 2 + 8; R.add(doubleArrayOf(t.cx - r, t.cy - r, t.cx + r, t.cy + r)) }
+        for (t in tramos) if (k(t) !in a) caja(t)
+        for (t in antes) if (k(t) !in n) caja(t)
+    }
+    private fun caja(R: List<DoubleArray>) = doubleArrayOf(R.minOf { it[0] }, R.minOf { it[1] }, R.maxOf { it[2] }, R.maxOf { it[3] })
+    private fun cajaVano(f: Forma, v: Vano): DoubleArray {
+        val g = vanoGeo(f, v) ?: run { if (segN(f) == 0) return doubleArrayOf(0.0, 0.0, 0.0, 0.0)
+            val (a, b, _) = segAB(f, v.lado.coerceIn(0, segN(f) - 1)); return cajaPts(listOf(a, b), 60.0) }
+        val q = toS(g.p(g.centro, 0.0)); val r = (v.ancho + (f.ths.maxOrNull() ?: 0.0)) * view.z + 40
+        return doubleArrayOf(q.x - r, q.y - r, q.x + r, q.y + r)
+    }
+    private fun cajaPts(P: List<Pt>, m: Double): DoubleArray { val S = P.map { toS(it) }
+        return doubleArrayOf(S.minOf { it.x } - m, S.minOf { it.y } - m, S.maxOf { it.x } + m, S.maxOf { it.y } + m) }
+    /** Cajas (dp) de las marcas de lo elegido: el trazo con su punteado, vértices, cotas y área; el mueble; el cuarto. */
+    private fun cajasSeleccion(): List<DoubleArray> {
+        val R = ArrayList<DoubleArray>()
+        for (id in setOfNotNull(selId, ed?.id)) { val f = byId(id) ?: continue
+            // con las cotas a la vista, elegir solo agrega el punteado, los vértices y la banda gris: una franja angosta
+            val m = (f.ths.maxOrNull() ?: 0.0) * view.z + (if (prefs.cotas) 16 else 44)
+            for (j in 0 until segN(f)) { val (a, b, bu) = segAB(f, j); R.add(cajaPts(segPts(a, b, bu, 4 / view.z), m + (if (!prefs.cotas && f.vanos.any { it.lado == j }) 36 else 0))) }
+            if (f.closed && f.pts.size >= 3 && !prefs.cotas) { val sep = 86.0 + (f.ths.maxOrNull() ?: 0.0) * view.z + (if (f.vanos.isNotEmpty()) 30 else 0)
+                val P = dense(f, .05); val A = toS(Pt(P.minOf { it.x }, P.minOf { it.y })); val B = toS(Pt(P.maxOf { it.x }, P.maxOf { it.y }))
+                R.add(doubleArrayOf(A.x - 20, A.y - sep - 34, B.x + 20, A.y - sep + 14)); R.add(doubleArrayOf(A.x - sep - 34, A.y - 20, A.x - sep + 14, B.y + 20)) }
+            if (!prefs.areas) for (L in locales()) if ((L.forma?.id ?: L.cuarto?.dueno) == id) { val q = toS(L.punto); R.add(doubleArrayOf(q.x - 110, q.y - 60, q.x + 110, q.y + 60)) }
+            if (!prefs.cotas) for (e in labels) if (e.id == id) { val r = Math.hypot(e.w, e.h) / 2 + 6; R.add(doubleArrayOf(e.cx - r, e.cy - r, e.cx + r, e.cy + r)) }
+        }
+        selElemento()?.let { R.add(zonaElem(it)) }
+        cuartoElegido()?.cuarto?.let { q -> val c = cajaPts(q.linea, 12.0); R.add(c)
+            for (L in locales()) { val p = toS(L.punto); if (p.x >= c[0] && p.x <= c[2] && p.y >= c[1] && p.y <= c[3]) R.add(doubleArrayOf(p.x - 110, p.y - 60, p.x + 110, p.y + 60)) } }
+        return R
+    }
+    /** Lo que se trazó de lado a lado (guías de Orto): franjas finas si son horizontales o verticales; null = toda la pantalla. */
+    private fun cajasGuias(G: List<Pair<Pt, Pt>>): List<DoubleArray>? {
+        val R = ArrayList<DoubleArray>()
+        for ((A, u) in G) { val q = toS(A)
+            when { abs(u.y) < 1e-9 -> R.add(doubleArrayOf(0.0, q.y - 6, W, q.y + 6)); abs(u.x) < 1e-9 -> R.add(doubleArrayOf(q.x - 6, 0.0, q.x + 6, H)); else -> return null }
+            R.add(doubleArrayOf(q.x - 8, q.y - 8, q.x + 8, q.y + 8)) }
+        return R
+    }
+    /** Si lo que cambió ocupa más que esto de la pantalla, se pinta todo (sale igual de caro y es más seguro). */
+    private val M25_MAX = .55
+    private fun acotar(R0: List<DoubleArray>): List<DoubleArray>? {
+        val R = ArrayList<DoubleArray>()
+        for (r in R0) { val q = doubleArrayOf(Js.max(r[0], 0.0), Js.max(r[1], 0.0), Js.min(r[2], W), Js.min(r[3], H)); if (q[2] > q[0] && q[3] > q[1]) R.add(q) }
+        if (R.isEmpty()) return null
+        val U = unirCajas(R)
+        // el área real de la unión es menor que la suma; la suma basta para decidir
+        if (U.sumOf { (it[2] - it[0]) * (it[3] - it[1]) } > M25_MAX * W * H) return null
+        return U
+    }
+    /** Zonas de un cuadro del arrastre (dp) o null si hay que pintar todo. */
+    private fun zonasArrastre(): List<DoubleArray>? {
+        val P = pintado ?: return null
+        // el primer cuadro del arrastre quita las cotas y áreas de lo no elegido: ese va completo
+        if (!P.rapido || compat || rv != view || P.w != W || P.h != H || P.calco != System.identityHashCode(calco) || P.firma != firmaSeleccion()) return null
+        val R = ArrayList<DoubleArray>()
+        R.addAll(zonasCambiadas(P.formas, recalcular = false, vanosPorLado = true)); cajasTramos(P.tramos, R)
+        val ea = P.elems.associateBy { it.id }; val en = elems.associateBy { it.id }
+        for (e in elems) { val a = ea[e.id]; if (a != e) { R.add(zonaElem(e)); if (a != null) R.add(zonaElem(a)) } }
+        for (a in P.elems) if (a.id !in en) R.add(zonaElem(a))
+        R.addAll(cajasGuias(P.guias) ?: return null); R.addAll(cajasGuias(guias) ?: return null)
+        for (q in listOfNotNull(P.iman, imanVertice)) { val s = toS(q); R.add(doubleArrayOf(s.x - 26, s.y - 26, s.x + 26, s.y + 26)) }
+        // las marcas de lo elegido se mueven con los lados que cambiaron (ya incluidos); las demás quedan igual
+        if (R.isEmpty()) return null
+        return acotar(R)
+    }
+    /** R3: al tocar, si solo cambió lo elegido (mismo dibujo, misma vista), solo se repintan sus marcas. */
+    /** Por qué el último toque no fue por zonas (para el registro y las pruebas). */
+    var motivoM25 = ""; private set
+    private fun zonasEleccion(firma: List<Any?>): List<DoubleArray>? {
+        fun no(m: String): List<DoubleArray>? { motivoM25 = m; return null }
+        val P = pintado ?: return no("sin pintado previo")
+        if (P.rapido || compat || rv != view || P.w != W || P.h != H || P.calco != System.identityHashCode(calco)) return no("cambió la vista")
+        // colocar, cotas y áreas cambian todo el plano
+        if (P.firma.size != firma.size || P.firma.subList(9, P.firma.size) != firma.subList(9, firma.size)) return no("colocar, cotas o áreas")
+        if (P.guias.isNotEmpty() || guias.isNotEmpty() || P.iman != null || imanVertice != null) return no("guías")
+        if (P.formas != shapes) return no("cambiaron los trazos")
+        if (P.elems != elems) return no("cambiaron los elementos")
+        motivoM25 = "más de la mitad de la pantalla"
+        val R = ArrayList<DoubleArray>(); R.addAll(P.seleccion)
+        if (!prefs.cotas) {
+            // con las cotas ocultas, las del trazo elegido aparecen y las del que se suelta se van (solo esas)
+            val viejos = setOfNotNull(P.firma[0], P.firma[6]); val previas = labels
+            pintarTodo(Grabador(false), 1.0)
+            val nuevos = setOfNotNull(selId, ed?.id)
+            fun cota(cx: Double, cy: Double, w: Double, h: Double) { val r = Math.hypot(w, h) / 2 + 8; R.add(doubleArrayOf(cx - r, cy - r, cx + r, cy + r)) }
+            for (e in previas) if (e.id in viejos) cota(e.cx, e.cy, e.w, e.h)
+            for (e in labels) if (e.id in nuevos) cota(e.cx, e.cy, e.w, e.h)
+            for (t in P.tramos) if (t.id in viejos) cota(t.cx, t.cy, t.w, t.h)
+            for (t in tramos) if (t.id in nuevos) cota(t.cx, t.cy, t.w, t.h)
+        }
+        R.addAll(cajasSeleccion())
+        return acotar(R)
+    }
 
     // ---------- entrada ----------
     private val ptrs = LinkedHashMap<Int, Pt>()

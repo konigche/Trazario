@@ -57,16 +57,36 @@ object Medidor {
             return "mediana ${"%.0f".format(s[s.size / 2])} ms, 9 de cada 10 bajo ${"%.0f".format(s[Math.min(s.size - 1, (s.size * 9) / 10)])} ms, máx ${"%.0f".format(s.last())} ms (${s.size})" }
         val so = synchronized(soltares) { soltares.toList() }; val ar = synchronized(arranques) { arranques.toList() }
         val b = StringBuilder()
-        b.append("  Toques (elegir, cotas…), al soltar: ").append(q(so.filter { it[1] == 0f }.map { it[0] })).append('\n')
+        b.append("  Toques (elegir, cotas…), al soltar: ").append(q(so.filter { it[1] == 0f && it[2] != 2f }.map { it[0] })).append('\n')
+        b.append("  Toques por zonas (M25), al soltar: ").append(q(so.filter { it[1] == 0f && it[2] == 2f }.map { it[0] })).append('\n')
         b.append("  Trazos pintando todo, al soltar: ").append(q(so.filter { it[1] == 1f && it[2] == 0f }.map { it[0] })).append('\n')
         b.append("  Trazos por zonas (M13), al soltar: ").append(q(so.filter { it[1] == 1f && it[2] == 1f }.map { it[0] })).append('\n')
         b.append("  Trazo que empieza < 0.9 s tras otro, espera: ").append(q(ar.filter { it[0] < 900 }.map { it[1] })).append('\n')
-        b.append("  Trazo que empieza > 1.7 s tras otro, espera: ").append(q(ar.filter { it[0] > 1700 }.map { it[1] }))
+        b.append("  Trazo que empieza > 1.7 s tras otro, espera: ").append(q(ar.filter { it[0] > 1700 }.map { it[1] })).append('\n')
+        val cu = synchronized(cuadros) { cuadros.toList() }
+        b.append("  Arrastre, cada cuadro pintando todo: ").append(q(cu.filter { it[1] == 0f }.map { it[0] })).append('\n')
+        b.append("  Arrastre, cada cuadro por zonas (M25): ").append(q(cu.filter { it[1] == 1f }.map { it[0] }))
         return b.toString()
     }
 
+    // 2.16.1 (M25): cada cuadro de un arrastre [ms, 1 = por zonas, % de pantalla]
+    private val cuadros = ArrayList<FloatArray>()
+    private val arrastre = ArrayList<FloatArray>()
+    fun cuadro(ms: Double, zonas: Boolean, pct: Double) { synchronized(cuadros) { if (cuadros.size < 4000) cuadros.add(floatArrayOf(ms.toFloat(), if (zonas) 1f else 0f, pct.toFloat())) }
+        arrastre.add(floatArrayOf(ms.toFloat(), if (zonas) 1f else 0f, pct.toFloat())) }
+    private var avisosArrastre = 0
+    /** Terminó un arrastre: un renglón con sus cuadros (para comparar M25 prendida y apagada). */
+    fun finArrastre(m25: Boolean) {
+        if (arrastre.isEmpty()) return
+        val a = arrastre.toList(); arrastre.clear()
+        if (avisosArrastre++ >= 200) return
+        val ms = a.map { it[0] }.sorted(); val z = a.count { it[1] == 1f }; val pct = a.filter { it[1] == 1f }.map { it[2] }.sorted()
+        Registro.log("[M25${if (m25) "" else " apagada"}] arrastre: ${a.size} cuadros, $z por zonas${if (pct.isNotEmpty()) " (mediana ${"%.0f".format(pct[pct.size / 2])} % de la pantalla)" else ""}, " +
+            "mediana ${"%.1f".format(ms[ms.size / 2])} ms, máx ${"%.1f".format(ms.last())} ms")
+    }
+
     fun alSoltar(ms: Double, extra: String = "") {
-        synchronized(soltares) { if (soltares.size < 2000) soltares.add(floatArrayOf(ms.toFloat(), if (ultRects >= 5) 1f else 0f, if (extra.contains("M13")) 1f else 0f)) }
+        synchronized(soltares) { if (soltares.size < 2000) soltares.add(floatArrayOf(ms.toFloat(), if (ultRects >= 5) 1f else 0f, if (extra.contains("M25")) 2f else if (extra.contains("M13")) 1f else 0f)) }
         if (trazos++ >= 300) return
         Registro.log((pendiente ?: "Soltar") + "; al soltar ${"%.1f".format(ms)} ms$extra")
         pendiente = null
