@@ -154,6 +154,13 @@ object Iconos {
         "chevronDer" to p("M9.5 5.5 16 12l-6.5 6.5"),
         "ajustes" to listOf(El.Circ(12f, 12f, 3f), El.P("M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"), El.Circ(12f, 12f, 6.3f)),
         "foto2" to listOf(El.Rect(3.5f, 5.5f, 17f, 13f, 2f), El.Circ(9f, 10.5f, 1.6f), El.P("M20.5 15.5l-4.5-4.5-8 8")),
+        // 2.11: islas
+        "buscar" to listOf(El.Circ(10.5f, 10.5f, 6f), El.P("M15 15l5.5 5.5")),
+        "vista" to listOf(El.P("M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"), El.Circ(12f, 12f, 3f)),
+        "exportar" to p("M12 3.5v11", "M7.5 10.5 12 15l4.5-4.5", "M4.5 16.5v3h15v-3"),
+        "orto" to p("M5 4v15h15", "M5 13.5h5.5V19"),
+        "guia" to listOf(El.P("M12 2.5v3M12 8.5v2M12 13.5v2M12 18.5v3M2.5 12h3M8.5 12h2M13.5 12h2M18.5 12h3"), El.Circ(12f, 12f, 2f)),
+        "iman" to p("M6 4v8a6 6 0 0 0 12 0V4", "M6 4h3.5v8a2.5 2.5 0 0 0 5 0V4H18", "M6 8h3.5M14.5 8H18"),
         "calco" to listOf(El.Rect(3.5f, 3.5f, 12f, 12f, 1.5f), El.P("M8.5 18.5v1.5a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5V9a.5.5 0 0 0-.5-.5h-1.5")),
     )
 

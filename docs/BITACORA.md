@@ -6,10 +6,10 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.10** (versionCode 24, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.9 + biblioteca grande (212 piezas y 52 símbolos). No toca el lápiz ni la tinta.
+**Última versión: 2.11** (versionCode 25, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.10 + menús en islas (como Shapr3D), Buscar, Imán, icono «Un muro de 15» y animaciones con resorte (solo Android normal). No toca el lápiz ni la tinta.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
-`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.10 están en su rama con el PR #4 abierto.
+`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
 
 ## Ramas
 
@@ -42,6 +42,46 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.11 · 2026-12-10 · versionCode 25 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  - **Menús en islas** (la propuesta que Rafael aprobó): (1) arriba a la izquierda Libretas, el nombre de la hoja (al
+    tocarlo: tipo de hoja y vaciar), Deshacer y Rehacer; (2) arriba a la derecha Buscar, Vista, Exportar y Menú (Menú
+    queda con Hoja y Ajustes; en celular trae todo); (3) riel de herramientas a la izquierda: Lápiz, Mano, Goma |
+    Biblioteca, Nota, Eje (en alzado, Terreno); (4) modos abajo a la izquierda: Orto, Eje guía, Imán, grosor e
+    Int/Eje/Ext; (5) la barra de lo elegido arriba de esa fila, al centro; (6) Alejar, Acercar y Encuadrar abajo a la
+    derecha. Botones de 64 dp con nombre (52 en celular); lo activo relleno en negro. En celular: Libretas, Deshacer,
+    Rehacer | Buscar, Menú arriba; abajo Lápiz, Mano, Goma, Biblioteca y Modos (tarjeta con Orto, Eje guía, Imán y grosor).
+  - **Buscar:** escribes «sofá», «dxf», «grosor», «comoda» (sin acento) y sale la herramienta, la opción o cualquiera de
+    las piezas de la biblioteca que sirven en esa hoja; un toque la usa. Aquí sí abre el teclado del sistema (es texto).
+  - **Imán** (nuevo, encendido): las puntas sueltas de un trazo nuevo se pegan al vértice o muro cercano (`snapEnds`). Se
+    apaga en la isla de modos o en Ajustes → Dibujo. Se guarda en `Prefs.iman` (archivos viejos: encendido).
+  - **Icono nuevo**: propuesta A «Un muro de 15» (muro rayado con cota y «15» a mano), con fondo blanco y versión monocroma.
+  - **Animaciones** (pedidas por Rafael: «animaciones hermosas tipo apple para los android normales… de primer nivel»):
+    paneles que aparecen con resorte, botones que se hunden al tocarlos, la herramienta activa da un saltito, la barra de
+    lo elegido sube, avisos y teclado flotante aparecen suaves, zoom y Encuadrar animados. **Nunca en la Viwoods**
+    (`Estilo.tintaElectronica`) y se apagan en Ajustes → Dibujo → Animaciones (`Prefs.animaciones`).
+- **Dónde:** `app/.../Islas.kt` (nuevo: BotonIsla, TituloHoja, Isla, DivisorIsla, Animar, PanelBuscar, Comando),
+  `PantallaPlano.kt` (armarHerramientas, onMeasure/onLayout, comandos(), filasModos(), zoomSuave, encuadrar),
+  `Ajustes.kt` (PanelMenu con `secciones`, PanelMuro con filas arriba, interruptores Imán y Animaciones, Aviso animado),
+  `Controles.kt` (Control se hunde al tocar), `Estilo.kt` (iconos buscar, vista, exportar, orto, guía, imán),
+  `core/Modelo.kt` y `Formato.kt` (Prefs.iman y Prefs.animaciones), `Plano.kt` (snapEnds respeta el imán),
+  `diseno/icono/generar-muro15.mjs` + SVG/PNG, mipmaps de `res/`, `tools/capturas/CapturasTest.kt` (capturas nuevas).
+- **Decisiones de Rafael:** «Si me gusta hazlo» (menús en islas). Del icono no eligió letra: usé la A, que recomendé;
+  sin confirmar. «Estás contemplando animaciones hermosas tipo apple para los android normales? De primer nivel. Si».
+- **Interpretaciones mías sin confirmar:** en el riel puse **Nota** y **Eje** en lugar de «Cota» y «Texto» de la
+  maqueta, porque la app no tiene herramienta de cota libre ni de texto suelto (las cotas salen solas). «Recoger la
+  barra» ya no existe: las islas siempre se ven. En tableta de menos de 820 dp el grosor y la referencia van en un solo botón.
+- **Lecciones:** Paparazzi no corre animaciones: las capturas ponen `Animar.permitidas = false` o los paneles salen
+  transparentes. Un `requestLayout` dentro de la maquetación se pierde: el nombre de la hoja se fija también al crear.
+  La escala gráfica deja siempre lugar a la barra de lo elegido para no repintar el plano cuando aparece.
+- **Pruebas:** `:core:test` 123 sin fallas (nueva `ImanTest`). Capturas Paparazzi de tableta (incluida una con la vista de
+  tinta) y celular revisadas a ojo: nada se encima. Falta en la Viwoods: que las islas no parpadeen al acercar el lápiz
+  (la tinta rápida las excluye igual que antes, por `zonas()`), y en un Android normal que las animaciones se sientan fluidas.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.11.apk` (firma a955066c…cb985e verificada).
+- **Pendiente para quien siga:** herramienta de cota libre y de texto (para cumplir la maqueta); inercia al soltar el
+  paneo con el dedo en Android normal; quitar el título «Línea de referencia» de la tarjeta de grosor cuando se dibuja
+  con línea (viene de antes).
 
 ### Propuestas para aprobar (sin versión) · 2026-12-10 · rama claude/project-thread-iiub2f
 - **Qué es:** dos imágenes para que Rafael elija antes de programar nada.

@@ -54,6 +54,7 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
         L = Libretas(File(filesDir, "datos"))
         val primeraVez = !File(L.raiz, "prefs.json").exists()
         prefs = L.prefs()
+        Animar.permitidas = prefs.animaciones
         if (primeraVez) {
             // Sin lápiz, el dedo dibuja (plan §5.4).
             val hayLapiz = InputDevice.getDeviceIds().any { InputDevice.getDevice(it)?.supportsSource(InputDevice.SOURCE_STYLUS) == true }

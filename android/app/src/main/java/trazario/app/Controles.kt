@@ -32,10 +32,10 @@ open class Control(ctx: Context, descripcion: String? = null) : View(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!habilitado) return true
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { apretado = true; mantenido = false; invalidate(); if (alMantener != null) postDelayed(mantener, ViewConfiguration.getLongPressTimeout().toLong()) }
-            MotionEvent.ACTION_MOVE -> { if (mantenido) return true; val dentro = e.x >= -dp(8f) && e.y >= -dp(8f) && e.x <= width + dp(8f) && e.y <= height + dp(8f); if (dentro != apretado) { apretado = dentro; invalidate(); if (!dentro) removeCallbacks(mantener) } }
-            MotionEvent.ACTION_UP -> { removeCallbacks(mantener); if (mantenido) { mantenido = false; return true }; val ok = apretado; apretado = false; invalidate(); if (ok) { if (!Estilo.tintaElectronica) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); performClick() } }
-            MotionEvent.ACTION_CANCEL -> { removeCallbacks(mantener); apretado = false; mantenido = false; invalidate() }
+            MotionEvent.ACTION_DOWN -> { apretado = true; mantenido = false; invalidate(); Animar.presionar(this, true); if (alMantener != null) postDelayed(mantener, ViewConfiguration.getLongPressTimeout().toLong()) }
+            MotionEvent.ACTION_MOVE -> { if (mantenido) return true; val dentro = e.x >= -dp(8f) && e.y >= -dp(8f) && e.x <= width + dp(8f) && e.y <= height + dp(8f); if (dentro != apretado) { apretado = dentro; invalidate(); Animar.presionar(this, dentro); if (!dentro) removeCallbacks(mantener) } }
+            MotionEvent.ACTION_UP -> { removeCallbacks(mantener); Animar.presionar(this, false); if (mantenido) { mantenido = false; return true }; val ok = apretado; apretado = false; invalidate(); if (ok) { if (!Estilo.tintaElectronica) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); performClick() } }
+            MotionEvent.ACTION_CANCEL -> { removeCallbacks(mantener); Animar.presionar(this, false); apretado = false; mantenido = false; invalidate() }
         }
         return true
     }

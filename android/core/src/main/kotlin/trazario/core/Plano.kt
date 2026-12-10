@@ -354,7 +354,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** A vértices; si no, sobre un lado (unión en T). */
     fun snapEnds(sh: Forma) {
-        if (sh.closed) return; val tol = 22 / view.z
+        if (sh.closed || !prefs.iman) return; val tol = 22 / view.z
         for (e in 0..1) {
             val idx = if (e != 0) sh.pts.size - 1 else 0; val E = sh.pts[idx]; var best: Pt? = null; var bd = tol
             for (o in shapes) for (v in o.pts) { val d = D(v, E); if (d < bd) { bd = d; best = v } }

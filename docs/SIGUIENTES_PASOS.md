@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 10 de diciembre de 2026, versión **2.10** (versionCode 24, rama `claude/project-thread-iiub2f`) de la app Android.
+> Estado al 10 de diciembre de 2026, versión **2.11** (versionCode 25, rama `claude/project-thread-iiub2f`) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
 > (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
@@ -92,6 +92,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **2.6:** recortar con la goma como TRIM (si el gesto empieza en una punta que se pasa, solo quita puntas; la L
   recortada se suelda), áreas ocultables (☰ → Vista → Áreas), cotas ~19 % más rápidas al soltar con el mismo dibujo
   exacto. (M16 menús nítidos se quitó en 2.7: parpadeaba.)
+- **2.11:** menús en islas (como Shapr3D), Buscar, Imán, icono «Un muro de 15», animaciones solo en Android normal (`Islas.kt`).
 - **2.10:** biblioteca grande: 212 piezas y 52 símbolos; cuartos nuevos Oficina, Lavado y Gimnasio; grupos Exterior, Gas y Clima (`CatalogoMas.kt`).
 - **2.9:** Orto al arrastrar vértices (se pega a 90° con guía; se apaga con Orto) y M19 eje guía al trazar.
 - **2.8.1:** M18 «Tocar solo con presión» (solo eso): la bajada del lápiz también espera la presión firme. 2.5.1 = 2.5 exacta para comparar.
@@ -256,8 +257,10 @@ Rafael pide "nivel Apple o superior" y "que todo se vea hermoso". En tinta elect
 
 ### 3.4 Organización de la interfaz (desde 2.5)
 
-- **Arriba a la izquierda**: libretas, deshacer, rehacer. **Arriba a la derecha**: solo ☰ (menú de la hoja: exportar DXF/DWG/PDF, cotas, calco, encuadrar, tipo de hoja, vaciar, y Ajustes de la app al final).
-- **Herramientas** (arriba al centro en tableta, abajo al pulgar en celular): lápiz, mano, goma | **Biblioteca** | grosor | Int/Eje/Ext (se esconden con «Línea»).
+- **Desde 2.11, islas** (`Islas.kt`, `PantallaPlano.armarHerramientas` y `onLayout`). Tableta: (1) arriba a la izquierda Libretas, nombre de la hoja (abre tipo de hoja), Deshacer, Rehacer; (2) arriba a la derecha Buscar, Vista, Exportar, Menú (Hoja y Ajustes); (3) riel vertical a la izquierda: Lápiz, Mano, Goma | Biblioteca, Nota, Eje/Terreno; (4) abajo a la izquierda modos: Orto, Eje guía, Imán | grosor e Int/Eje/Ext (en < 820 dp, un solo botón de muro); (5) barra de lo elegido arriba de la fila de abajo; (6) abajo a la derecha Alejar, Acercar, Encuadrar (si no cabe, sube un renglón). Celular: arriba Libretas/Deshacer/Rehacer y Buscar/Menú; abajo Lápiz, Mano, Goma, Biblioteca, Modos.
+- Botones `BotonIsla` de 64 dp (52 en celular) con nombre; activo = relleno negro. En tinta electrónica las islas llevan borde negro de 1.5 dp y sin sombra.
+- **Animaciones** solo por `Animar` (nunca `animate()` suelto): se apagan solas en tinta electrónica y con Ajustes → Animaciones.
+- **Buscar** (`PanelBuscar` + `PantallaPlano.comandos()`): todo comando nuevo debe agregarse ahí.
 - **Biblioteca** (`Biblioteca.kt`): un solo lugar para todo lo que se coloca. En planta: Muebles (por cuarto), Vegetación, Símbolos, Anotar (nota, eje, nivel, foto). En alzado/corte: Fachada (Puertas, Ventanas, Fachada) y Entorno (Personas y autos, Vegetación; más terreno y nivel) y Anotar. Las piezas nuevas de 2.10 viven en `CatalogoMas.kt`; las claves viejas nunca cambian. Se elige la pieza y luego se toca el plano; nunca se toca un polígono para «abrir» muebles.
 - **Barra de lo elegido** (`BarraSeleccion`): abajo, con icono y nombre en cada acción. Si no cabe, se van a «Más» las de menor prioridad; nunca se encima con el zoom ni con la escala gráfica.
 - **Hojas** con tipo: planta, alzado o corte (`Hoja.clase`). En alzado y corte no se calculan locales ni áreas.

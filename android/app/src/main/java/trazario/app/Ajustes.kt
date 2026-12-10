@@ -177,6 +177,12 @@ class PanelAjustes(ctx: Context, prefs: Prefs, val mostrarTintaViwoods: Boolean,
         col.addView(Ui.fila(ctx, "Orto", "Endereza a 0° y 90° lo que ya va casi recto, también al mover un vértice", orto, true))
         val dedo = Interruptor(ctx, "Dibujar con el dedo").apply { encendido = prefs.finger; alCambiar = { prefs.finger = it; this@PanelAjustes.alCambiar(prefs) } }
         col.addView(Ui.fila(ctx, "Dibujar con el dedo", "Apagado: el dedo mueve, hace zoom y toca cotas", dedo, true))
+        val iman = Interruptor(ctx, "Imán").apply { encendido = prefs.iman; alCambiar = { prefs.iman = it; this@PanelAjustes.alCambiar(prefs) } }
+        col.addView(Ui.fila(ctx, "Imán", "Las puntas de un trazo nuevo se pegan al vértice o muro cercano", iman, true))
+        if (!Estilo.tintaElectronica) {
+            val anim = Interruptor(ctx, "Animaciones").apply { encendido = prefs.animaciones; alCambiar = { prefs.animaciones = it; Animar.permitidas = it; this@PanelAjustes.alCambiar(prefs) } }
+            col.addView(Ui.fila(ctx, "Animaciones", "Menús y zoom con movimiento suave (en tinta electrónica siempre apagadas)", anim, true))
+        }
 
         if (laser != null) {
             col.addView(Ui.titulo(ctx, "Distanciómetro láser"))
@@ -250,7 +256,9 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
                 hayDwg: Boolean, hayFotos: Boolean, cotas: Boolean, areas: Boolean, totales: Boolean, calco: String, clase: String,
                 alExportar: (String, Boolean) -> Unit, alPdf: () -> Unit, alFotos: () -> Unit,
                 alCotas: (Boolean) -> Unit, alAreas: (Boolean) -> Unit, alTotales: (Boolean) -> Unit, alCalco: () -> Unit, alEncuadrar: () -> Unit,
-                alClase: (String) -> Unit, alVaciar: () -> Unit, alAjustes: () -> Unit, alCerrar: () -> Unit) : Tarjeta(ctx) {
+                alClase: (String) -> Unit, alVaciar: () -> Unit, alAjustes: () -> Unit, alCerrar: () -> Unit,
+                /** 2.11: qué secciones lleva (las islas abren Vista y Exportar por separado). */
+                secciones: Set<String> = setOf("exportar", "vista", "hoja", "app")) : Tarjeta(ctx) {
     init {
         setPadding(0, dp(4), 0, dp(6))
         addView(Ui.encabezado(ctx, titulo, sub, null, alCerrar))
@@ -258,12 +266,15 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
         val col = LinearLayout(ctx).apply { orientation = VERTICAL }
         scroll.addView(col); addView(scroll, LayoutParams(-1, -2))
 
+        if ("exportar" in secciones) {
         col.addView(Ui.titulo(ctx, "Exportar"))
         col.addView(Ui.filaBotones(ctx, "dxf", "DXF", "AutoCAD R12 · metros", listOf("Guardar" to { alExportar("dxf", false) }, "Compartir" to { alExportar("dxf", true) }), false))
         if (hayDwg) col.addView(Ui.filaBotones(ctx, "dxf", "DWG", "AutoCAD 2000", listOf("Guardar" to { alExportar("dwg", false) }, "Compartir" to { alExportar("dwg", true) }), true))
         col.addView(Ui.filaNav(ctx, "doc", "PDF a escala", null, true, alPdf))
         if (hayFotos) col.addView(Ui.filaNav(ctx, "foto", "Fotos de las notas", null, true, alFotos))
+        }
 
+        if ("vista" in secciones) {
         col.addView(Ui.titulo(ctx, "Vista"))
         val sc = Interruptor(ctx, "Cotas").apply { encendido = cotas; alCambiar = alCotas }
         col.addView(Ui.fila(ctx, "Cotas", "Ocultas: al tocar un trazo se ven las suyas", sc, false))
@@ -273,7 +284,9 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
         col.addView(Ui.fila(ctx, "Cotas totales", "Ancho y alto completos de lo que no es rectángulo", st, true))
         col.addView(Ui.filaNav(ctx, "calco", "Calco de otra hoja", calco, true, alCalco))
         col.addView(Ui.filaNav(ctx, "fit", "Encuadrar el dibujo", null, true, alEncuadrar))
+        }
 
+        if ("hoja" in secciones) {
         col.addView(Ui.titulo(ctx, "Hoja"))
         val seg = Segmentado(ctx, listOf("planta" to "Planta", "alzado" to "Alzado", "corte" to "Corte"))
         seg.elegido = clase; seg.alElegir = alClase
@@ -281,11 +294,14 @@ class PanelMenu(ctx: Context, titulo: String, sub: String,
         col.addView(Ui.texto(ctx, "En alzado y corte no se calculan locales ni áreas, y la biblioteca trae puertas, ventanas, personas, terreno y niveles.", 12.5f, Estilo.G1).apply {
             setLineSpacing(0f, 1.25f); layoutParams = LayoutParams(-1, -2).apply { setMargins(dp(18), dp(6), dp(18), dp(6)) } })
         col.addView(Ui.boton(ctx, "Vaciar la hoja", "trash", Estilo.PELIGRO, alVaciar))
+        }
 
+        if ("app" in secciones) {
         col.addView(Ui.titulo(ctx, "App"))
         col.addView(Ui.filaNav(ctx, "ajustes", "Ajustes", "Dibujo, lápiz, láser, respaldo", false, alAjustes))
         val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "" }
         col.addView(Ui.texto(ctx, "Trazario $version", 12f, Estilo.G1).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(12), dp(18), dp(6)) }, LayoutParams(-1, -2))
+        }
     }
 }
 
@@ -298,8 +314,9 @@ class Menu(ctx: Context, titulo: String?, opciones: List<Triple<String, String?,
 }
 
 /** En el celular, el grosor y la referencia del muro van en su propia tarjeta (plan §5.4). */
-class PanelMuro(ctx: Context, val botonesGrosor: List<BotonGrosor>, val botonesRef: List<BotonRef>?) : Tarjeta(ctx) {
+class PanelMuro(ctx: Context, val botonesGrosor: List<BotonGrosor>, val botonesRef: List<BotonRef>?, arriba: List<View> = emptyList()) : Tarjeta(ctx) {
     init {
+        for (v in arriba) addView(v)
         addView(Ui.titulo(ctx, "Grosor"))
         val g = Pastilla(ctx, relleno = 0, hueco = 2).apply { setWillNotDraw(true) }
         botonesGrosor.forEach { (it.parent as? ViewGroup)?.removeView(it); g.addView(it) }
@@ -360,5 +377,5 @@ class Aviso(ctx: Context) : TextView(ctx) {
         background = android.graphics.drawable.GradientDrawable().apply { setColor(Estilo.INK); cornerRadius = dp(12f) }
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES; accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    fun mostrar(m: String) { text = m; visibility = VISIBLE; removeCallbacks(ocultar); postDelayed(ocultar, 2600) }
+    fun mostrar(m: String) { val nuevo = visibility != VISIBLE; text = m; visibility = VISIBLE; if (nuevo) Animar.aparecer(this, 12f, .9f); removeCallbacks(ocultar); postDelayed(ocultar, 2600) }
 }

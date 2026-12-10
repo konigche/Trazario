@@ -102,6 +102,10 @@ data class Prefs(
     var respaldo: String = "", var respaldoNombre: String = "",
     /** Respaldar al salir de una hoja que cambió (si no, solo a mano desde la libreta). */
     var respaldoAuto: Boolean = true,
+    /** 2.11: imán: las puntas sueltas de un trazo nuevo se pegan al vértice o muro cercano. */
+    var iman: Boolean = true,
+    /** 2.11: animaciones con resorte en los menús y el zoom (solo en Android normal; en tinta electrónica nunca). */
+    var animaciones: Boolean = true,
 )
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

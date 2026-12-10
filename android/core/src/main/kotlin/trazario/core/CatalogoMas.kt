@@ -304,7 +304,7 @@ object CatalogoMas {
         (0 until Js.max(2.0, Js.round(w / .25)).toInt()).map { i -> val n = Js.max(2.0, Js.round(w / .25)).toInt(); val x = -w / 2 - .05 + (w + .1) * (i + .5) / n; arco(x, h / 2 - .1, (w + .1) / n / 2, 0.0, Math.PI, 6) }
     private fun escalonesZ(w: Double, h: Double): List<Trazo> { val n = Js.max(1.0, Js.round(h / .18)).toInt(); val t = ArrayList<Trazo>()
         for (i in 0 until n) { val y0 = h / 2 - h * (i + 1) / n; val x0 = -w / 2 + w * i / n * .5; t.add(rect(x0, y0, w / 2, y0 + h / n)) }; return t }
-    private fun lamparaMuroZ(w: Double, h: Double): List<Trazo> = listOf(rect(-w / 2, -h / 2, w / 2, h / 2), L(listOf(Pt(-w / 2, h / 2), Pt(-w * .9, h / 2 + .15))), L(listOf(Pt(w / 2, h / 2), Pt(w * .9, h / 2 + .15))))
+    private fun lamparaMuroZ(w: Double, h: Double): List<Trazo> = listOf(rect(-w / 2, -h / 2, w / 2, h * .1), L(listOf(Pt(-w / 2, h * .1), Pt(-w / 2 - w * .3, h / 2))), L(listOf(Pt(w / 2, h * .1), Pt(w / 2 + w * .3, h / 2))), ln(0.0, h * .1, 0.0, h / 2))
     private fun celosiaZ(w: Double, h: Double): List<Trazo> = listOf<Trazo>(rect(-w / 2, -h / 2, w / 2, h / 2)) + lineasX(-w / 2, w / 2, -h / 2, h / 2, Js.max(2.0, Js.round(w / .1)).toInt())
     private fun barandalVidrioZ(w: Double, h: Double): List<Trazo> = listOf(rect(-w / 2, -h / 2, w / 2, -h / 2 + .05), rect(-w / 2 + .03, -h / 2 + .05, w / 2 - .03, h / 2), ln(-w * .2, -h * .05, 0.0, -h * .25), ln(w * .1, h * .1, w * .3, -h * .1))
     private fun bajadaZ(w: Double, h: Double): List<Trazo> = listOf(rect(-w / 2, -h / 2, w / 2, h / 2), L(listOf(Pt(-w / 2, h / 2), Pt(-w / 2 - .1, h / 2 + .08), Pt(w / 2 + .1, h / 2 + .08), Pt(w / 2, h / 2))))

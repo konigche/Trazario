@@ -32,6 +32,7 @@ abstract class Base(dc: DeviceConfig) {
 
     fun pantalla(clase: String = "planta", armar: (Plano) -> Unit = { it.sample() }): PantallaPlano {
         Estilo.iniciar(paparazzi.context)
+        Animar.permitidas = false   // Paparazzi no corre animaciones: sin esto los paneles salen transparentes
         val raiz = java.nio.file.Files.createTempDirectory("trz").toFile()
         val L = Libretas(raiz); val l = L.crearLibreta("Casa Pérez")
         val h = L.cargarHoja(l.id, l.hojas[0].id); h.clase = clase; h.nombre = if (clase == "planta") "Planta baja" else "Fachada principal"
@@ -72,6 +73,12 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
     @Test fun t5_vegetacion() = foto("t5-vegetacion", pantalla()) { PanelBiblioteca.pestanaPlanta = "vegetacion"; tocar(it, "bBiblioteca") }
     @Test fun t6_alzado() = foto("t6-alzado", pantalla("alzado") { alzado(it) }) { it.pl.fit(); PanelBiblioteca.pestanaAlzado = "fachada"; tocar(it, "bBiblioteca") }
     @Test fun t7_ajustes() = foto("t7-ajustes", pantalla()) { tocar(it, "bMenu"); val m = campo(it, "popover"); it.pl.popVisible = true }
+    @Test fun t9_buscar() = foto("t9-buscar", pantalla()) { tocar(it, "bBuscar") }
+    @Test fun t10_vista() = foto("t10-vista", pantalla()) { tocar(it, "bVista") }
+    @Test fun t11_exportar() = foto("t11-exportar", pantalla()) { tocar(it, "bExportar") }
+    @Test fun t12_hoja() = foto("t12-hoja", pantalla()) { tocar(it, "tituloHoja") }
+    @Test fun t13_grosor() = foto("t13-grosor", pantalla()) { tocar(it, "bGrosor") }
+    @Test fun t14_tinta() { val v = pantalla(); Estilo.tintaElectronica = true; try { foto("t14-tinta", v) { elegirMuro(it) } } finally { Estilo.tintaElectronica = false } }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 
@@ -82,5 +89,7 @@ class Celular : Base(DeviceConfig.PIXEL_5) {
     @Test fun c4_biblioteca() = foto("c4-biblioteca", pantalla()) { PanelBiblioteca.pestanaPlanta = "muebles"; tocar(it, "bBiblioteca") }
     @Test fun c5_vegetacion() = foto("c5-vegetacion", pantalla()) { PanelBiblioteca.pestanaPlanta = "vegetacion"; tocar(it, "bBiblioteca") }
     @Test fun c6_alzado() = foto("c6-alzado", pantalla("alzado") { alzado(it) }) { it.pl.fit() }
+    @Test fun c8_modos() = foto("c8-modos", pantalla()) { tocar(it, "bModos") }
+    @Test fun c9_buscar() = foto("c9-buscar", pantalla()) { tocar(it, "bBuscar") }
     @Test fun c7_mueble() = foto("c7-mueble", pantalla()) { val q = it.pl.toS(Pt(0.0, 0.0)); it.pl.prepararColocar("mueble:cama_queen") }
 }
