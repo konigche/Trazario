@@ -1,6 +1,6 @@
 # Trazario · Guía para continuar el proyecto
 
-> Estado al 10 de diciembre de 2026, versión **2.9** (versionCode 23, rama `claude/project-thread-iiub2f`) de la app Android.
+> Estado al 10 de diciembre de 2026, versión **2.10** (versionCode 24, rama `claude/project-thread-iiub2f`) de la app Android.
 > Escrita para que otra cuenta (persona o Claude) tome el repo completo sin preguntar nada.
 > Léela después de `docs/BITACORA.md` (historial, ramas, decisiones y lecciones) y junto con `HANDOFF.md`
 > (modelo de datos de fondo) y `docs/MIGRACION_KOTLIN.md` (plan del port).
@@ -92,6 +92,7 @@ Archivos clave de la app (`android/app/src/main/java/trazario/app/`):
 - **2.6:** recortar con la goma como TRIM (si el gesto empieza en una punta que se pasa, solo quita puntas; la L
   recortada se suelda), áreas ocultables (☰ → Vista → Áreas), cotas ~19 % más rápidas al soltar con el mismo dibujo
   exacto. (M16 menús nítidos se quitó en 2.7: parpadeaba.)
+- **2.10:** biblioteca grande: 212 piezas y 52 símbolos; cuartos nuevos Oficina, Lavado y Gimnasio; grupos Exterior, Gas y Clima (`CatalogoMas.kt`).
 - **2.9:** Orto al arrastrar vértices (se pega a 90° con guía; se apaga con Orto) y M19 eje guía al trazar.
 - **2.8.1:** M18 «Tocar solo con presión» (solo eso): la bajada del lápiz también espera la presión firme. 2.5.1 = 2.5 exacta para comparar.
 - **2.8:** M17 «Como las apps nativas» (solo eso): el lápiz no cambia el modo del panel; botones nítidos en GL16.
@@ -257,7 +258,7 @@ Rafael pide "nivel Apple o superior" y "que todo se vea hermoso". En tinta elect
 
 - **Arriba a la izquierda**: libretas, deshacer, rehacer. **Arriba a la derecha**: solo ☰ (menú de la hoja: exportar DXF/DWG/PDF, cotas, calco, encuadrar, tipo de hoja, vaciar, y Ajustes de la app al final).
 - **Herramientas** (arriba al centro en tableta, abajo al pulgar en celular): lápiz, mano, goma | **Biblioteca** | grosor | Int/Eje/Ext (se esconden con «Línea»).
-- **Biblioteca** (`Biblioteca.kt`): un solo lugar para todo lo que se coloca. En planta: Muebles (por cuarto), Vegetación, Símbolos, Anotar (nota, eje, nivel, foto). En alzado/corte: Fachada, Entorno (terreno, nivel, persona, árbol) y Anotar. Se elige la pieza y luego se toca el plano; nunca se toca un polígono para «abrir» muebles.
+- **Biblioteca** (`Biblioteca.kt`): un solo lugar para todo lo que se coloca. En planta: Muebles (por cuarto), Vegetación, Símbolos, Anotar (nota, eje, nivel, foto). En alzado/corte: Fachada (Puertas, Ventanas, Fachada) y Entorno (Personas y autos, Vegetación; más terreno y nivel) y Anotar. Las piezas nuevas de 2.10 viven en `CatalogoMas.kt`; las claves viejas nunca cambian. Se elige la pieza y luego se toca el plano; nunca se toca un polígono para «abrir» muebles.
 - **Barra de lo elegido** (`BarraSeleccion`): abajo, con icono y nombre en cada acción. Si no cabe, se van a «Más» las de menor prioridad; nunca se encima con el zoom ni con la escala gráfica.
 - **Hojas** con tipo: planta, alzado o corte (`Hoja.clase`). En alzado y corte no se calculan locales ni áreas.
 - Capturas de referencia con Paparazzi (`tools/capturas/`): revisar celular y tableta antes de entregar.

@@ -64,11 +64,11 @@ class PanelBiblioteca(ctx: Context, private val clase: String, espacioLocal: Str
                 for ((g, l) in Simbolos.TODOS.filter { it.enCatalogo && it.grupo != "Estructura" }.groupBy { it.grupo }) { titulo(g); rejilla(l.map { celdaSimbolo(it) }) }
             }
             "fachada" -> {
-                rejilla(Muebles.ALZADO[0].muebles.map { celdaMueble(it) })
-                pie("Las puertas y los barandales se apoyan en el piso más cercano. Las ventanas quedan donde tocas.")
+                for (e in Muebles.ALZADO.take(Muebles.ALZADO_FACHADA)) { titulo(e.nombre); rejilla(e.muebles.map { celdaMueble(it) }) }
+                pie("Las puertas, barandales y escalones se apoyan en el piso más cercano. Las ventanas, toldos y lámparas quedan donde tocas.")
             }
             "entorno" -> {
-                rejilla(Muebles.ALZADO[1].muebles.map { celdaMueble(it) })
+                for (e in Muebles.ALZADO.drop(Muebles.ALZADO_FACHADA)) { titulo(e.nombre); rejilla(e.muebles.map { celdaMueble(it) }) }
                 pie("Dan la escala del dibujo y se apoyan en el piso o en el terreno.")
             }
             "anotar" -> if (esPlanta) {

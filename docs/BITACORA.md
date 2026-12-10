@@ -6,10 +6,10 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.9** (versionCode 23, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.8.1 + Orto al arrastrar vértices y M19 «Eje guía al trazar».
+**Última versión: 2.10** (versionCode 24, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.9 + biblioteca grande (212 piezas y 52 símbolos). No toca el lápiz ni la tinta.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
-`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.9 están en su rama con el PR #4 abierto.
+`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.10 están en su rama con el PR #4 abierto.
 
 ## Ramas
 
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6, 2.7 y 2.8 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.10 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17, M18, M19; orto de vértices; biblioteca grande) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,46 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.10 · 2026-12-10 · versionCode 24 · rama claude/project-thread-iiub2f
+- **Qué cambió:** la Biblioteca pasa de 58 piezas y 19 símbolos a **212 piezas y 52 símbolos** (264 en total).
+  - Planta, por cuarto: Recámara 21, Sala 20, Comedor 14, Cocina 23, Baño 16, Closet 9, Vestíbulo 7, Terraza 12,
+    Cochera 10 y tres cuartos nuevos: **Oficina** 12, **Lavado** 10 y **Gimnasio** 6 (litera, cuna, tocador, escritorio
+    en L, sofá en L, pianos, chimenea, tapete, mesas de 2 a 10, mesa ovalada, barra con bancos, cava, gabinetes 30/45/90 y
+    esquinero, tarja doble, parrillas 4 y 5, horno, lavavajillas, refri dúplex, campana, isla con tarja, excusado
+    suspendido, lavabo doble, pedestal, ovalín, mingitorio, bidet, regaderas, tina exenta, hidromasaje, vestidor en L,
+    mesas de juntas, recepción, lavadora/secadora, lavadero, tendedero, sombrilla, hamaca, jacuzzi, fogatero, pickup,
+    bicicleta, cajones de estacionamiento normal y para discapacidad, caminadora, elíptica, etc.).
+  - Vegetación: Árboles 7, Jardín 9 y el grupo nuevo **Exterior** 5 (alberca, fuente, andador de piedras, macetero,
+    jardinera redonda).
+  - Alzado: la pestaña Fachada ahora tiene títulos **Puertas** 6, **Ventanas** 7 y **Fachada** 7 (puerta de vidrio,
+    corrediza de vidrio, portón seccional y de herrería, ventana fija, de baño, abatible, proyectante, ventanal,
+    barandal de vidrio, toldo, escalones, lámpara de muro, celosía, bajada pluvial). Entorno: **Personas y autos** 5
+    y **Vegetación** 6 (persona sentada, niño, auto, bicicleta, árbol alto, pino, maceta).
+  - Símbolos nuevos: eléctrico (contacto doble, con tierra, 220 V, apagador de escalera y doble, arbotante, spot,
+    colgante, ventilador, TV, datos, teléfono, timbre, interfón, detector de humo, medidor), hidráulico (llave de
+    paso, válvula check, bajada pluvial, sube tubería, tinaco, cisterna, medidor, bomba), grupos nuevos **Gas** y
+    **Clima**, y en Anotar: nivel de piso, pendiente y columna redonda.
+  - Nombres de cuarto que ahora abren su grupo: lavandería/cuarto de lavado/servicio → Lavado; despacho/oficina →
+    Oficina; gym → Gimnasio; estancia/cuarto de TV → Sala.
+- **Dónde:** `core/.../CatalogoMas.kt` (nuevo, todos los dibujos nuevos), `Muebles.kt` (las ayudas de dibujo pasaron de
+  `private` a `internal`; ESPACIOS/VEGETACION/ALZADO suman las listas nuevas; `ALZADO_FACHADA = 3` dice cuántos grupos
+  de ALZADO van en la pestaña Fachada; `seApoya` usa `CatalogoMas.alzadoSinApoyo`: ventanas, toldos y lámparas quedan
+  donde se tocan), `Elementos.kt` (33 símbolos más al final de `Simbolos.TODOS`), `Biblioteca.kt` (Fachada y Entorno
+  muestran varios grupos con título).
+- **Decisiones de Rafael:** «Agrega muchísimo más biblioteca de muebles, y de toda la galería, que haya muchísimo donde escoger».
+- **Interpretaciones mías sin confirmar:** qué piezas y medidas estándar (México) elegí; los dibujos son esquemáticos en
+  el estilo de los de antes. Los textos dentro de las piezas solo usan letras de Windows-1252 (el DXF va en esa página):
+  por eso el cajón para discapacidad dice «D» y la alberca lleva ondas en vez de «≈».
+- **Lecciones:** ninguna clave vieja cambió (los archivos de antes abren igual; hay prueba). ALZADO cambió de 2 a 5
+  grupos: quien use `ALZADO[i]` debe usar `ALZADO_FACHADA`.
+- **Pruebas:** `:core:test` 121 pruebas sin fallas. Nueva `CatalogoTest`: claves únicas, ninguna pieza con números
+  raros ni fuera de su caja (también con otras medidas), claves viejas presentes, alias de cuartos, y una hoja de
+  muestra con todas las piezas (`/mnt/project-files/muestras/biblioteca-2.10.png`) que revisé a ojo. Falta ver en la
+  Viwoods que la Biblioteca con más piezas abre y se desplaza fluida.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.10.apk` (firma a955066c…cb985e verificada).
+- **Pendiente para quien siga:** imagen de menús estilo Shapr3D para aprobar; tres propuestas de icono; que Rafael
+  pruebe 2.8.1/2.9 (punto al acercar, escritura fantasma, guía) y 2.10 (Biblioteca).
 
 ### 2.9 · 2026-12-10 · versionCode 23 · rama claude/project-thread-iiub2f
 - **Qué cambió:**
