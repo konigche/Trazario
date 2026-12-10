@@ -20,12 +20,20 @@ import trazario.app.Estilo.dp
 @SuppressLint("ViewConstructor")
 class BotonIsla(ctx: Context, var icono: String, etiqueta: String, descripcion: String? = null) : Control(ctx, descripcion ?: etiqueta) {
     var etiqueta: String = etiqueta; set(v) { if (field != v) { field = v; requestLayout(); invalidate() } }
-    /** Lado del botón en dp (64 en tableta, 52 en celular). */
+    /** 2.12: solo icono (48 dp); el nombre sale al mantener presionado. Con nombre, 64 dp (52 en celular). */
+    var conNombre = false; set(v) { if (field != v) { field = v; requestLayout(); invalidate() } }
+    /** Lado del botón con nombre (64 en tableta, 52 en celular). */
     var lado = 64; set(v) { if (field != v) { field = v; requestLayout() } }
+    /** Marca chica abajo a la derecha (el grosor actual en el Lápiz): dice que un segundo toque abre más opciones. */
+    var marca: String? = null; set(v) { if (field != v) { field = v; invalidate() } }
+    /** Interruptor apagado (Orto, Eje guía, Imán): el icono va tachado. Encendido se ve normal, sin bloque negro. */
+    var apagado = false; set(v) { if (field != v) { field = v; invalidate() } }
     private val txt = Estilo.texto(12f, Estilo.INK, Estilo.sistemaSemi).apply { textAlign = Paint.Align.CENTER }
+    private val pm = Estilo.texto(9.5f, Estilo.INK, Estilo.sistemaNegrita).apply { textAlign = Paint.Align.RIGHT }
     private val q = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
     override fun onMeasure(w: Int, h: Int) {
+        if (!conNombre) { setMeasuredDimension(dp(48), dp(48)); return }
         txt.textSize = dp(if (lado < 60) 10.5f else 12f)
         setMeasuredDimension(Math.max(dp(lado), txt.measureText(etiqueta).toInt() + dp(12)), dp(lado))
     }
@@ -33,6 +41,16 @@ class BotonIsla(ctx: Context, var icono: String, etiqueta: String, descripcion: 
         r.set(0f, 0f, width.toFloat(), height.toFloat())
         if (activo || apretado) { q.color = if (activo) Estilo.INK else Estilo.G3; c.drawRoundRect(r, dp(10f), dp(10f), q) }
         val col = if (!habilitado) Estilo.DESHABILITADO else if (activo) Estilo.BLANCO else Estilo.INK
+        if (!conNombre) {
+            val m = marca
+            Iconos.dibujar(c, icono, width / 2f - (if (m != null) dp(3f) else 0f), height / 2f - (if (m != null) dp(3f) else 0f), dp(24f), col, 1.9f)
+            if (m != null) { pm.color = col; c.drawText(m, width - dp(4f), height - dp(5f), pm) }
+            if (apagado) { q.color = col; q.strokeWidth = dp(2f); q.strokeCap = Paint.Cap.ROUND
+                c.drawLine(width / 2f - dp(13f), height / 2f + dp(13f), width / 2f + dp(13f), height / 2f - dp(13f), q)
+                q.color = if (apretado) Estilo.G3 else Estilo.BLANCO; q.strokeWidth = dp(1.2f)
+                c.drawLine(width / 2f - dp(13f) + dp(2f), height / 2f + dp(13f) + dp(.5f), width / 2f + dp(13f) + dp(2f), height / 2f - dp(13f) + dp(.5f), q) }
+            return
+        }
         val chico = lado < 60
         Iconos.dibujar(c, icono, width / 2f, height / 2f - dp(if (chico) 7f else 8f), dp(if (chico) 22f else 26f), col, 1.9f)
         txt.color = col; c.drawText(etiqueta, width / 2f, height - dp(if (chico) 7f else 9f), txt)
@@ -52,31 +70,31 @@ class TituloHoja(ctx: Context) : Control(ctx, "Hoja") {
     private fun corta(t: String, p: Paint, m: Int) = android.text.TextUtils.ellipsize(t, android.text.TextPaint(p), m.toFloat(), android.text.TextUtils.TruncateAt.END).toString()
     override fun onMeasure(w: Int, h: Int) {
         val nat = Math.max(p1.measureText("$nombre ▾"), p2.measureText(sub)).toInt() + dp(20)
-        setMeasuredDimension(Math.min(nat, maxAncho), dp(56))
+        setMeasuredDimension(Math.min(nat, maxAncho), dp(48))
     }
     override fun onDraw(c: Canvas) {
         if (apretado || activo) { q.color = if (activo) Estilo.INK else Estilo.G3; c.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), dp(10f), dp(10f), q) }
         val m = width - dp(20)
         p1.color = if (activo) Estilo.BLANCO else Estilo.INK; p2.color = if (activo) Estilo.BLANCO else if (Estilo.tintaElectronica) Estilo.INK else Estilo.G1
-        c.drawText(corta("$nombre ▾", p1, m), dp(10f), height / 2f - dp(2f), p1)
-        c.drawText(corta(sub, p2, m), dp(10f), height / 2f + dp(16f), p2)
+        c.drawText(corta("$nombre ▾", p1, m), dp(10f), height / 2f - dp(1f), p1)
+        c.drawText(corta(sub, p2, m), dp(10f), height / 2f + dp(15f), p2)
     }
 }
 
 /** Separador de isla: vertical en las horizontales, horizontal en las verticales. */
 class DivisorIsla(ctx: Context, private val vertical: Boolean) : View(ctx) {
     private val p = Paint().apply { color = if (Estilo.tintaElectronica) Estilo.INK else Estilo.G2 }
-    override fun onMeasure(w: Int, h: Int) = if (vertical) setMeasuredDimension(dp(36), dp(11)) else setMeasuredDimension(dp(11), dp(36))
+    override fun onMeasure(w: Int, h: Int) = if (vertical) setMeasuredDimension(dp(30), dp(9)) else setMeasuredDimension(dp(9), dp(30))
     override fun onDraw(c: Canvas) {
-        if (vertical) c.drawRect(dp(4f), dp(5f), width - dp(4f), dp(6.5f), p) else c.drawRect(dp(5f), dp(4f), dp(6.5f), height - dp(4f), p)
+        if (vertical) c.drawRect(dp(4f), dp(4f), width - dp(4f), dp(5f), p) else c.drawRect(dp(4f), dp(4f), dp(5f), height - dp(4f), p)
     }
 }
 
 /** Una isla: fila (o columna) de controles sobre fondo blanco con borde; radio 14. */
 class Isla(ctx: Context, val vertical: Boolean = false) : ViewGroup(ctx) {
     private val r = RectF()
-    private val pad get() = dp(5)
-    private val hueco get() = dp(2)
+    private val pad get() = dp(4)
+    private val hueco get() = dp(1)
     init { setWillNotDraw(false); clipChildren = false; clipToPadding = false }
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         var a = 0; var b = 0; var n = 0

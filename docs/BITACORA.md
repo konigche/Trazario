@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.11.1** (versionCode 26, rama `claude/project-thread-iiub2f`, 2026-12-10): 2.11 + el icono nuevo también en la Viwoods. Menús en islas, Buscar, Imán, icono «Un muro de 15», animaciones solo en Android normal. No toca el lápiz ni la tinta.
+**Última versión: 2.12** (versionCode 27, rama `claude/project-thread-iiub2f`, 2026-12-10): islas más chicas, solo iconos (el nombre sale al mantener), grosor y tipo de línea al tocar otra vez el Lápiz, Orto/Eje guía/Imán en el riel. No toca el lápiz ni la tinta.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -42,6 +42,27 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.12 · 2026-12-10 · versionCode 27 · rama claude/project-thread-iiub2f
+- **Qué cambió:** islas más chicas y menos invasivas. Botones de 48 dp **solo con icono** (Orto, Eje guía, Imán,
+  Acercar, Alejar, Encuadrar y el resto); al **mantener** un botón aparece su nombre en el aviso. El panel de grosor,
+  línea y tipos de línea (Int/Eje/Ext) ya no vive abajo: **se abre tocando otra vez el Lápiz** (y el Lápiz muestra el
+  grosor actual en una marca chica; «—» si es línea). Orto, Eje guía e Imán pasan al riel (tableta: Lápiz, Mano, Goma |
+  Biblioteca, Nota, Eje | Orto, Guía, Imán); apagados se ven con una diagonal, no en bloque negro. La isla de modos de
+  abajo se quitó en tableta; en celular sigue en el botón Modos.
+- **Dónde:** `Islas.kt` (`BotonIsla.conNombre`, `marca`, `apagado`; isla con pad 4), `PantallaPlano.kt` (riel,
+  `herramientas[0].alTocar`, popover «muro», `alMantener` → `nombreDe`), `Ajustes.kt` (`PanelMuro.arriba`, `tituloRef`).
+- **Decisiones de Rafael:** «Siento que quedó muy grande y muy invasivo los menús… haciendo un poco más pequeño los
+  iconos, y quitándole algunos textos como orto, eje guía e iman… Línea y tipos de línea y todo ese menú puede
+  permanecer en el de lápiz le das otro click y se abre… Acercar y alejar igual sin texto, encuadrar igual».
+- **Interpretaciones mías sin confirmar:** que el nombre al mantener basta como ayuda; Orto/Guía/Imán en el riel (no
+  en una isla aparte); el tamaño de 48 dp (respeta el mínimo de 44 dp de la tinta).
+- **Lecciones:** en `PanelMuro`, las propiedades que usa `init` tienen que declararse antes del `init` (si no, Kotlin
+  las vuelve a poner en null después).
+- **Pruebas:** `:core:test` 123 pasan; compilan las dos APK, firma verificada; capturas Paparazzi revisadas
+  (`/mnt/project-files/diseno/menus-islas-2.12-capturas.png`). Falta verla en la Viwoods.
+- **APK:** `/mnt/project-files/apk/Trazario-{viwoods,general}-2.12.apk`.
+- **Pendiente:** Rafael reportó que con el Eje guía encendido «la viwoods es imposible trazar» → ver 2.12.1 (M20).
 
 ### 2.11.1 · 2026-12-10 · versionCode 26 · rama claude/project-thread-iiub2f
 - **Qué cambió:** el icono «Un muro de 15» también en la Viwoods. Rafael: «Pusiste el mismo iconos para Viwoods? Parace que no».

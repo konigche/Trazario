@@ -77,7 +77,8 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
     @Test fun t10_vista() = foto("t10-vista", pantalla()) { tocar(it, "bVista") }
     @Test fun t11_exportar() = foto("t11-exportar", pantalla()) { tocar(it, "bExportar") }
     @Test fun t12_hoja() = foto("t12-hoja", pantalla()) { tocar(it, "tituloHoja") }
-    @Test fun t13_grosor() = foto("t13-grosor", pantalla()) { tocar(it, "bGrosor") }
+    @Suppress("UNCHECKED_CAST")
+    @Test fun t13_grosor() = foto("t13-grosor", pantalla()) { (campo(it, "herramientas") as List<Pair<String, Control>>)[0].second.performClick() }
     @Test fun t14_tinta() { val v = pantalla(); Estilo.tintaElectronica = true; try { foto("t14-tinta", v) { elegirMuro(it) } } finally { Estilo.tintaElectronica = false } }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }

@@ -148,6 +148,8 @@ class PantallaPlano(
         tituloHoja.alTocar = { alternarPopover("hoja") }
         tituloHoja.nombre = hoja.nombre; tituloHoja.sub = subHoja()
         for ((t, b) in herramientas) { b.alTocar = { pl.elegirHerramienta(t); actualizar() } }
+        // 2.12: un segundo toque al Lápiz abre el grosor y la línea de referencia (como las herramientas de dibujo)
+        herramientas[0].second.alTocar = { if (pl.tool == "pen" || popoverTipo == "muro") alternarPopover("muro") else { pl.elegirHerramienta("pen"); actualizar() } }
         for (b in grosores) b.alTocar = {
             pl.elegirGrosor(b.th); grosorSesion = pl.curTh
             // en la lista agrupada, elegir cierra la lista (como un menú)
@@ -165,12 +167,15 @@ class PantallaPlano(
         bGuia.alTocar = { alternarGuia() }
         bIman.alTocar = { alternarIman() }
         armarHerramientas(false)
+        for (b in listOf(bLibreta, bDeshacer, bRehacer, bBuscar, bVista, bExportar, bMenu, bBiblioteca, bNota, bEje, bModos, bOrto, bGuia, bIman) + herramientas.map { it.second })
+            b.alMantener = { aviso.mostrar(nombreDe(b)) }
         bBuscar.alTocar = { alternarPopover("buscar") }
         bVista.alTocar = { alternarPopover("vista") }
         bExportar.alTocar = { alternarPopover("exportar") }
         bMenu.alTocar = { alternarPopover("menu") }
         val zOut = BotonIsla(ctx, "minus", "Alejar"); val fit = BotonIsla(ctx, "fit", "Encuadrar"); val zIn = BotonIsla(ctx, "plus", "Acercar")
         pZoom.addView(zOut); pZoom.addView(zIn); pZoom.addView(DivisorIsla(ctx, false)); pZoom.addView(fit)
+        for (b in listOf(zOut, zIn, fit)) b.alMantener = { aviso.mostrar(b.etiqueta) }
         zOut.alTocar = { zoomSuave(1 / 1.4) }; zIn.alTocar = { zoomSuave(1.4) }; fit.alTocar = { encuadrar() }
         // la barra de lo elegido: en orden de pantalla, con su prioridad (la mayor se queda a la vista)
         barra.titulo.maxAncho = dp(280)
@@ -237,6 +242,14 @@ class PantallaPlano(
         zoomAnim?.cancel(); var hecho = 0.0
         zoomAnim = Animar.valor(260) { t -> val q = Math.log(f) * t; pl.zoomAt(pl.W / 2, pl.H / 2, Math.exp(q - hecho)); hecho = q; pl.render() }
     }
+    /** Nombre que dice el aviso al mantener presionado un botón de las islas. */
+    private fun nombreDe(b: BotonIsla): String = when (b) {
+        herramientas[0].second -> "Lápiz · toca otra vez para grosor y línea"
+        bOrto -> if (pl.prefs.orto) "Orto encendido" else "Orto apagado"
+        bGuia -> if (AjustesLapiz.ejeGuia) "Eje guía encendido" else "Eje guía apagado"
+        bIman -> if (pl.prefs.iman) "Imán encendido" else "Imán apagado"
+        else -> b.etiqueta
+    }
     private fun subHoja() = libreta.nombre + " · " + when (hoja.clase) { "alzado" -> "Alzado"; "corte" -> "Corte"; else -> "Planta" }
     /** Lo que pone el botón «Eje» del riel: en alzado, la línea de terreno. */
     private fun queEje() = if (hoja.clase == "alzado") "terreno" else "eje"
@@ -288,23 +301,15 @@ class PantallaPlano(
         pMenu.addView(bBuscar)
         if (!cel) { pMenu.addView(DivisorIsla(context, false)); pMenu.addView(bVista); pMenu.addView(bExportar) }
         pMenu.addView(bMenu)
-        // (3) herramientas
+        // (3) herramientas; 2.12: en tableta los modos (Orto, Eje guía, Imán) van al final del riel
         pTop.removeAllViews()
         for ((_, b) in herramientas) { quitar(b); pTop.addView(b) }
         if (cel) { quitar(bBiblioteca); pTop.addView(bBiblioteca); pTop.addView(bModos) }
-        else { pTop.addView(DivisorIsla(context, true)); pTop.addView(bBiblioteca); pTop.addView(bNota); pTop.addView(bEje) }
-        // (4) modos (en el celular van en la tarjeta de «Modos»)
+        else { pTop.addView(DivisorIsla(context, true)); pTop.addView(bBiblioteca); pTop.addView(bNota); pTop.addView(bEje)
+            pTop.addView(DivisorIsla(context, true)); pTop.addView(bOrto); pTop.addView(bGuia); pTop.addView(bIman) }
+        // 2.12: el grosor y la referencia ya no están a la vista: salen con el segundo toque al Lápiz
         pModos.removeAllViews()
-        if (!cel) {
-            pModos.addView(bOrto); pModos.addView(bGuia); pModos.addView(bIman); pModos.addView(DivisorIsla(context, false))
-            if (compacta) { quitar(bMuro); pModos.addView(bMuro) }
-            else {
-                quitar(bGrosor); pModos.addView(bGrosor)
-                quitar(divRefs); pModos.addView(divRefs)
-                for (b in refs) { quitar(b); pModos.addView(b) }
-            }
-        }
-        pModos.visibility = if (cel) GONE else VISIBLE
+        pModos.visibility = GONE
     }
 
     private fun arrancar() {
@@ -330,7 +335,9 @@ class PantallaPlano(
         for (b in refs) b.activo = b.ref == e.refActiva
         val conCara = if (e.grosorActivo == 0.0) GONE else VISIBLE
         if (divRefs.visibility != conCara) { divRefs.visibility = conCara; for (b in refs) b.visibility = conCara }
+        (popover as? PanelMuro)?.tituloRef?.let { if (it.visibility != conCara) it.visibility = conCara }
         bMuro.fijar(e.grosorActivo, e.refActiva); bMuro.activo = popoverTipo == "muro"
+        herramientas[0].second.marca = if (e.grosorActivo == 0.0) "—" else grosores.firstOrNull { Js.abs(it.th - e.grosorActivo) < 1e-6 }?.etiqueta ?: Js.toFixed(e.grosorActivo * 100, 0)
         bGrosor.fijar(e.grosorActivo); bGrosor.activo = popoverTipo == "grosor"
         bDeshacer.habilitado = e.puedeDeshacer; bRehacer.habilitado = e.puedeRehacer
         bBiblioteca.activo = popoverTipo == "biblioteca" || (e.colocando != null && e.colocando != "nota" && e.colocando != queEje())
@@ -342,7 +349,8 @@ class PantallaPlano(
         bExportar.activo = popoverTipo == "exportar" || popoverTipo == "pdf"
         bBuscar.activo = popoverTipo == "buscar"
         bModos.activo = popoverTipo == "modos"
-        bOrto.activo = pl.prefs.orto; bGuia.activo = AjustesLapiz.ejeGuia; bIman.activo = pl.prefs.iman
+        // 2.12: encendidos se ven normales (sin bloque negro, que pesaba); apagados, tachados
+        bOrto.apagado = !pl.prefs.orto; bGuia.apagado = !AjustesLapiz.ejeGuia; bIman.apagado = !pl.prefs.iman
         tituloHoja.nombre = hoja.nombre
         tituloHoja.sub = subHoja()
         tituloHoja.activo = popoverTipo == "hoja"
@@ -665,8 +673,8 @@ class PantallaPlano(
             if (sobra < 0) { tituloHoja.maxAncho = Math.max(dp(60), tituloHoja.measuredWidth + sobra); pHist.measure(0, 0) }
         }
         pZoom.visibility = if (celular) GONE else VISIBLE
-        zoomArriba = !celular && pModos.measuredWidth + pZoom.measuredWidth + dp(36) > W
-        val filaAbajo = if (celular) pTop.measuredHeight else Math.max(pModos.measuredHeight, pZoom.measuredHeight) + (if (zoomArriba) pZoom.measuredHeight + dp(8) else 0)
+        zoomArriba = false
+        val filaAbajo = if (celular) pTop.measuredHeight else pZoom.measuredHeight
         topeFila = H - dp(12) - filaAbajo
         // la escala gráfica va arriba de la fila de abajo (y de la barra de lo elegido en el celular)
         // (siempre con lugar para la barra de lo elegido: así no hay que repintar el plano cuando aparece)
@@ -677,7 +685,7 @@ class PantallaPlano(
         // lo que queda libre entre las islas de arriba y las de abajo (los paneles del celular caben ahí)
         topeArriba = dp(12) + Math.max(pHist.measuredHeight, pMenu.measuredHeight) + dp(8)
         topeAbajo = if (celular) H - dp(12) - pTop.measuredHeight - (if (barra.visibility == VISIBLE) barra.measuredHeight + dp(8) else 0) - dp(8)
-            else topeFila - dp(8)
+            else H - dp(12)
         popover?.let { p ->
             val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "buscar" -> 420; else -> 380 }
             val anchoPx = if (celular && popoverTipo != "muro" && popoverTipo != "grosor") W - dp(16) else Math.min(dp(ancho), W - dp(24))
@@ -705,14 +713,18 @@ class PantallaPlano(
             pZoom.layout(-10000, 0, -10000 + pZoom.measuredWidth, pZoom.measuredHeight)
             pModos.layout(-10000, 0, -10000 + pModos.measuredWidth, pModos.measuredHeight)
         } else {
-            // (4) modos abajo a la izquierda, (6) zoom abajo a la derecha (si no cabe, un renglón arriba)
-            pon(pModos, m, H - m - pModos.measuredHeight)
-            pon(pZoom, W - m - pZoom.measuredWidth, if (zoomArriba) pModos.top - dp(8) - pZoom.measuredHeight else H - m - pZoom.measuredHeight)
-            // (3) el riel, centrado entre las islas de arriba y las de abajo
-            val libre0 = topeArriba; val libre1 = Math.min(pModos.top, pZoom.top) - dp(8)
+            // (6) zoom abajo a la derecha
+            pModos.layout(-10000, 0, -10000 + pModos.measuredWidth, pModos.measuredHeight)
+            pon(pZoom, W - m - pZoom.measuredWidth, H - m - pZoom.measuredHeight)
+            // (3) el riel, centrado entre las islas de arriba y la orilla de abajo
+            val libre0 = topeArriba; val libre1 = H - m
             pon(pTop, m, Math.max(libre0, libre0 + (libre1 - libre0 - pTop.measuredHeight) / 2))
-            // (5) lo elegido, centrado arriba de la fila de abajo
-            pon(barra, ((W - barra.measuredWidth) / 2).coerceAtLeast(pTop.right + dp(8)), Math.min(pModos.top, pZoom.top) - dp(8) - barra.measuredHeight)
+            // (5) lo elegido abajo al centro; si choca con el zoom o con el riel, sube un renglón
+            var bx = (W - barra.measuredWidth) / 2; var by = H - m - barra.measuredHeight
+            if (bx + barra.measuredWidth > pZoom.left - dp(8)) bx = pZoom.left - dp(8) - barra.measuredWidth
+            if (bx < pTop.right + dp(8) && by + barra.measuredHeight > pTop.top) bx = Math.max(bx, pTop.right + dp(8))
+            if (bx + barra.measuredWidth > pZoom.left - dp(8)) { bx = ((W - barra.measuredWidth) / 2).coerceAtLeast(m); by = pZoom.top - dp(8) - barra.measuredHeight }
+            pon(barra, bx, by)
         }
         pl.padPos?.let { (x, y) -> pon(teclado, (x * Estilo.densidad).toInt(), (y * Estilo.densidad).toInt()) } ?: pon(teclado, -10000, 0)
         popover?.let { p ->
@@ -723,8 +735,8 @@ class PantallaPlano(
                 pon(p, ((W - pw) / 2).coerceAtLeast(dp(8)), (topeAbajo - ph).coerceAtLeast(topeArriba))
             } else when (popoverTipo) {
                 // grosor y referencia salen arriba de los modos, sobre su botón
-                "muro", "grosor" -> { val bt = if (popoverTipo == "muro") bMuro else bGrosor
-                    pon(p, (pModos.left + bt.left + bt.width / 2 - pw / 2).coerceIn(m, W - m - pw), (pModos.top - dp(8) - ph).coerceAtLeast(topeArriba)) }
+                // grosor y línea salen a un lado del riel, a la altura del Lápiz
+                "muro", "grosor" -> pon(p, pTop.right + dp(8), (pTop.top + herramientas[0].second.top).coerceIn(topeArriba, Math.max(topeArriba, H - m - ph)))
                 // la biblioteca sale a un lado del riel, a la altura de su botón
                 "biblioteca" -> pon(p, pTop.right + dp(8), (pTop.top + bBiblioteca.top - dp(40)).coerceIn(topeArriba, Math.max(topeArriba, topeAbajo - ph)))
                 // los menús de lo elegido salen arriba de su barra
@@ -738,7 +750,7 @@ class PantallaPlano(
             }
         }
         val avisoY = if (celular) (if (barra.visibility == VISIBLE) barra.top else pTop.top) - dp(12) - aviso.measuredHeight
-            else (if (barra.visibility == VISIBLE) barra.top else Math.min(pModos.top, pZoom.top)) - dp(10) - aviso.measuredHeight
+            else (if (barra.visibility == VISIBLE) barra.top else pZoom.top) - dp(10) - aviso.measuredHeight
         pon(aviso, (W - aviso.measuredWidth) / 2, avisoY)
         capa?.layout(0, 0, W, H)
         visor?.layout(0, 0, W, H)
