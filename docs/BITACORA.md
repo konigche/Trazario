@@ -43,7 +43,7 @@ Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Entradas (lo más nuevo arriba)
 
-### 2.20 · 2026-12-11 · versionCode 41 · rama claude/project-thread-iiub2f
+### 2.20 · 2026-12-11 · versionCode 41 · commit 6e7427b · rama claude/project-thread-iiub2f
 - **Qué cambió:**
   1. **Formas chicas bien reconocidas.** Antes un cuadro chico salía círculo o polígono raro (el reconocimiento busca
      esquinas, y en un cuadro de 1–3 cm las esquinas de la mano son redondas). Ahora, cuando el resultado es dudoso
