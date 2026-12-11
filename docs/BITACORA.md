@@ -43,7 +43,7 @@ Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Entradas (lo más nuevo arriba)
 
-### 2.21 · 2026-12-11 · versionCode 42 · rama claude/project-thread-iiub2f
+### 2.21 · 2026-12-11 · versionCode 42 · commit aa302d2 · rama claude/project-thread-iiub2f
 - **Qué cambió:**
   1. **Cortes y fachadas en vivo.** Al hacerlos desde la planta (línea de corte → «Dibujar corte», o Hojas → Agregar
      alzado «desde la planta») quedan **conectados**: cada vez que abres el corte o la fachada, si la planta cambió
