@@ -140,6 +140,12 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
     @Test fun t36_corteHoja() = foto("t36-corte-hoja", pantalla("corte") { p -> p.sample(); p.computeAtt()
         val r = trazario.core.Proyeccion.corte(p.shapes, trazario.core.Elemento(77, "corte", 2.0, -1.0, 2.0, 6.0, texto = "A"))!!
         p.shapes = r.shapes; p.elems = r.elems; p.nextId = r.nextId }) { it.pl.fit() }
+    // 2.19: escaleras
+    @Test fun t37_escaleras() = foto("t37-escaleras", pantalla()) { PanelBiblioteca.pestanaPlanta = "escaleras"; tocar(it, "bBiblioteca") }
+    @Test fun t38_escaleraElegida() = foto("t38-escalera", pantalla { p -> p.sample()
+        p.elems.add(trazario.core.Elemento(60, "mueble", 4.6, 2.1, clave = "esc_l", ancho = 2.68, fondo = 2.96, texto = "bodega")) }) {
+        it.pl.fit(); it.pl.render(); val q = it.pl.toS(Pt(3.6, 3.0)); it.pl.elegirEn(q.x, q.y)
+        val m = PantallaPlano::class.java.getDeclaredMethod("alternarPopover", String::class.java); m.isAccessible = true; m.invoke(it, "debajo") }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 

@@ -148,6 +148,9 @@ object Iconos {
         "persona" to listOf(El.Circ(12f, 5f, 2.2f), El.P("M8.8 21v-6.6L7.6 13V9.8A1.8 1.8 0 0 1 9.4 8h5.2a1.8 1.8 0 0 1 1.8 1.8V13l-1.2 1.4V21"), El.P("M12 15v6")),
         "fachada" to p("M3.5 20h17", "M5.5 20V10.2L12 5l6.5 5.2V20", "M10 20v-5h4v5", "M8 11.5h2M14 11.5h2"),
         "planta" to p("M4 4h16v16H4z", "M4 12.5h6.5v3", "M14.5 4v6M14.5 14v6M14.5 12.5H20"),
+        // 2.19: escalera y lo de debajo
+        "escalera" to p("M4 20h4v-4h4v-4h4V8h4", "M4 20V8"),
+        "debajo" to listOf(El.P("M3 20h18"), El.P("M3 20 21 6"), El.Rect(5f, 14f, 6f, 6f, 0f)),
         // 2.18: convertir, dividir, mover un muro, columna y altura
         "convertir" to listOf(El.Rect(3f, 3f, 8.5f, 8.5f, 1.6f), El.Circ(16.5f, 16.5f, 4.2f), El.P("M14 6.5h4.5V11"), El.P("M16.5 9l2 2 2-2")),
         "dividir" to p("M3 12h18", "M12 6.5v11", "M9.5 6.5h5M9.5 17.5h5"),

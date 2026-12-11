@@ -58,6 +58,8 @@ object Formato {
         if (e.foto.isNotEmpty()) m["foto"] = e.foto
         if (e.tipo == "nivel" || ((e.tipo == "local" || e.tipo == "nivelz") && e.valor != 0.0)) m["valor"] = e.valor
         if (e.tipo == "mueble") { m["ancho"] = e.ancho; m["fondo"] = e.fondo }
+        // 2.19: escalera: altura a salvar, peraltes y ancho de tramo (0 = automático: no se escriben)
+        if (e.tipo == "mueble" && Escaleras.es(e.clave)) { if (e.valor > 0) m["valor"] = e.valor; if (e.x2 > 0) m["peraltes"] = e.x2; if (e.y2 > 0) m["tramo"] = e.y2 }
     }
 
     /** Un paso de deshacer: la lista de formas de siempre o, si tiene elementos, {"f": formas, "e": elementos}. */
@@ -136,7 +138,9 @@ object Formato {
         if (tipo == "simbolo" && Simbolos.de(clave) == null) return null
         val mu = if (tipo == "mueble") Muebles.de(clave) ?: return null else null
         val lineal = tipo in Elemento.LINEALES
-        val x2 = if (lineal) c("x2") ?: x else 0.0; val y2 = if (lineal) c("y2") ?: y else 0.0
+        val esc = mu != null && Escaleras.es(clave)
+        val x2 = if (lineal) c("x2") ?: x else if (esc) c("peraltes")?.takeIf { it >= 2 && it <= 200 }?.let { Math.round(it).toDouble() } ?: 0.0 else 0.0
+        val y2 = if (lineal) c("y2") ?: y else if (esc) c("tramo")?.takeIf { it > 0 && it <= 20 } ?: 0.0 else 0.0
         if (lineal && D(Pt(x, y), Pt(x2, y2)) < 1e-6) return null
         val foto = ((m["foto"] as? String) ?: "").takeIf { Regex("[A-Za-z0-9._-]{1,80}").matches(it) && !it.startsWith(".") } ?: ""
         return Elemento(num(m["id"])?.toInt() ?: 0, tipo, x, y, x2, y2, ((num(m["rot"]) ?: 0.0) % 360 + 360) % 360, clave,

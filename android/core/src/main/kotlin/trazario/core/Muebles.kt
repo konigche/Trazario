@@ -281,8 +281,12 @@ object Muebles {
     /** Cuántos espacios de [ALZADO] van en la pestaña «Fachada» (el resto va en «Entorno»). */
     const val ALZADO_FACHADA = 3
 
-    private val categorias: Map<String, String> = (ESPACIOS + VEGETACION + ALZADO).flatMap { e -> e.muebles.map { it.clave to e.categoria } }.toMap()
-    val TODOS: List<Mueble> = (ESPACIOS + VEGETACION + ALZADO).flatMap { it.muebles }
+    /** 2.19: escaleras (ver [Escaleras]); las «_izq» son las mismas en espejo (no salen en la biblioteca). */
+    val ESCALERAS: Espacio = Espacio("Escaleras", Escaleras.TIPOS.flatMap { (k, n) -> val (w, f) = Escaleras.medidas(k)
+        listOf(k, "${k}_izq").map { c -> Mueble(c, "Escalera $n", w, f, { a, b -> Escaleras.trazos(Elemento(0, "mueble", 0.0, 0.0, clave = c, ancho = a, fondo = b)) }) } }, "escalera")
+
+    private val categorias: Map<String, String> = (ESPACIOS + VEGETACION + ALZADO + ESCALERAS).flatMap { e -> e.muebles.map { it.clave to e.categoria } }.toMap()
+    val TODOS: List<Mueble> = (ESPACIOS + VEGETACION + ALZADO + ESCALERAS).flatMap { it.muebles }
     fun de(clave: String): Mueble? = TODOS.firstOrNull { it.clave == clave }
     fun esCloset(clave: String) = clave.startsWith("closet") || clave == "zapatera"
     fun categoria(clave: String): String = categorias[clave] ?: "muebles"
@@ -297,9 +301,11 @@ object Muebles {
     /** Se dibuja con tinta fuerte (closets, puertas, ventanas y barandales de alzado); lo demás en gris, como en un plano. */
     fun tintaFuerte(clave: String) = esCloset(clave) || (esAlzado(clave) && (clave.startsWith("puerta") || clave.startsWith("ventana") || clave.startsWith("barandal")))
     /** Capa del DXF. */
-    fun capa(clave: String) = when { esCloset(clave) -> "CLOSET"; esVegetacion(clave) -> "VEGETACION"; esAlzado(clave) -> "ALZADO"; else -> "MOBILIARIO" }
+    fun capa(clave: String) = when { Escaleras.es(clave) -> "ESCALERAS"; esCloset(clave) -> "CLOSET"; esVegetacion(clave) -> "VEGETACION"; esAlzado(clave) -> "ALZADO"; else -> "MOBILIARIO" }
     /** Nombres de las medidas en el teclado: en alzado es ancho × alto. */
-    fun campos(clave: String): List<Pair<String, String>> = if (esAlzado(clave)) listOf("anc" to "Ancho", "fon" to "Alto") else listOf("anc" to "Ancho", "fon" to "Fondo")
+    fun campos(clave: String): List<Pair<String, String>> = if (Escaleras.es(clave)) listOf("anc" to "Ancho", "fon" to "Largo", "esc" to "Peraltes", "alt" to "Altura") +
+        (if (Escaleras.tipo(clave) == "esc_l" || Escaleras.tipo(clave) == "esc_u") listOf("tra" to "Tramo") else emptyList())
+        else if (esAlzado(clave)) listOf("anc" to "Ancho", "fon" to "Alto") else listOf("anc" to "Ancho", "fon" to "Fondo")
 
     /** El espacio que corresponde al nombre de un local ("Recámara 2" → Recámara); null si no se reconoce. */
     fun espacioDe(nombre: String): Espacio? {
@@ -311,6 +317,6 @@ object Muebles {
     }
 
     /** Trazos de un mueble con sus medidas actuales. */
-    fun trazos(e: Elemento): List<Trazo> = de(e.clave)?.dibujo?.invoke(e.ancho, e.fondo) ?: emptyList()
+    fun trazos(e: Elemento): List<Trazo> = if (Escaleras.es(e.clave)) Escaleras.trazos(e) else de(e.clave)?.dibujo?.invoke(e.ancho, e.fondo) ?: emptyList()
     fun radio(e: Elemento) = Js.hypot(e.ancho, e.fondo) / 2
 }

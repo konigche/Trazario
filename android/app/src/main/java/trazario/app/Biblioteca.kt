@@ -32,7 +32,7 @@ class PanelBiblioteca(ctx: Context, private val clase: String, espacioLocal: Str
     private val esPlanta = clase == "planta"
     private val cuerpo = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val pestanas = Segmentado(ctx,
-        if (esPlanta) listOf("vanos" to "Vanos", "muebles" to "Muebles", "vegetacion" to "Vegetación", "simbolos" to "Símbolos", "anotar" to "Anotar")
+        if (esPlanta) listOf("vanos" to "Vanos", "muebles" to "Muebles", "escaleras" to "Escaleras", "vegetacion" to "Vegetación", "simbolos" to "Símbolos", "anotar" to "Anotar")
         else listOf("fachada" to "Fachada", "entorno" to "Entorno", "anotar" to "Anotar"))
 
     init {
@@ -63,6 +63,12 @@ class PanelBiblioteca(ctx: Context, private val clase: String, espacioLocal: Str
                 titulo("Ventanas y huecos")
                 rejilla(trazario.core.Vano.TIPOS.filter { !trazario.core.Vano.esPuerta(it.first) }.map { (t, n, a) -> celdaIcono(if (t == "vano") "hueco" else "ventana", n, "vano:$t", "${Js.toFixed(a, 2)} m") })
                 pie("Elige y toca el muro donde va: queda centrada donde tocas y se abre el teclado con su ancho. Toca cada cota de la cadena para escribir su medida.")
+            }
+            // 2.19 (Rafael: «un sistema fácil de escaleras… muy fácil, pero potente y versátil»)
+            "escaleras" -> {
+                titulo("Escaleras")
+                rejilla(Muebles.ESCALERAS.muebles.filter { !it.clave.endsWith("_izq") }.map { celdaMueble(it) })
+                pie("Toca donde arranca (donde dice SUBE). Luego: Medidas (ancho, largo, peraltes, altura y tramo), Girar, Voltear y Debajo para marcar bodega, medio baño, cava o clóset bajo la escalera.")
             }
             "vegetacion" -> {
                 for (e in Muebles.VEGETACION) { titulo(e.nombre); rejilla(e.muebles.map { celdaMueble(it) }) }

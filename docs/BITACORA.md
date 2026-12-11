@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.18.1** (versionCode 39, rama `claude/project-thread-iiub2f`, 2026-12-11): la 2.18 con la barra a escuadra contra los muros y desde su cara (no a 45° ni desde el eje), mantener presionado un muro elige solo ese tramo, y el corte con el firme del piso. Sin cambios en el lápiz ni en la tinta. Siguen 2.19 (escaleras) y 2.20 (reconocimiento de formas).
+**Última versión: 2.19** (versionCode 40, rama `claude/project-thread-iiub2f`, 2026-12-11): escaleras (recta, en L, en U y caracol) desde Biblioteca → Escaleras, con peraltes, huella, corte a 1.10 m, flecha SUBE, espejo y lo que hay debajo (bodega, medio baño, cava, clóset, lavado, alacena). Incluye 2.18.1. Sin cambios en el lápiz ni en la tinta. Sigue 2.20 (reconocimiento de formas y «Volver geometría»).
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.18.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.19 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,45 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.19 · 2026-12-11 · versionCode 40 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Escaleras** en Biblioteca → pestaña **Escaleras**: recta (1.00 × 3.92), en L (2.68 × 2.96), en U (2.10 × 2.96) y
+     caracol (Ø 1.80). Se toca donde arranca. Se dibujan como en México: huellas, flecha con círculo en el arranque y
+     «SUBE», línea de corte en zigzag a 1.10 m, y lo que queda arriba del corte (huellas y flecha) en discontinua.
+  2. **Fácil de editar:** «Medidas» abre el teclado con Ancho, Largo, Peraltes, Altura (piso a piso, 2.62 de inicio) y
+     Tramo (ancho de cada tramo en L y en U). Con 2.62 m salen 15 peraltes de 17.5 cm (máximo 18 cm) y huella de 28 cm.
+     La barra dice «Escalera en L · 15 peraltes de 17.5 cm · huella 28 cm» y avisa «incómoda» si no cumple 2p + h entre
+     60 y 66 cm, peralte ≤ 18 o huella ≥ 25 (caracol: huella ≥ 20 a 60 % del radio). Girar, Duplicar, Borrar como
+     cualquier mueble; **Voltear** la hace girar hacia el otro lado (espejo).
+  3. **Debajo de la escalera** (botón «Debajo»): Nada, Bodega, Medio baño, Cava, Clóset, Lavado, Alacena. Se marca con
+     contorno discontinuo y su nombre donde ya hay altura libre (≥ 1.10 m bajo la losa de 15 cm): en la recta, del
+     peralte que da esa altura hasta arriba; en L, el tramo de arriba y el descanso; en U, el segundo tramo; en caracol,
+     el nombre en la parte alta.
+  4. DXF y DWG: capa nueva **ESCALERAS**. Buscar → «Escalera».
+- **Dónde:** `core/Escaleras.kt` (nuevo: tipos, medidas, `info`, `texto`, `trazos`), `core/Muebles.kt` (`ESCALERAS`
+  con claves `esc_*` y `esc_*_izq`, `campos`, `capa`, `trazos`), `core/Formato.kt` (`valor`, `peraltes`, `tramo` en la
+  escalera), `core/Plano.kt` (campos esc/alt/tra del teclado de mueble, `voltearEscalera`, `usoEscalera`, texto),
+  `core/DxfNuevo.kt` (capa), `app/Biblioteca.kt` (pestaña), `app/PantallaPlano.kt` (aVoltearEsc, aDebajo, popover
+  «debajo», Buscar), `app/Estilo.kt` (iconos escalera, debajo).
+- **Modelo (para quien siga):** la escalera es un `Elemento` «mueble» con clave `esc_<tipo>[_izq]`; `valor` = altura a
+  salvar (0 = 2.62), `x2` = peraltes (0 = automático), `y2` = ancho de tramo (0 = automático), `texto` = uso debajo.
+  Arranca en y = +fondo/2 (local) y sube hacia −y. Los archivos viejos no cambian.
+- **Decisiones de Rafael:** «un sistema fácil de escaleras, muy fácil, pero potente y versátil, que pueda hacer muchos
+  tipos y dimensiones pero extremadamente fácil de editar… Y bonito»; «si debajo de la escalera se usa, que pueda poner
+  un baño… bodegas, baños, cavas… y señalar súper fácil».
+- **Interpretaciones mías sin confirmar:** los cuatro tipos (no hay de abanico/compensada ni con dos descansos); altura
+  de inicio 2.62 (2.50 + losa .12); corte de planta a 1.10 m; altura libre útil 1.10 m; en la U ambos tramos con la
+  misma huella (el descanso del lado de llegada queda más hondo); la escalera no se pega al muro al ponerla; Voltear =
+  espejo; los usos de la lista.
+- **Lecciones:** `DwgTest` compara la lista de capas: al agregar una capa hay que agregarla ahí también.
+- **Pruebas:** `:core:test` 158 pruebas, 0 fallas (nuevo `Version219Test`: las cuatro con uso, 15 peraltes de 17.5 y
+  huella 28, guardar y leer, teclado de peraltes y altura, voltear, uso y deshacer). DXF revisado con `check_dxf.py`
+  (466 polilíneas y 7 textos en ESCALERAS). Capturas t37 (pestaña Escaleras) y t38 (escalera en L con bodega y el menú
+  Debajo). APK firmadas y verificadas.
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.19.apk
+- **Pendiente para quien siga:** que Rafael la pruebe; 2.20 reconocimiento de formas con «Volver geometría» (con
+  interruptor); su respuesta sobre el corte sin línea de piso.
 
 ### 2.18.1 · 2026-12-11 · versionCode 39 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

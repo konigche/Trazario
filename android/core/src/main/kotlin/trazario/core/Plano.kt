@@ -2280,7 +2280,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val e = ed!!
         if (e.tipo == "nivel") return elems.firstOrNull { it.id == e.vano }?.let { if (it.tipo == "nivelz") NivelesZ.valor(elems, it) else it.valor } ?: 0.0
         if (e.tipo == "cuarto") return elems.firstOrNull { it.id == e.vano }?.valor?.takeIf { it > 0 } ?: 2.50
-        if (e.tipo == "mueble") return elems.firstOrNull { it.id == e.vano }?.let { if (f == "fon") it.fondo else it.ancho } ?: 0.0
+        if (e.tipo == "mueble") return elems.firstOrNull { it.id == e.vano }?.let { when (f) { "fon" -> it.fondo; "esc" -> Escaleras.peraltes(it).toDouble()
+            "alt" -> Escaleras.altura(it); "tra" -> Escaleras.tramo(it); else -> it.ancho } } ?: 0.0
         val s = edS()
         if (e.tipo == "local") return s.altura.takeIf { it > 0 } ?: 2.50
         if (e.tipo == "uso") return valorUso(e, s, f)
@@ -2323,7 +2324,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     private fun setupPad() {
         val e = ed!!; val F = if (e.tipo == "nivel") listOf("niv" to "Nivel") else if (e.tipo == "cuarto") listOf("alt" to "Altura") else if (e.tipo == "mueble") camposMueble(e) else camposEd(e, edS())
         if (F.none { it.first == e.f }) e.f = F[0].first
-        e.str = Js.toFixed(curVal(e.f), if (e.f == "ang") 1 else if (e.f == "hoj") 0 else 2); e.fresh = true
+        e.str = Js.toFixed(curVal(e.f), if (e.f == "ang") 1 else if (e.f == "hoj" || e.f == "esc") 0 else 2); e.fresh = true
     }
 
     fun teclado(): EstadoTeclado? {
@@ -2369,8 +2370,13 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                     else el.copy(y = r.first - (v - r.second))
             } else e.aviso = "Máximo 10000 m" } }; render(); return }
         if (e.tipo == "mueble") { restaurar(e.base); val k = elems.indexOfFirst { it.id == e.vano }; e.aviso = null
-            if (k >= 0) for ((f, v) in e.vals) { if (v <= 0 || v > 50) { e.aviso = "Entre 0 y 50 m"; continue }
+            if (k >= 0) for ((f, v) in e.vals) {
                 val m = elems[k]
+                // 2.19: lo propio de la escalera
+                if (f == "esc") { if (v >= 2 && v <= 60) elems[k] = m.copy(x2 = Math.round(v).toDouble()) else e.aviso = "De 2 a 60 peraltes"; continue }
+                if (f == "alt") { if (v >= .2 && v <= 10) elems[k] = m.copy(valor = v) else e.aviso = "Entre 0.20 y 10 m"; continue }
+                if (f == "tra") { if (v >= .3 && v <= Js.min(m.ancho, m.fondo)) elems[k] = m.copy(y2 = v) else e.aviso = "Entre 0.30 y ${Js.toFixed(Js.min(m.ancho, m.fondo), 2)} m"; continue }
+                if (v <= 0 || v > 50) { e.aviso = "Entre 0 y 50 m"; continue }
                 // lo que se apoya en el piso (alzado) crece hacia arriba: la base no se mueve
                 elems[k] = if (f == "fon") (if (Muebles.seApoya(m.clave)) m.copy(fondo = v, y = m.y + m.fondo / 2 - v / 2) else m.copy(fondo = v)) else m.copy(ancho = v) }
             render(); return }
@@ -2460,10 +2466,10 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     /** Cambiar Longitud/Ángulo/Cuerda/Flecha. */
     fun elegirCampo(f: String) {
         val e = ed ?: return
-        if (e.tipo == "mueble") { if (camposMueble(e).none { it.first == f }) return; if (e.vals.isNotEmpty()) bake(); e.f = f; e.str = Js.toFixed(curVal(f), 2); e.fresh = true; alUi(); return }
+        if (e.tipo == "mueble") { if (camposMueble(e).none { it.first == f }) return; if (e.vals.isNotEmpty()) bake(); e.f = f; e.str = Js.toFixed(curVal(f), if (f == "esc") 0 else 2); e.fresh = true; alUi(); return }
         val s = byId(e.id) ?: return
         if (camposEd(e, s).none { it.first == f }) return
-        e.f = f; e.str = Js.toFixed(curVal(f), if (f == "ang") 1 else if (f == "hoj") 0 else 2); e.fresh = true; alUi()
+        e.f = f; e.str = Js.toFixed(curVal(f), if (f == "ang") 1 else if (f == "hoj" || f == "esc") 0 else 2); e.fresh = true; alUi()
     }
 
     /** Qué extremo queda fijo (Inicio = "a", Final = "b"). */
@@ -2699,7 +2705,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         "nota" -> "Nota ${numeroNota(e)}" + (if (e.texto.isNotEmpty()) " · " + e.texto.lineSequence().first().let { if (it.length > 28) it.take(27) + "…" else it } else "")
         "simbolo" -> Simbolos.de(e.clave)?.nombre ?: "Símbolo"
         "eje" -> "Eje ${e.texto}"
-        "mueble" -> (Muebles.de(e.clave)?.nombre ?: "Mueble") + " ${Js.toFixed(e.ancho, 2)} × ${Js.toFixed(e.fondo, 2)}"
+        "mueble" -> if (Escaleras.es(e.clave)) Escaleras.texto(e) else (Muebles.de(e.clave)?.nombre ?: "Mueble") + " ${Js.toFixed(e.ancho, 2)} × ${Js.toFixed(e.fondo, 2)}"
         "terreno" -> "Terreno ±0.00 · ${Js.toFixed(D(e.p, e.p2), 2)} m"
         "nivelz" -> "Nivel " + NivelesZ.texto(NivelesZ.valor(elems, e)) + (if (elems.none { it.tipo == "terreno" } && NivelesZ.esReferencia(elems, e)) " · referencia" else "")
         "corte" -> "Corte ${e.texto}–${e.texto}′"
@@ -3106,7 +3112,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         medidaSuelta = null
         if (e.tipo == "lado" && e.f != "len" && e.f != "sag") elegirCampo("len")
         if (e.tipo == "nivel" || e.tipo == "cuarto") return
-        if (e.tipo == "mueble" && e.f != "anc" && e.f != "fon") return
+        if (e.tipo == "mueble" && e.f != "anc" && e.f != "fon" && e.f != "alt" && e.f != "tra") return
         if (!compat && e.bloqueado) { alAviso(e.aviso ?: "Esta medida no se puede cambiar"); return }
         if (!compat) marcarCambio()
         e.str = Js.toFixed(m, 3); e.fresh = false; e.vals[e.f] = m; applyPad()
@@ -3363,6 +3369,21 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             Forma(2, false, mutableListOf(Pt(3.6, 0.0), Pt(3.6, 2.4)), mutableListOf(0.0), mutableListOf(.10), mutableListOf(true), 23.0),
             Forma(3, false, mutableListOf(Pt(1.2, 4.2), Pt(1.2, 3.3)), mutableListOf(0.0), mutableListOf(0.0), mutableListOf(false), 41.0),
         ); nextId = 4
+    }
+
+    // ---------- 2.19: escaleras ----------
+    /** La escalera elegida en espejo (gira hacia el otro lado). */
+    fun voltearEscalera() {
+        val e = selElemento()?.takeIf { it.tipo == "mueble" && Escaleras.es(it.clave) } ?: return
+        val k = elems.indexOfFirst { it.id == e.id }; if (k < 0) return
+        commit(); elems[k] = e.copy(clave = Escaleras.volteada(e.clave)); changed()
+    }
+    /** Qué hay debajo de la escalera elegida ("" nada). */
+    fun usoEscalera(u: String) {
+        val e = selElemento()?.takeIf { it.tipo == "mueble" && Escaleras.es(it.clave) } ?: return
+        val k = elems.indexOfFirst { it.id == e.id }; if (k < 0) return
+        commit(); elems[k] = e.copy(texto = u); changed()
+        alAviso(if (u.isEmpty()) "Sin uso debajo" else Escaleras.nombreUso(u) + " debajo de la escalera")
     }
 
     // ---------- 2.18: usos por lado (muro bajo, barra, isla, mesa, columna), dividir y mover un muro ----------

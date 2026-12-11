@@ -282,7 +282,7 @@ fun buildDXFNuevo(pl: Plano): String {
     g(H, 0, "SECTION", 2, "HEADER", 9, "\$ACADVER", 1, "AC1009", 9, "\$DIMSCALE", 40, 1, 9, "\$DIMTXT", 40, .1, 9, "\$DIMTSZ", 40, .04, 9, "\$DIMRND", 40, .01, 9, "\$DIMZIN", 70, 8, 9, "\$DIMTAD", 70, 1, 0, "ENDSEC")
     val T = ArrayList<String>(); val layers = listOf("0" to 7, "MUROS" to 7, "EJES" to 8, "LINEAS" to 7, "COTAS" to 3, "PUERTAS" to 30, "VENTANAS" to 4, "LOCALES" to 2,
         "NOTAS" to 6, "SIMBOLOS" to 7, "NIVELES" to 5, "MOBILIARIO" to 8, "CLOSET" to 32,
-        "VEGETACION" to 3, "ALZADO" to 7, "TERRENO" to 8, "CORTES" to 1)
+        "VEGETACION" to 3, "ALZADO" to 7, "TERRENO" to 8, "CORTES" to 1, "ESCALERAS" to 7)
     g(T, 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 70, 1, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, 0, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "LAYER", 70, layers.size); for ((n, c) in layers) g(T, 0, "LAYER", 2, n, 70, 0, 62, c, 6, "CONTINUOUS"); g(T, 0, "ENDTAB")
     g(T, 0, "TABLE", 2, "STYLE", 70, 1, 0, "STYLE", 2, "STANDARD", 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, .1, 3, "txt", 4, "", 0, "ENDTAB")

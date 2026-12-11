@@ -141,6 +141,9 @@ class PantallaPlano(
     private val aMover = BotonAccion(ctx, "mover", "Mover")
     private val aAltura = BotonAccion(ctx, "altura", "Altura")
     private val aColumna = BotonAccion(ctx, "columna", "Columna")
+    /** 2.19: escalera en espejo y lo que hay debajo. */
+    private val aVoltearEsc = BotonAccion(ctx, "voltear", "Voltear")
+    private val aDebajo = BotonAccion(ctx, "debajo", "Debajo")
     private val aTipoVano = BotonAccion(ctx, "puerta", "Cambiar")
     private val aGrosor = BotonAccion(ctx, "grosor", "Grosor")
     private val aBorrar = BotonAccion(ctx, "trash", "Borrar", peligro = true)
@@ -148,7 +151,7 @@ class PantallaPlano(
     private var ctxPos: Pair<Int, Int>? = null
     /** Las acciones de la barra de lo elegido que aplican ahora (visibles o mandadas a «Más»). */
     private fun accionesBarra(): List<BotonAccion> = listOf(aVano, aLocal, aCara, aMedidas, aAbatir, aMano, aEditar, aFoto, aGirar, aDuplicar,
-        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aConvertir, aColumna, aMover, aDividir, aAltura, aGrosor, aTipoVano, aSeparar, aDibujarCorte, aBorrar).filter { it.visibility == VISIBLE }
+        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aConvertir, aColumna, aMover, aDividir, aAltura, aVoltearEsc, aDebajo, aGrosor, aTipoVano, aSeparar, aDibujarCorte, aBorrar).filter { it.visibility == VISIBLE }
     /** Capa a pantalla completa (diálogo de nombre); el lápiz no dibuja debajo. */
     private var capa: View? = null
     // teclado, paneles, aviso
@@ -212,7 +215,7 @@ class PantallaPlano(
         barra.agregar(aMedidas, 95); barra.agregar(aAbatir, 60); barra.agregar(aMano, 55)
         barra.agregar(aEditar, 95); barra.agregar(aFoto, 70); barra.agregar(aGirar, 60); barra.agregar(aDuplicar, 65)
         barra.agregar(aAlargar, 80); barra.agregar(aRedondear, 80); barra.agregar(aEsquina, 82); barra.agregar(aDiagonal, 75)
-        barra.agregar(aCorregir, 92); barra.agregar(aConvertir, 89); barra.agregar(aColumna, 91); barra.agregar(aMover, 87); barra.agregar(aDividir, 78); barra.agregar(aAltura, 84)
+        barra.agregar(aCorregir, 92); barra.agregar(aConvertir, 89); barra.agregar(aColumna, 91); barra.agregar(aMover, 87); barra.agregar(aDividir, 78); barra.agregar(aAltura, 84); barra.agregar(aVoltearEsc, 85); barra.agregar(aDebajo, 90)
         barra.agregar(aGrosor, 70); barra.agregar(aTipoVano, 88); barra.agregar(aSeparar, 86); barra.agregar(aDibujarCorte, 94)
         barra.agregar(aBorrar, 100)
         barra.mas.alTocar = { alternarPopover("mas") }
@@ -239,6 +242,8 @@ class PantallaPlano(
         aCorregir.alTocar = { cerrarPopover(); pl.corregirLibre(); actualizar() }
         aDibujarCorte.alTocar = { cerrarPopover(); dibujarCorte() }
         aConvertir.alTocar = { alternarPopover("convertir") }
+        aVoltearEsc.alTocar = { cerrarPopover(); pl.voltearEscalera(); actualizar() }
+        aDebajo.alTocar = { alternarPopover("debajo") }
         aColumna.alTocar = { cerrarPopover(); pl.convertir("columna"); actualizar() }
         aMover.alTocar = { cerrarPopover(); pl.medirMover(); actualizar() }
         aDividir.alTocar = { cerrarPopover(); pl.dividirLado(); actualizar() }
@@ -450,6 +455,8 @@ class PantallaPlano(
         ver(aMover, trazo && e.ladoRecto && !objeto); ver(aDividir, trazo && !e.esLibre && e.ladoRecto && !objeto)
         ver(aAltura, trazo && enPlanta && e.usoSel != "columna")
         aConvertir.activo = popoverTipo == "convertir"
+        val esEsc = esElem && el == "mueble" && trazario.core.Escaleras.es(e.elemClave)
+        ver(aVoltearEsc, esEsc); ver(aDebajo, esEsc); aDebajo.activo = popoverTipo == "debajo"
         aTipoVano.activo = popoverTipo == "tipovano"; aGrosor.activo = popoverTipo == "grosor"
         val (icE, txE) = when (el) { "eje" -> "lapiz" to "Nombre"; "corte" -> "lapiz" to "Letra"; "nivel", "nivelz" -> "regla" to "Valor"; "mueble" -> "regla" to "Medidas"; else -> "lapiz" to "Editar" }
         if (aEditar.icono != icE) { aEditar.icono = icE; aEditar.invalidate() }; aEditar.etiqueta = txE
@@ -550,6 +557,9 @@ class PantallaPlano(
                         "isla" -> "forma cerrada, no cuenta como cuarto"; "mesa" -> "forma cerrada, no cuenta como cuarto"; else -> "elemento estructural, relleno" }
                     Triple(n + " · " + det + (if (est.usoSel == u) "  ✓" else ""), if (u == "") "grosor" else if (u == "columna") "columna" else "convertir", { cerrarPopover(); pl.convertir(u); actualizar() }) }
                 Menu(context, if (est.modoSel == "uno") "Convertir este lado en" else "Convertir en", ops) }
+            "debajo" -> { val uso = pl.selElemento()?.texto ?: ""
+                Menu(context, "Debajo de la escalera", trazario.core.Escaleras.USOS.map { (u, n) ->
+                    Triple(n + (if (u == uso) "  ✓" else ""), if (u.isEmpty()) "x" else "debajo", { cerrarPopover(); pl.usoEscalera(u); actualizar() }) }) }
             "tipovano" -> {
                 Menu(context, "Cambiar a", Vano.TIPOS.map { (t, n, _) ->
                     Triple(n, if (t == "vano") "hueco" else if (Vano.esVentana(t)) "ventana" else "puerta", { cerrarPopover(); pl.cambiarTipoVano(t); actualizar() }) }) }
@@ -663,6 +673,8 @@ class PantallaPlano(
         if (hoja.clase == "alzado") { c("Terreno ±0.00", "Anotar", "terreno", "nivel suelo") { pl.prepararColocar("terreno") }; c("Nivel", "Anotar", "nivelz", "altura") { pl.prepararColocar("nivelz") } }
         else { c("Eje", "Anotar", "eje", "reticula") { pl.prepararColocar("eje") }; c("Nivel de piso", "Anotar", "nivel", "npt") { pl.prepararColocar("nivel") }
             c("Línea de corte", "Anotar", "corte", "seccion") { pl.prepararColocar("corte") } }
+        if (hoja.clase == "planta") c("Escalera", "Recta, en L, en U o caracol", "escalera", "escaleras subir bajar peldaños caracol helicoidal bodega bajo") {
+            PanelBiblioteca.pestanaPlanta = "escaleras"; alternarPopover("biblioteca") }
         if (hoja.clase != "alzado") {
             c("Convertir en barra, muro bajo, isla, mesa o columna", "Elige un trazo primero", "convertir", "cocina barra isla mesa columna estructural pretil") { if (pl.sel() != null) alternarPopover("convertir") else aviso.mostrar("Toca primero el trazo que quieres convertir") }
             c("Mover un muro entero", "Elige el muro y «Solo este muro», luego arrastra o escribe", "mover", "alinear eje desplazar recorrer") { if (pl.sel() != null) { pl.elegirAlcance("uno"); pl.medirMover() } else aviso.mostrar("Toca primero el muro que quieres mover") }
@@ -739,6 +751,8 @@ class PantallaPlano(
             aEsquina -> ops.add(Triple("Unir en esquina con la punta cercana", "esquina", { cerrarYActualizar(); pl.unirEsquina() }))
             aDiagonal -> ops.add(Triple("Corregir con la diagonal", "diagonal", { cerrarPopover(); pl.pedirDiagonal(); actualizar() }))
             aMedidas -> ops.add(Triple("Medidas y alturas", "regla", { cerrarYActualizar(); aMedidas.alTocar?.invoke() }))
+            aVoltearEsc -> ops.add(Triple("Voltear la escalera (gira al otro lado)", "voltear", { cerrarYActualizar(); pl.voltearEscalera() }))
+            aDebajo -> ops.add(Triple("Qué hay debajo: bodega, baño, cava…", "debajo", { cerrarPopover(); alternarPopover("debajo") }))
             aConvertir -> ops.add(Triple("Convertir en muro bajo, barra, isla, mesa o columna", "convertir", { cerrarPopover(); alternarPopover("convertir") }))
             aColumna -> ops.add(Triple("Hacerlo columna (estructural)", "columna", { cerrarYActualizar(); pl.convertir("columna") }))
             aMover -> ops.add(Triple("Mover este muro entero", "mover", { cerrarPopover(); pl.medirMover(); actualizar() }))
@@ -870,7 +884,7 @@ class PantallaPlano(
         topeAbajo = if (celular) H - dp(12) - pTop.measuredHeight - (if (barra.visibility == VISIBLE) barra.measuredHeight + dp(8) else 0) - dp(8)
             else H - dp(12)
         popover?.let { p ->
-            val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "goma" -> 340; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "tipovano" -> 300; "convertir" -> 420; "contexto" -> 300; "cuantificar" -> 440; "buscar" -> 420; else -> 380 }
+            val ancho = when (popoverTipo) { "menu", "ajustes", "hoja" -> 380; "goma" -> 340; "biblioteca" -> 460; "calco" -> 320; "vanos" -> 300; "pdf" -> 360; "local", "mas", "vista", "exportar" -> 340; "tipovano" -> 300; "convertir" -> 420; "debajo" -> 300; "contexto" -> 300; "cuantificar" -> 440; "buscar" -> 420; else -> 380 }
             val anchoPx = if (celular && popoverTipo != "muro" && popoverTipo != "grosor") W - dp(16) else Math.min(dp(ancho), W - dp(24))
             val altoMax = if (celular) topeAbajo - topeArriba else if (popoverTipo in setOf("vanos", "local", "mas", "grosor", "muro", "tipovano")) topeFila - dp(160) else topeAbajo - topeArriba
             val exacto = !(popoverTipo == "muro" || popoverTipo == "grosor")
@@ -929,7 +943,7 @@ class PantallaPlano(
                 "contexto" -> { val (cx, cy) = ctxPos ?: (W / 2 to H / 2)
                     val y = if (cy + dp(28) + ph <= H - m) cy + dp(28) else (cy - dp(28) - ph).coerceAtLeast(m)
                     pon(p, (cx - pw / 2).coerceIn(m, Math.max(m, W - m - pw)), y) }
-                "vanos", "local", "mas", "tipovano", "convertir" -> pon(p, (barra.left + barra.width / 2 - pw / 2).coerceIn(m, W - m - pw), (barra.top - dp(8) - ph).coerceAtLeast(m))
+                "vanos", "local", "mas", "tipovano", "convertir", "debajo" -> pon(p, (barra.left + barra.width / 2 - pw / 2).coerceIn(m, W - m - pw), (barra.top - dp(8) - ph).coerceAtLeast(m))
                 "hoja" -> bajoDe(pHist, pHist.left + tituloHoja.left)
                 "vista", "calco" -> bajoDe(pMenu, pMenu.left + bVista.left)
                 "exportar", "pdf", "cuantificar" -> bajoDe(pMenu, pMenu.left + bExportar.left)
