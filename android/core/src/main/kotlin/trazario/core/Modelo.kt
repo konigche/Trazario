@@ -171,6 +171,8 @@ data class Prefs(
     var gestos: Boolean = true,
     /** 2.17: al corregir un trazo a mano alzada se sigue viendo tu línea (se mide la geometría corregida). */
     var trazoDoble: Boolean = true,
+    /** 2.20: formas cerradas chicas por ajuste (círculo, triángulo, cuadrilátero); ver [FormasCerradas]. */
+    var formas: Boolean = true,
 )
 
 fun deepCopy(shapes: List<Forma>): MutableList<Forma> = shapes.map { it.copia() }.toMutableList()

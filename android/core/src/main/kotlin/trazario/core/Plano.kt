@@ -1868,9 +1868,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 if (compat) { val s = hitShape(d0.x, d0.y); selId = if (s != null && s.id != selId) s.id else null }
                 else elegirConToque(d0)
                 stroke = null; ui(); render(); mode = null; return }
-            val sh = recognize(st, view, prefs, mejorado = !compat); stroke = null
+            val sh = recognize(st, view, prefs, mejorado = !compat, formas = !compat && prefs.formas); stroke = null
             if (sh != null && ejeGuia && !compat && alinearConGuias(sh)) alPegarGuia()
-            if (sh != null) { commit(); soltar(sh); selId = null; zonaCambio = if (compat) null else zonaCambiada(undoS[undoS.size - 1]); zonaPendiente = zonaCambio; changed() } else render()
+            if (sh != null) { commit(); val f = soltar(sh); if (!compat) guardarCrudo(f, st); selId = null; zonaCambio = if (compat) null else zonaCambiada(undoS[undoS.size - 1]); zonaPendiente = zonaCambio; changed() } else render()
         } else if (mode == "drag") { if (!compat) soltarVertice(); changed() }
         else if (mode == "erase" && !compat && !erased) alGomaVacia(gomaPuntos, gomaMinPx)
         else if (mode == "vano") { if (vanoMovido) changed() else { selVano = null; ui(); render() } }
@@ -2114,7 +2114,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val s = sel() ?: return; if (!s.libre) return
         val pr = prefs.copy(k = if (prefs.k <= 0.0) 50.0 else prefs.k)
         val raw = s.pts.map { val q = toS(it); Muestra(q.x, q.y, .5) } + (if (s.closed) listOf(toS(s.pts[0]).let { Muestra(it.x, it.y, .5) }) else emptyList())
-        val r = recognize(raw, view, pr, mejorado = true) ?: run { alAviso("No se pudo corregir este trazo"); return }
+        val r = recognize(raw, view, pr, mejorado = true, formas = prefs.formas) ?: run { alAviso("No se pudo corregir este trazo"); return }
         r.libre = false
         commit()
         val th = s.ths.maxOrNull() ?: 0.0; val ref = s.ref(0); val thAntes = curTh; val refAntes = curRef
@@ -3369,6 +3369,92 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             Forma(2, false, mutableListOf(Pt(3.6, 0.0), Pt(3.6, 2.4)), mutableListOf(0.0), mutableListOf(.10), mutableListOf(true), 23.0),
             Forma(3, false, mutableListOf(Pt(1.2, 4.2), Pt(1.2, 3.3)), mutableListOf(0.0), mutableListOf(0.0), mutableListOf(false), 41.0),
         ); nextId = 4
+    }
+
+    // ---------- 2.20: volver geometría ----------
+    /** El trazo tal como se dibujó (metros), de los últimos trazos: para ofrecer formas parecidas. No se guarda en el archivo. */
+    private val crudos = LinkedHashMap<Int, List<Pt>>()
+    private fun guardarCrudo(f: Forma, st: List<Muestra>) {
+        if (st.size < 4) return
+        val P = st.map { toW(Pt(it.x, it.y)) }
+        crudos.remove(f.id); crudos[f.id] = if (P.size > 600) P.filterIndexed { i, _ -> i % (P.size / 300 + 1) == 0 } else P
+        while (crudos.size > 40) crudos.remove(crudos.keys.first())
+    }
+
+    class Alternativa(val clave: String, val nombre: String, val forma: Reconocido, val error: Double)
+
+    /**
+     * Rafael: «cuando toque de nuevo, salga volver geometría y salga una lista de geometrías similares». Formas
+     * parecidas al trazo elegido, de la que más se le parece a la que menos: círculo, cuadrado, rectángulo,
+     * triángulo (cerrados); recta y arco (abiertos); y «como lo dibujé» si se tiene el trazo original.
+     */
+    fun alternativas(): List<Alternativa> {
+        val s = sel() ?: return emptyList()
+        val crudo = crudos[s.id]
+        val base: List<Pt> = crudo ?: dense(s, Js.max(.01, Js.sqrt(abs(areaOf(dense(s, .05)))).coerceAtLeast(pathLen(dense(s, .05)) / 4) / 60))
+        if (base.size < 4) return emptyList()
+        val tl = pathLen(base); val out = ArrayList<Alternativa>()
+        val cierre = if (s.closed && crudo == null) Double.MAX_VALUE else Js.max(30 / view.z, tl * .08)
+        val lazo = if (s.closed && crudo == null) base.let { b -> val L = pathLen(b + listOf(b[0])); (0 until 128).map { atLen(b + listOf(b[0]), L * it / 128) } }
+            else FormasCerradas.lazo(base, cierre)
+        if (lazo != null) {
+            for (a in FormasCerradas.ajustes(lazo)) when (a.clase) {
+                "circulo" -> out.add(Alternativa("circulo", "Círculo", a.forma, a.error))
+                "triangulo" -> out.add(Alternativa("triangulo", "Triángulo", a.forma, a.error))
+                "cuadrilatero" -> {
+                    val Q = a.forma.pts; val l = (0 until 4).map { D(Q[it], Q[(it + 1) % 4]) }
+                    val asp = Js.max(l[0] + l[2], l[1] + l[3]) / Js.max(1e-9, Js.min(l[0] + l[2], l[1] + l[3]))
+                    // rectángulo a escuadra con los lados del ajuste, y el cuadrado del mismo tamaño
+                    val rect = escuadra(Q, null)
+                    out.add(Alternativa("rectangulo", "Rectángulo", rect, a.error * (if (asp < 1.15) 1.3 else 1.0)))
+                    out.add(Alternativa("cuadrado", "Cuadrado", escuadra(Q, Js.sqrt(abs(areaOf(Q)))), a.error * (if (asp < 1.15) 1.0 else 1.0 + (asp - 1))))
+                }
+            }
+        }
+        if (!s.closed || lazo == null) {
+            val a = base.first(); val b = base.last()
+            out.add(Alternativa("recta", "Recta", Reconocido(mutableListOf(a, b), mutableListOf(0.0), false), desvio(base, a, b) / Js.max(1e-9, D(a, b))))
+            val m = atLen(base, tl / 2)
+            arcoPor(a, m, b)?.let { bu -> out.add(Alternativa("arco", "Arco", Reconocido(mutableListOf(a, b), mutableListOf(bu), false), .02)) }
+        }
+        if (crudo != null) out.add(Alternativa("mano", "Como lo dibujé", manoAlzada(crudo, tl, 1 / view.z), 9.0))
+        return out.sortedBy { it.error }
+    }
+    private fun desvio(P: List<Pt>, a: Pt, b: Pt): Double { val c = D(a, b).let { if (it == 0.0) 1e-9 else it }
+        return P.maxOf { abs((it.x - a.x) * -(b.y - a.y) + (it.y - a.y) * (b.x - a.x)) / c } }
+    /** Bulge del arco que pasa por a, m y b (null si están en línea). */
+    private fun arcoPor(a: Pt, m: Pt, b: Pt): Double? {
+        val c = D(a, b); if (c < 1e-9) return null
+        val h = ((m.x - a.x) * -(b.y - a.y) + (m.y - a.y) * (b.x - a.x)) / c
+        if (abs(h) < .01 * c) return null
+        // flecha s sobre media cuerda: tan(θ/4) = s / (c/2); el signo, el que deja el punto medio del arco junto a m
+        val bu = abs(h) / (c / 2)
+        return listOf(bu, -bu).minByOrNull { D(arcInfo(a, b, it).M, m) }
+    }
+    /** Rectángulo a escuadra con la orientación del cuadrilátero [Q]; con [lado], cuadrado de ese lado. */
+    private fun escuadra(Q: List<Pt>, lado: Double?): Reconocido {
+        val c = Pt(Q.sumOf { it.x } / 4, Q.sumOf { it.y } / 4)
+        val u0 = Pt(Q[1].x - Q[0].x + Q[2].x - Q[3].x, Q[1].y - Q[0].y + Q[2].y - Q[3].y); val l0 = Js.hypot(u0.x, u0.y).let { if (it == 0.0) 1.0 else it }
+        val ux = u0.x / l0; val uy = u0.y / l0
+        val w = lado ?: ((D(Q[0], Q[1]) + D(Q[3], Q[2])) / 2); val h = lado ?: ((D(Q[1], Q[2]) + D(Q[0], Q[3])) / 2)
+        val sg = if (areaOf(Q) >= 0) 1.0 else -1.0
+        fun P(a: Double, b: Double) = Pt(c.x + ux * a - uy * b * sg, c.y + uy * a + ux * b * sg)
+        return Reconocido(mutableListOf(P(-w / 2, -h / 2), P(w / 2, -h / 2), P(w / 2, h / 2), P(-w / 2, h / 2)), MutableList(4) { 0.0 }, true)
+    }
+
+    /** Cambia la geometría del trazo elegido por la alternativa (conserva grosor, referencia, nombre y altura). */
+    fun volverGeometria(a: Alternativa) {
+        val s = sel() ?: return
+        val k = shapes.indexOfFirst { it.id == s.id }; if (k < 0) return
+        if (ed != null) closePad(true)
+        commit()
+        val r = a.forma; val m = r.bulge.size
+        val th = thAt(s, 0); val ref = s.ref(0)
+        val f = Forma(s.id, r.closed, r.pts.toMutableList(), r.bulge.toMutableList(), MutableList(m) { th }, MutableList(m) { false }, s.seed, mutableListOf(), MutableList(m) { ref })
+        f.libre = r.libre; f.nombre = s.nombre; f.altura = s.altura; f.cara = s.cara
+        if (segN(s) == m) { f.vanos = s.vanos; f.copiarExtras(s) }
+        shapes[k] = f; selLado = null; selPunto = null; selVano = null
+        changed(); alAviso(a.nombre + (if (a.clave == "mano") "" else " · toca sus cotas para darle medida"))
     }
 
     // ---------- 2.19: escaleras ----------

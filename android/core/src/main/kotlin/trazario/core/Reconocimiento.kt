@@ -88,7 +88,35 @@ class Reconocido(val pts: MutableList<Pt>, val bulge: MutableList<Double>, var c
  *   #9 (un gancho exige un regreso brusco) y #27 (un arco exige más flecha y curvatura pareja).
  *   Con false es idéntico a la web.
  */
-fun recognize(rawS: List<Muestra>, view: Vista, prefs: Prefs, mejorado: Boolean = false): Reconocido? {
+fun recognize(rawS: List<Muestra>, view: Vista, prefs: Prefs, mejorado: Boolean = false, formas: Boolean = false): Reconocido? {
+    val r = recognize0(rawS, view, prefs, mejorado) ?: return null
+    if (!formas || !mejorado || prefs.k <= 0.0 || r.libre) return r
+    return ajustarCerrada(rawS, view, prefs, r) ?: r
+}
+
+/**
+ * 2.20: un trazo cerrado chico (menos de 150 px), o uno que salió círculo, mezcla de rectas y arcos, o abierto aunque
+ * se cerró, se cambia por el círculo, triángulo o cuadrilátero que mejor le ajusta, si ajusta claramente mejor.
+ * Lo grande y de puras rectas (un cuarto, una L) se queda como lo partió el reconocimiento de siempre.
+ */
+private fun ajustarCerrada(rawS: List<Muestra>, view: Vista, prefs: Prefs, r: Reconocido): Reconocido? {
+    val k = prefs.k / 100; val px = 1 / view.z
+    val raw = rawS.map { Pt((it.x - view.x) / view.z, (it.y - view.y) / view.z) }
+    val tl = pathLen(raw); if (tl < 60 * px) return null
+    val closeD = Js.max(lerp(18.0, 34.0, k) * px, tl * lerp(.04, .08, k))
+    val L = FormasCerradas.lazo(raw, closeD) ?: return null
+    val tamPx = Js.sqrt(abs(areaOf(L))) / px
+    val m = r.pts.size; val arcos = (0 until m).count { Js.o0(r.bulge.getOrNull(it)) != 0.0 }
+    val sospechoso = !r.closed || tamPx < 150 || (arcos > 0 && arcos < m) || (arcos == m && m <= 2)
+    if (!sospechoso) return null
+    // un trazo abierto solo se cierra si de verdad volvió al arranque (no una U)
+    val a = FormasCerradas.elegir(L) ?: return null
+    val f = a.forma
+    if (a.clase != "circulo") { mergeCollinear(f, lerp(.05, .2, k)); if (prefs.orto) orthoSnap(f, lerp(.07, .2, k)) }
+    return f
+}
+
+private fun recognize0(rawS: List<Muestra>, view: Vista, prefs: Prefs, mejorado: Boolean): Reconocido? {
     val k = prefs.k / 100
     val pS = mutableListOf(Pt(rawS[0].x, rawS[0].y))
     for (q in rawS) { val qq = Pt(q.x, q.y); if (D(qq, pS[pS.size - 1]) > 1.2) pS.add(qq) }

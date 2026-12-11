@@ -212,6 +212,9 @@ class PanelAjustes(ctx: Context, val prefs: Prefs, val mostrarTintaViwoods: Bool
         // 2.17 trazo doble
         val dob = Interruptor(context, "Conservar mi trazo al corregir").apply { encendido = prefs.trazoDoble; alCambiar = { prefs.trazoDoble = it; this@PanelAjustes.alCambiar(prefs) } }
         col.addView(Ui.fila(context, "Conservar mi trazo al corregir", "«Corregir» mide cada lado exacto pero se sigue viendo tu línea", dob, true))
+        // 2.20 (Rafael: «el reconocimiento… en cosas pequeñas como cuadrados lo vuelve círculo»)
+        val fms = Interruptor(context, "Reconocer formas chicas").apply { encendido = prefs.formas; alCambiar = { prefs.formas = it; this@PanelAjustes.alCambiar(prefs) } }
+        col.addView(Ui.fila(context, "Reconocer formas chicas", "Cuadro, rectángulo, triángulo o círculo por cómo ajusta, no por esquinas (2.20)", fms, true))
         if (!Estilo.tintaElectronica) {
             val anim = Interruptor(context, "Animaciones").apply { encendido = prefs.animaciones; alCambiar = { prefs.animaciones = it; Animar.permitidas = it; this@PanelAjustes.alCambiar(prefs) } }
             col.addView(Ui.fila(context, "Animaciones", "Menús y zoom con movimiento suave (en tinta electrónica siempre apagadas)", anim, true))

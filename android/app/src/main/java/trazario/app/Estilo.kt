@@ -148,6 +148,13 @@ object Iconos {
         "persona" to listOf(El.Circ(12f, 5f, 2.2f), El.P("M8.8 21v-6.6L7.6 13V9.8A1.8 1.8 0 0 1 9.4 8h5.2a1.8 1.8 0 0 1 1.8 1.8V13l-1.2 1.4V21"), El.P("M12 15v6")),
         "fachada" to p("M3.5 20h17", "M5.5 20V10.2L12 5l6.5 5.2V20", "M10 20v-5h4v5", "M8 11.5h2M14 11.5h2"),
         "planta" to p("M4 4h16v16H4z", "M4 12.5h6.5v3", "M14.5 4v6M14.5 14v6M14.5 12.5H20"),
+        // 2.20: volver geometría y sus formas
+        "geometria" to listOf(El.Circ(8f, 8f, 4.5f), El.Rect(12.5f, 12.5f, 8f, 8f, 0f), El.P("M4 20l4.5-6.5 4.5 6.5z")),
+        "circulo" to listOf(El.Circ(12f, 12f, 7.5f)),
+        "cuadrado" to listOf(El.Rect(5f, 5f, 14f, 14f, 0f)),
+        "rectangulo" to listOf(El.Rect(3f, 7f, 18f, 10f, 0f)),
+        "triangulo" to p("M12 4.5 20 19H4z"),
+        "trazolibre" to p("M4 16c2-6 4-8 6-4s4 4 6-2 3-4 4-2"),
         // 2.19: escalera y lo de debajo
         "escalera" to p("M4 20h4v-4h4v-4h4V8h4", "M4 20V8"),
         "debajo" to listOf(El.P("M3 20h18"), El.P("M3 20 21 6"), El.Rect(5f, 14f, 6f, 6f, 0f)),

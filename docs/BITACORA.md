@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.19** (versionCode 40, rama `claude/project-thread-iiub2f`, 2026-12-11): escaleras (recta, en L, en U y caracol) desde Biblioteca → Escaleras, con peraltes, huella, corte a 1.10 m, flecha SUBE, espejo y lo que hay debajo (bodega, medio baño, cava, clóset, lavado, alacena). Incluye 2.18.1. Sin cambios en el lápiz ni en la tinta. Sigue 2.20 (reconocimiento de formas y «Volver geometría»).
+**Última versión: 2.20** (versionCode 41, rama `claude/project-thread-iiub2f`, 2026-12-11): formas chicas bien reconocidas (cuadro, rectángulo, triángulo, círculo; interruptor Ajustes → Dibujo → «Reconocer formas chicas», encendido) y **Forma** («Volver geometría»): lista de formas parecidas al trazo elegido. Incluye 2.18.1 y 2.19 (escaleras). Sin cambios en la tinta rápida; el cálculo nuevo es solo al soltar (~1 ms).
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.19 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.20 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,41 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.20 · 2026-12-11 · versionCode 41 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Formas chicas bien reconocidas.** Antes un cuadro chico salía círculo o polígono raro (el reconocimiento busca
+     esquinas, y en un cuadro de 1–3 cm las esquinas de la mano son redondas). Ahora, cuando el resultado es dudoso
+     (cerrado y chico, mezcla de arcos y rectas, o puro arco), se prueba cuál de **círculo, cuadrilátero o triángulo**
+     ajusta mejor al trazo completo (mínimos cuadrados) y gana el que ajusta. Cuarto grande dibujado normal: no cambia.
+     Interruptor: Ajustes → Dibujo → **«Reconocer formas chicas»** (encendido).
+  2. **«Volver geometría»** (botón **Forma** en la barra del trazo elegido, también en «Más», en el menú de mantener y
+     en Buscar): lista de formas parecidas, de la más a la menos: Cuadrado, Rectángulo, Círculo, Triángulo (cerrados);
+     Recta y Arco (abiertos); **Como lo dibujé** (la línea original, a mano alzada). Al elegir, el trazo cambia de forma
+     y conserva grosor, referencia, nombre y altura (y vanos si tiene los mismos lados). Se deshace normal.
+- **Dónde:** `core/FormasCerradas.kt` (nuevo: `lazo`, `ajustes`, `elegir`: círculo Kasa, rectángulo de área mínima
+  refinado, triángulo de área máxima refinado; error / √área), `core/Reconocimiento.kt` (`recognize(..., formas)` →
+  `ajustarCerrada`), `core/Plano.kt` (bloque «2.20: volver geometría»: `crudos` guarda los últimos 40 trazos tal como se
+  dibujaron, solo en memoria; `alternativas()`, `volverGeometria()`), `core/Modelo.kt` + `Formato.kt` (`Prefs.formas`),
+  `app/Ajustes.kt`, `app/PantallaPlano.kt` (aForma, popover «forma»), `app/Estilo.kt` (iconos geometria, circulo,
+  cuadrado, rectangulo, triangulo, trazolibre).
+- **Decisiones de Rafael:** «cuadros chicos salen círculo»; «quizás cuando toque de nuevo, salga volver geometría y salga
+  una lista de geometrías similares».
+- **Interpretaciones mías sin confirmar:** el interruptor va **encendido por defecto** también en la Viwoods: no toca el
+  camino del lápiz ni la tinta (solo corre al soltar, ~1 ms por trazo en JVM); si Rafael nota algo raro, se apaga ahí.
+  La lista se ofrece con un botón «Forma» (no con un segundo toque, para no chocar con elegir lado). «Como lo dibujé»
+  solo aparece para trazos hechos en esta sesión (el trazo original no se guarda en el archivo). Un cuadro grande que
+  sale con 5 lados rectos se deja así (para no estropear cuartos); se arregla con Forma → Rectángulo.
+- **Lecciones:** antes de tocar umbrales, medir con un banco: `FormasSinteticas` (1 280 trazos de 32 a 380 px con temblor,
+  esquinas redondas, giro y cierre imperfecto). `FormasBancoTest` imprime aciertos (con `-Dformas=no` mide lo de antes);
+  `FormasDiagTest` imprime los cuantiles de error. Cuadro: error ≤ .022 (95 %); círculo ≥ .034 (5 %).
+- **Pruebas:** banco 39.1 % → **95.9 %** de aciertos, 1.08 ms por trazo. `:core:test` 163 pruebas, 0 fallas (nuevo
+  `Version220Test`: cuadros de 45 px 12/12 contra 2/12 antes; lista y cambio cuadro → círculo → cuadrado con deshacer;
+  línea abierta ofrece recta, arco y como lo dibujé). Captura t39 (`/mnt/project-files/capturas/2.20/forma.png`). APK
+  firmadas y verificadas. Falta: que Rafael dibuje cuadros, triángulos y círculos chicos en la Viwoods.
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.20.apk
+- **Pendiente para quien siga:** respuesta de Rafael sobre el corte sin nivel (2.18.1); su registro con `[Vigía]` para la
+  traba con muebles (si el arreglo toca la tinta: solo, con M26); proponerle M24 y M25 por defecto.
 
 ### 2.19 · 2026-12-11 · versionCode 40 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

@@ -146,6 +146,16 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
         p.elems.add(trazario.core.Elemento(60, "mueble", 4.6, 2.1, clave = "esc_l", ancho = 2.68, fondo = 2.96, texto = "bodega")) }) {
         it.pl.fit(); it.pl.render(); val q = it.pl.toS(Pt(3.6, 3.0)); it.pl.elegirEn(q.x, q.y)
         val m = PantallaPlano::class.java.getDeclaredMethod("alternarPopover", String::class.java); m.isAccessible = true; m.invoke(it, "debajo") }
+    @Test fun t39_volverGeometria() = foto("t39-forma", pantalla()) {
+        it.pl.fit(); it.pl.render(); val c = Pt(it.pl.W * .72, it.pl.H * .78); val r = 38.0
+        // un cuadro chico a mano, un poco chueco
+        it.pl.down(1, c.x - r, c.y - r, "pen")
+        for (k in 1..80) { val t = k / 80.0 * 4; val i = t.toInt().coerceAtMost(3); val f = t - i
+            val P = listOf(Pt(-r, -r), Pt(r, -r * .9), Pt(r * 1.05, r), Pt(-r * .95, r), Pt(-r, -r * .97))
+            val x = P[i].x + (P[i + 1].x - P[i].x) * f; val y = P[i].y + (P[i + 1].y - P[i].y) * f
+            it.pl.move(1, c.x + x + Math.sin(k * 1.7) * 1.5, c.y + y + Math.cos(k * 1.3) * 1.5, .5) }
+        it.pl.up(1); it.pl.selId = it.pl.shapes.last().id
+        val m = PantallaPlano::class.java.getDeclaredMethod("alternarPopover", String::class.java); m.isAccessible = true; m.invoke(it, "forma") }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 
