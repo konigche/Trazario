@@ -30,7 +30,7 @@ class ProyeccionTest {
         val r = assertNotNull(Proyeccion.corte(A.shapes, c))
         val gruesos = r.shapes.filter { s -> s.ths.any { it > 0 } }
         // muro de arriba partido por la ventana (abajo y arriba), muro de abajo entero, y la losa
-        assertEquals(4, gruesos.size, "muros cortados y losa: ${gruesos.map { it.pts }}")
+        assertEquals(5, gruesos.size, "muros cortados, losa y firme: ${gruesos.map { it.pts }}")
         assertTrue(r.elems.any { it.tipo == "terreno" }); assertTrue(r.elems.count { it.tipo == "nivelz" } >= 2)
         val B = png(r, "corte", "corte-A")
         assertTrue(B.locales().isEmpty())
@@ -38,7 +38,7 @@ class ProyeccionTest {
         val c2 = Elemento(2, "corte", -1.0, 4.0, 11.0, 4.0, texto = "B")
         val r2 = assertNotNull(Proyeccion.corte(A.shapes, c2)); png(r2, "corte", "corte-B")
         val g2 = r2.shapes.filter { s -> s.ths.any { it > 0 } }
-        assertEquals(4, g2.size, "dos muros, el divisorio sobre su puerta y la losa")
+        assertEquals(5, g2.size, "dos muros, el divisorio sobre su puerta, la losa y el firme")
     }
 
     @Test fun fachadasDesdeLosCuatroLados() {

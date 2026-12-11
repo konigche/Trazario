@@ -36,7 +36,9 @@ fun ejes(s: Forma): DoubleArray {
  */
 fun cara(s: Forma, side: Int, corregirArcos: Boolean): Poli {
     val c = ejes(s); val m = segN(s)
-    val d = DoubleArray(m) { c[it] + side * thAt(s, it) / 2 }
+    // 2.18.1: la barra no es muro: sus caras se quedan sobre la línea dibujada (grosor cero), así el muro vecino
+    // termina a escuadra contra ella en vez de hacer inglete a 45°; la barra se pinta aparte (Plano.barraContorno)
+    val d = DoubleArray(m) { if (s.uso(it) == "barra") 0.0 else c[it] + side * thAt(s, it) / 2 }
     val P = offsetPolyD(s, d)
     if (corregirArcos) corregirBulges(s, P)
     return P
@@ -66,6 +68,9 @@ fun corregirBulges(s: Poli, cara: Poli) {
         cara.bulge[i] = Js.sign(bu) * Math.tan(th / 4)
     }
 }
+
+/** 2.18.1: todos los lados del trazo son barra (no se pinta como muro). */
+fun soloBarras(s: Forma): Boolean { val m = segN(s); return m > 0 && (0 until m).all { s.uso(it) == "barra" } }
 
 /** Distancia (en la normal izquierda del lado j) que ocupa el muro hacia +n y hacia −n desde la línea dibujada. */
 fun alcance(s: Forma, j: Int, c: DoubleArray = ejes(s)): Pair<Double, Double> {

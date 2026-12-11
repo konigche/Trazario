@@ -15,6 +15,8 @@ object Proyeccion {
     /** Alturas cuando la planta no las dice (m). Sin confirmar con Rafael. */
     const val ALTURA = 2.50
     const val LOSA = .12
+    /** 2.18.1: firme del piso en el corte (10 cm bajo el nivel de piso ±0.00). */
+    const val FIRME = .10
     const val DINTEL = 2.10
     const val ALFEIZAR = .90
     private const val PASO = .02
@@ -206,7 +208,9 @@ object Proyeccion {
         alzar(Ar, A, U, n, L, C, x, cortados, techos = cortes.isEmpty())
         // la losa sobre los muros cortados
         if (cortes.isNotEmpty()) { val a = cortes.minOf { x(it.u) - it.w / 2 }; val b = cortes.maxOf { x(it.u) + it.w / 2 }
-            Ar.linea(listOf(Pt(a, -hMax - LOSA / 2), Pt(b, -hMax - LOSA / 2)), grosor = LOSA) }
+            Ar.linea(listOf(Pt(a, -hMax - LOSA / 2), Pt(b, -hMax - LOSA / 2)), grosor = LOSA)
+            // 2.18.1 (Rafael: «los cortes no ponen nivel de piso»): el firme del piso entre los muros cortados, bajo el ±0.00
+            Ar.linea(listOf(Pt(a, FIRME / 2), Pt(b, FIRME / 2)), grosor = FIRME) }
         terrenoYNiveles(Ar, 0.0, L, listOf(hMax))
         return Resultado(Ar.shapes, Ar.elems, Ar.id, L)
     }

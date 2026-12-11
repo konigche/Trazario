@@ -489,9 +489,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             simulatePressure = false, last = true, startTaper = 0.0, startCap = true, endTaper = Js.min(14.0, acc * .15)))
     }
 
-    fun inkPoly(c: Lienzo, p: Poli, size: Double, seed: Double) {
+    fun inkPoly(c: Lienzo, p: Poli, size: Double, seed: Double, saltar: Forma? = null) {
         val m = segN(p)
-        for (i in 0 until m) { val (a, b, bu) = segAB(p, i)
+        for (i in 0 until m) { if (saltar != null && saltar.uso(i) == "barra") continue; val (a, b, bu) = segAB(p, i)
             // 2.4: la semilla sale del punto donde empieza el lado, no de su número: al partir un muro en una unión, los
             // demás lados conservan su trazo (antes todos se volvían a dibujar distinto y el muro entero parpadeaba)
             val sd = if (compat) seed + i * 3.7 else seed + semillaLado(a)
@@ -526,11 +526,22 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (s.libre && !compat) { inkLibre(c, s); return }
         if (usaMano(s)) { inkLibre(c, s, mano = true); return }
         if (!hasWall(s)) { inkPoly(c, s, 3.0, s.seed); return }
-        val L = caraDe(s, 1); val R = caraDe(s, -1); inkPoly(c, L, 2.6, s.seed); inkPoly(c, R, 2.6, s.seed + 11)
+        if (!compat && soloBarras(s)) return   // 2.18.1: la barra la pinta pintarUsos
+        val barras = !compat && s.usos.any { it == "barra" }
+        val L = caraDe(s, 1); val R = caraDe(s, -1); inkPoly(c, L, 2.6, s.seed, if (barras) s else null); inkPoly(c, R, 2.6, s.seed + 11, if (barras) s else null)
         if (!s.closed) {
             val n = s.pts.size - 1
-            if (thAt(s, 0) != 0.0 && tAtt(s, 0) == null) inkPath(c, listOf(toS(L.pts[0]), toS(R.pts[0])), 2.4, s.seed + 5, true)
-            if (thAt(s, n - 1) != 0.0 && tAtt(s, 1) == null) inkPath(c, listOf(toS(L.pts[n]), toS(R.pts[n])), 2.4, s.seed + 7, true)
+            if (thAt(s, 0) != 0.0 && tAtt(s, 0) == null && s.uso(0) != "barra") inkPath(c, listOf(toS(L.pts[0]), toS(R.pts[0])), 2.4, s.seed + 5, true)
+            if (thAt(s, n - 1) != 0.0 && tAtt(s, 1) == null && s.uso(n - 1) != "barra") inkPath(c, listOf(toS(L.pts[n]), toS(R.pts[n])), 2.4, s.seed + 7, true)
+        }
+        // 2.18.1: el muro que llega a una barra del mismo trazo termina a escuadra: su remate
+        if (barras) for (v in 0 until s.pts.size) {
+            val m = segN(s); val antes = if (v > 0) v - 1 else if (s.closed) m - 1 else -1; val desp = if (v < m) v else -1
+            if (antes < 0 || desp < 0) continue
+            val ba = s.uso(antes) == "barra"; val bd = s.uso(desp) == "barra"
+            if (ba == bd) continue
+            if (thAt(s, if (ba) desp else antes) <= 0) continue
+            inkPath(c, listOf(toS(L.pts[v]), toS(R.pts[v])), 2.4, s.seed + 13 + v, true)
         }
     }
 
@@ -626,6 +637,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     fun patchT(c: Lienzo, s: Forma) {
         for (end in 0..1) {
             val a = tAtt(s, end) ?: continue; val hth = hostTh(a); val sth = if (end != 0) thAt(s, segN(s) - 1) else thAt(s, 0); if (sth == 0.0) continue
+            // 2.18.1: una barra se apoya contra la cara del muro: no lo abre
+            if (!compat && s.uso(if (end != 0) segN(s) - 1 else 0) == "barra") continue
             val E = if (end != 0) s.pts[s.pts.size - 1] else s.pts[0]; val u = endDir(s, end); val nx = -u.y; val ny = u.x
             val Q = if (compat) {
                 val hw = sth / 2 - .6 / view.z; val dd = hth / 2 + 1.6 / view.z
@@ -671,7 +684,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             val L = caraDe(s, 1); val R = caraDe(s, -1); val n = L.pts.size
             if (R.pts.size != n || n != s.pts.size) continue
             for (j in 0 until segN(s)) {
-                if (thAt(s, j) <= 0 || Js.o0(s.bulge.getOrNull(j)) != 0.0) continue
+                if (thAt(s, j) <= 0 || Js.o0(s.bulge.getOrNull(j)) != 0.0 || s.uso(j) == "barra") continue
                 bs.add(Banda(s, j, L.pts[j], L.pts[(j + 1) % n], R.pts[j], R.pts[(j + 1) % n]))
             }
         }
@@ -3495,6 +3508,103 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     /** 2.18: pinta lo que no es muro normal: muro bajo y barra (sin rayado, con su altura), isla, mesa y columna. */
+    /**
+     * 2.18.1 (Rafael: «una meseta pegada al muro nunca está en eje al muro, siempre empieza en la cara»; «no queda en
+     * uniones de 90 grados, sino de 45»): contorno de la barra del lado j, en metros. Sus dos caras corren a [desf] y a
+     * [desf + ancho] de la línea dibujada, hacia adentro; si la línea cae dentro de un muro paralelo, empiezan en la cara
+     * de ese muro. Cada punta se corta contra la cara del muro con el que choca (mismo trazo o unión en T), en inglete
+     * si sigue otra barra, o a escuadra si no hay nada. Devuelve la cara de atrás y la de enfrente, del inicio al final.
+     */
+    fun barraContorno(s: Forma, j: Int): Pair<List<Pt>, List<Pt>>? {
+        val m = segN(s); if (j !in 0 until m) return null
+        val t = thAt(s, j); if (t <= 0) return null
+        val si = ladoInterior(s).let { if (it == 0) 1 else it }
+        val (a, b, bu) = segAB(s, j)
+        val base = apoyoBarra(s, j, si)
+        val o1 = si * (base + s.desf(j)); val o2 = si * (base + s.desf(j) + t)
+        if (bu != 0.0) { // curva: las dos caras desplazadas, puntas a escuadra
+            val P = segPts(a, b, bu, .03); if (P.size < 2) return null
+            fun corrida(o: Double) = P.indices.map { i -> val p = P[Js.max(0.0, (i - 1).toDouble()).toInt()]; val q = P[Js.min((P.size - 1).toDouble(), (i + 1).toDouble()).toInt()]
+                val L = D(p, q).let { if (it == 0.0) 1e-9 else it }; Pt(P[i].x - (q.y - p.y) / L * o, P[i].y + (q.x - p.x) / L * o) }
+            return corrida(o1) to corrida(o2)
+        }
+        val L = D(a, b); if (L < 1e-6) return null
+        val u = Pt((b.x - a.x) / L, (b.y - a.y) / L); val nL = Pt(-u.y, u.x)
+        fun cruce(p0: Pt, q0: Pt, v: Pt): Double? { val den = u.x * v.y - u.y * v.x; if (Js.abs(den) < 1e-6) return null
+            return ((q0.x - p0.x) * v.y - (q0.y - p0.y) * v.x) / den }
+        val mid = Pt((a.x + b.x) / 2 + nL.x * (o1 + o2) / 2, (a.y + b.y) / 2 + nL.y * (o1 + o2) / 2)
+        /** Recta (punto, dirección) contra la que se corta la punta del lado j en el vértice [inicio]; null = a escuadra. */
+        fun tope(inicio: Boolean, o: Double): Pt? {
+            val k = if (inicio) (if (j > 0) j - 1 else if (s.closed) m - 1 else -1) else (if (j < m - 1) j + 1 else if (s.closed) 0 else -1)
+            val p0 = Pt((if (inicio) a.x else b.x) + nL.x * o, (if (inicio) a.y else b.y) + nL.y * o)
+            fun contraMuro(h: Forma, jh: Int, otra: Boolean): Pt? {
+                val (ha, hb, hbu) = segAB(h, jh); if (hbu != 0.0) return null
+                val Lh = D(ha, hb); if (Lh < 1e-6) return null
+                val uh = Pt((hb.x - ha.x) / Lh, (hb.y - ha.y) / Lh); val nh = Pt(-uh.y, uh.x)
+                val th = thAt(h, jh); val ch = ejes(h)[jh]
+                val dq = (mid.x - ha.x) * nh.x + (mid.y - ha.y) * nh.y
+                val f = if (th <= 0 || (h === s && h.uso(jh) == "barra")) 0.0 else ch + (if (dq >= ch) 1 else -1) * th / 2
+                val q0 = Pt(ha.x + nh.x * f, ha.y + nh.y * f)
+                val lam = cruce(p0, q0, uh) ?: return null
+                return Pt(p0.x + u.x * lam, p0.y + u.y * lam).takeIf { lam > -L && lam < 2 * L || otra }
+            }
+            if (k >= 0) {
+                if (Js.o0(s.bulge.getOrNull(k)) != 0.0) return null
+                if (s.uso(k) == "barra" && thAt(s, k) > 0) { // inglete con la otra barra, cara con cara
+                    val (ka, kb) = segAB(s, k); val Lk = D(ka, kb); if (Lk < 1e-6) return null
+                    val uk = Pt((kb.x - ka.x) / Lk, (kb.y - ka.y) / Lk); val nk = Pt(-uk.y, uk.x)
+                    val bk = apoyoBarra(s, k, si); val ok = si * (bk + s.desf(k) + (if (o == o1) 0.0 else thAt(s, k)))
+                    val lam = cruce(p0, Pt(ka.x + nk.x * ok, ka.y + nk.y * ok), uk) ?: return null
+                    return Pt(p0.x + u.x * lam, p0.y + u.y * lam)
+                }
+                if (thAt(s, k) <= 0) return null
+                return contraMuro(s, k, false)
+            }
+            val un = tAtt(s, if (inicio) 0 else 1) ?: return null
+            val h = byId(un.host) ?: return null
+            val E = if (inicio) a else b
+            val jh = un.seg ?: ladoEnVertice(h, un.v ?: 0, endDir(s, if (inicio) 0 else 1))
+            if (jh !in 0 until segN(h)) return null
+            return contraMuro(h, jh, true).takeIf { D(it ?: E, E) < thAt(h, jh) + .5 }
+        }
+        val A1 = tope(true, o1) ?: Pt(a.x + nL.x * o1, a.y + nL.y * o1); val A2 = tope(true, o2) ?: Pt(a.x + nL.x * o2, a.y + nL.y * o2)
+        val B1 = tope(false, o1) ?: Pt(b.x + nL.x * o1, b.y + nL.y * o1); val B2 = tope(false, o2) ?: Pt(b.x + nL.x * o2, b.y + nL.y * o2)
+        return listOf(A1, B1) to listOf(A2, B2)
+    }
+
+    /**
+     * Si la línea de la barra cae dentro de un muro paralelo (dibujada sobre su eje o sobre una de sus caras), cuánto
+     * hay que recorrerla hacia adentro para que empiece en la cara de ese muro. 0 si no hay tal muro.
+     */
+    private fun apoyoBarra(s: Forma, j: Int, si: Int): Double {
+        val (a, b, bu) = segAB(s, j); if (bu != 0.0) return 0.0
+        val L = D(a, b); if (L < 1e-6) return 0.0
+        val u = Pt((b.x - a.x) / L, (b.y - a.y) / L); val g = Pt(-u.y * si, u.x * si)
+        val mid = Pt((a.x + b.x) / 2, (a.y + b.y) / 2)
+        var mejor = 0.0
+        for (h in shapes) { if (h.esObjeto) continue
+            val mh = segN(h); val ej = ejes(h)
+            for (k in 0 until mh) {
+                if (h === s && k == j) continue
+                if (h.uso(k) == "barra" || Js.o0(h.bulge.getOrNull(k)) != 0.0) continue
+                val th = thAt(h, k); if (th <= 0) continue
+                val (ha, hb) = segAB(h, k); val Lh = D(ha, hb); if (Lh < 1e-6) continue
+                val uh = Pt((hb.x - ha.x) / Lh, (hb.y - ha.y) / Lh)
+                if (Js.abs(u.x * uh.y - u.y * uh.x) > .05) continue
+                val nh = Pt(-uh.y, uh.x)
+                // el eje real del muro y si el centro de la barra cae en su banda (y a lo largo, dentro del muro)
+                val dEje = (mid.x - ha.x) * nh.x + (mid.y - ha.y) * nh.y - ej[k]
+                if (Js.abs(dEje) > th / 2 + .01) continue
+                val tl = (mid.x - ha.x) * uh.x + (mid.y - ha.y) * uh.y; if (tl < -.05 || tl > Lh + .05) continue
+                // las dos caras, medidas desde la línea de la barra hacia donde crece
+                val sg = nh.x * g.x + nh.y * g.y
+                val cara = Js.max(sg * (-dEje + th / 2), sg * (-dEje - th / 2))
+                if (cara > mejor) mejor = cara
+            }
+        }
+        return mejor
+    }
+
     private fun pintarUsos(c: Lienzo, s: Forma) {
         if (s.usos.none { it.isNotEmpty() }) return
         val m = segN(s); val font = "\"Architects Daughter\",cursive"
@@ -3514,8 +3624,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         for (j in 0 until m) {
             val u = s.uso(j); if (u != "bajo" && u != "barra") continue
             if (thAt(s, j) <= 0) continue
-            val (la, lb, lbu) = segAB(Lc, j); val (ra, rb, rbu) = segAB(Rc, j)
-            val A = segPts(la, lb, lbu, 3 / view.z).map { toS(it) }; val B = segPts(ra, rb, rbu, 3 / view.z).map { toS(it) }
+            val (A, B) = if (u == "barra") (barraContorno(s, j) ?: continue).let { (x, y) -> x.map { toS(it) } to y.map { toS(it) } }
+                else { val (la, lb, lbu) = segAB(Lc, j); val (ra, rb, rbu) = segAB(Rc, j)
+                    segPts(la, lb, lbu, 3 / view.z).map { toS(it) } to segPts(ra, rb, rbu, 3 / view.z).map { toS(it) } }
             // sin rayado: se ve que no llega al techo
             c.fillStyle("#fff"); c.beginPath(); ringPath(c, A + B.reversed()); c.closePath(); c.fill()
             c.strokeStyle("#111"); c.lineWidth(1.6); c.beginPath(); ringPath(c, A); c.stroke(); c.beginPath(); ringPath(c, B); c.stroke()

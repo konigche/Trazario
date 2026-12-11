@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.18** (versionCode 38, rama `claude/project-thread-iiub2f`, 2026-12-10): ventanas con antepecho, cerramiento y hojas; altura de puerta a la vista («Medidas y alturas»); convertir un trazo o un lado en muro bajo, barra, isla, mesa o columna; dividir y mover un muro entero; botón Corte en el riel y corte y fachada al principio de Hojas. Sin cambios en el lápiz ni en la tinta. 2.17.1 (vigía de trabas y batería) abajo. Siguen 2.19 (escaleras) y 2.20 (reconocimiento de formas).
+**Última versión: 2.18.1** (versionCode 39, rama `claude/project-thread-iiub2f`, 2026-12-11): la 2.18 con la barra a escuadra contra los muros y desde su cara (no a 45° ni desde el eje), mantener presionado un muro elige solo ese tramo, y el corte con el firme del piso. Sin cambios en el lápiz ni en la tinta. Siguen 2.19 (escaleras) y 2.20 (reconocimiento de formas).
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.18 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.18.1 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,41 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.18.1 · 2026-12-11 · versionCode 39 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Barra contra el muro, a escuadra y desde su cara.** Antes un lado convertido en barra se unía con el muro vecino
+     en inglete (45°) y su punta llegaba al eje del muro. Ahora la barra no cuenta como muro para las caras: el muro
+     vecino termina a escuadra en la línea de la barra (con su remate) y la barra va de cara a cara de los muros. Una
+     barra que sale de un muro en T empieza en la cara de ese muro; una línea dibujada sobre el eje (o sobre la cara de
+     fuera) de un muro paralelo se recorre sola para empezar en la cara de adentro. Dos barras seguidas (cocina en L)
+     sí van en inglete entre ellas. Una barra ya no abre la cara del muro al que llega.
+  2. **Mantener presionado un muro elige solo ese tramo** («Solo este muro») y el menú que sale trae las opciones de
+     ese lado (Mover, Dividir, Convertir, Altura, Grosor…). Mesa, isla y columna, y los trazos a mano alzada, se siguen
+     eligiendo completos.
+  3. **Corte con el piso:** el corte sacado de la planta trae el firme (10 cm) entre los muros cortados, bajo el ±0.00,
+     además de la línea de terreno N.T. ±0.00 y los niveles que ya traía.
+  4. **DXF y DWG:** la barra sale como contorno cerrado en la capa MOBILIARIO; ya no sale como muro.
+- **Dónde:** `core/Muros.kt` (`cara`: barra con grosor cero; `soloBarras`), `core/Plano.kt` (`barraContorno`,
+  `apoyoBarra`, `pintarUsos` usa el contorno; `inkShape` salta los lados barra y pone el remate del muro; `patchT` y
+  `limpiarCruces` ignoran barras), `core/DxfNuevo.kt` (huecos en los lados barra, contorno en MOBILIARIO, remates),
+  `core/Proyeccion.kt` (`FIRME`), `app/PantallaPlano.kt` (`plano.alMantener` → `elegirAlcance("uno")`).
+- **Decisiones de Rafael:** «cuando se vuelve mesa un muro cuando hay otro muro no queda en uniones de 90 grados, sino
+  de 45 y eso es imposible»; «una meseta pegada al muro nunca está en eje al muro, siempre empieza en la cara»;
+  «cuando mantengo la selección de un muro o trazo quiero que salgan las opciones de ese muro, no de todo»; «los cortes
+  no ponen nivel de piso, la línea nunca aparece en corte».
+- **Interpretaciones mías sin confirmar:** que «mesa» y «meseta» son la barra (cubierta de cocina); que la barra ya no
+  reduce el área del cuarto (va sobre el piso); firme de 10 cm. **Corte:** en mis pruebas (núcleo y capturas de la
+  app) la línea N.T. ±0.00 y los niveles sí salen; no reproduje que «nunca aparezca». Le pregunté a Rafael cómo hizo
+  ese corte (desde la línea con «Dibujar corte», o una hoja de corte en blanco, que no trae terreno).
+- **Lecciones:** con muros en referencia interior (lo normal), la línea dibujada ya es la cara: las pruebas de la barra
+  deben usar muros por el eje para notar si empieza en el eje o en la cara.
+- **Pruebas:** `:core:test` 156 pruebas, 0 fallas (nuevo `Version2181Test`: lado del cuarto como barra a escuadra entre
+  las caras; barra sobre el eje de un muro y península en T desde la cara; DXF con MOBILIARIO). `ProyeccionTest`
+  cuenta el firme. Capturas: t24 (mantener → «lado 1 de 4» y sus opciones), t36 (hoja de corte con N.T. y niveles).
+  APK firmadas y verificadas (a955066c…cb985e).
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.18.1.apk
+- **Pendiente para quien siga:** la respuesta de Rafael sobre el corte; 2.19 escaleras; 2.20 reconocimiento.
 
 ### 2.18 · 2026-12-10 · versionCode 38 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

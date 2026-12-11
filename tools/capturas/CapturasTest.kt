@@ -136,6 +136,10 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
     @Test fun t35_ventana() = foto("t35-ventana", pantalla { p -> p.sample(); p.shapes[0].vanos.add(trazario.core.Vano(2, 2.0, 1.8, "vcorrediza", hojas = 3)); p.computeAtt() }) {
         it.pl.fit(); it.pl.render(); val s = it.pl.shapes[0]; val a = s.pts[2]; val b = s.pts[3]; val L = Math.hypot(b.x - a.x, b.y - a.y); val t = 2.9 / L
         val q = it.pl.toS(Pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)); it.pl.elegirEn(q.x, q.y); tocar(it, "aMedidas") }
+    // 2.18.1: la hoja de corte sacada de la planta (terreno y niveles a la vista)
+    @Test fun t36_corteHoja() = foto("t36-corte-hoja", pantalla("corte") { p -> p.sample(); p.computeAtt()
+        val r = trazario.core.Proyeccion.corte(p.shapes, trazario.core.Elemento(77, "corte", 2.0, -1.0, 2.0, 6.0, texto = "A"))!!
+        p.shapes = r.shapes; p.elems = r.elems; p.nextId = r.nextId }) { it.pl.fit() }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 

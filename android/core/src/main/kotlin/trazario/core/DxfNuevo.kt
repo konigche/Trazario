@@ -15,6 +15,7 @@ fun huecosDeUniones(pl: Plano): Map<String, List<Hueco>> {
         for (end in 0..1) {
             val a = pl.tAtt(s, end) ?: continue; val h = pl.byId(a.host) ?: continue
             val sth = if (end != 0) thAt(s, segN(s) - 1) else thAt(s, 0); if (sth == 0.0) continue
+            if (s.uso(if (end != 0) segN(s) - 1 else 0) == "barra") continue   // 2.18.1: la barra no abre el muro
             val E = if (end != 0) s.pts[s.pts.size - 1] else s.pts[0]; val u = endDir(s, end); val nl = Pt(-u.y, u.x)
             val (b0, b1) = pl.bandaExtremo(s, end)
             val m = segN(h)
@@ -81,7 +82,7 @@ fun buildDXFNuevo(pl: Plano): String {
             }
         }
     }
-    val gaps: Map<String, List<Hueco>> = huecos
+    val gaps: MutableMap<String, List<Hueco>> = LinkedHashMap(huecos)
     class Tramo(val a: Pt, val b: Pt, val bu: Double, var brk: Boolean)
     fun polyGaps(p: Poli, G: List<Hueco>?, layer: String, col: Int) {
         if (G.isNullOrEmpty()) { polyTo(E, p, layer, col); return }
@@ -119,7 +120,12 @@ fun buildDXFNuevo(pl: Plano): String {
     }
     for (s in shapes) {
         val ej = ejes(s)
-        if (hasWall(s)) {
+        // 2.18.1: la barra va en MOBILIARIO con su contorno (empieza en la cara del muro); no se exporta como muro
+        for (j in 0 until segN(s)) if (s.uso(j) == "barra") pl.barraContorno(s, j)?.let { (A, B) ->
+            val ring = (A + B.reversed()).toMutableList(); polyTo(E, Poli(ring, MutableList(ring.size) { 0.0 }, true), "MOBILIARIO", 8) }
+        if (hasWall(s) && !soloBarras(s)) {
+            val barras = (0 until segN(s)).filter { s.uso(it) == "barra" }
+            if (barras.isNotEmpty()) for (k in listOf("${s.id}:1", "${s.id}:-1")) { val l = (gaps[k] ?: emptyList()).toMutableList(); for (j in barras) l.add(Hueco(j, 0.0, 1.0)); gaps[k] = l }
             val L = pl.caraDe(s, 1); val R = pl.caraDe(s, -1); val n = s.pts.size - 1
             if (!s.closed) for (end in 0..1) {
                 val a = pl.tAtt(s, end) ?: continue
@@ -129,9 +135,14 @@ fun buildDXFNuevo(pl: Plano): String {
             }
             polyGaps(L, gaps["${s.id}:1"], "MUROS", 7); polyGaps(R, gaps["${s.id}:-1"], "MUROS", 7); polyTo(E, ejeReal(s, true), "EJES", 8)
             if (!s.closed) {
-                if (thAt(s, 0) != 0.0 && pl.tAtt(s, 0) == null) lineTo(E, L.pts[0], R.pts[0], "MUROS", 7)
-                if (thAt(s, n - 1) != 0.0 && pl.tAtt(s, 1) == null) lineTo(E, L.pts[n], R.pts[n], "MUROS", 7)
+                if (thAt(s, 0) != 0.0 && pl.tAtt(s, 0) == null && s.uso(0) != "barra") lineTo(E, L.pts[0], R.pts[0], "MUROS", 7)
+                if (thAt(s, n - 1) != 0.0 && pl.tAtt(s, 1) == null && s.uso(n - 1) != "barra") lineTo(E, L.pts[n], R.pts[n], "MUROS", 7)
             }
+            // el muro que llega a una barra del mismo trazo: su remate a escuadra
+            if (barras.isNotEmpty()) { val m = segN(s)
+                for (v in 0 until s.pts.size) { val an = if (v > 0) v - 1 else if (s.closed) m - 1 else -1; val de = if (v < m) v else -1
+                    if (an < 0 || de < 0) continue; val ba = s.uso(an) == "barra"; val bd = s.uso(de) == "barra"
+                    if (ba != bd && thAt(s, if (ba) de else an) > 0) lineTo(E, L.pts[v], R.pts[v], "MUROS", 7) } }
         } else polyGaps(s, gaps["${s.id}:0"], "LINEAS", 7)
         val P = if (s.closed) dense(s, .05) else null
         for (i in 0 until segN(s)) {

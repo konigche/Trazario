@@ -230,7 +230,11 @@ class PantallaPlano(
         aSeparar.alTocar = { cerrarPopover(); pl.separarPunto(); actualizar() }
         // 2.16: mantener el dedo sobre algo lo elige y abre ahí mismo todas sus acciones
         plano.alMantener = { x, y -> cerrarPopover()
-            if (pl.elegirEn(x, y)) { actualizar(); ctxPos = (x * Estilo.densidad).toInt() to (y * Estilo.densidad).toInt()
+            if (pl.elegirEn(x, y)) {
+                // 2.18.1 (Rafael: «cuando mantengo presionado quiero solo seleccionar ese tramo de trazo o muro»)
+                val e0 = pl.estadoUi()
+                if (e0.modoSel == "todo" && !e0.esLibre && !(e0.cerrado && e0.usoSel in Forma.OBJETOS)) pl.elegirAlcance("uno")
+                actualizar(); ctxPos = (x * Estilo.densidad).toInt() to (y * Estilo.densidad).toInt()
                 if (accionesBarra().isNotEmpty()) alternarPopover("contexto") } }
         aCorregir.alTocar = { cerrarPopover(); pl.corregirLibre(); actualizar() }
         aDibujarCorte.alTocar = { cerrarPopover(); dibujarCorte() }
