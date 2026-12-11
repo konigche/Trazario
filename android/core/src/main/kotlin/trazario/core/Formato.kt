@@ -27,6 +27,15 @@ object Formato {
         var calco: String? = null,
         /** Qué se dibuja en la hoja: "planta" (con locales y áreas), "alzado" o "corte". */
         var clase: String = "planta",
+        /** 2.21: corte o fachada conectada a una planta: id de la planta (null = hoja suelta). */
+        var origen: String? = null,
+        /** De dónde sale: "corte:A" o "fachada:principal". */
+        var fuente: String = "",
+        /** Lo que salió de la planta (se rehace); lo demás lo dibujó la persona y se queda. */
+        var auto: MutableList<Int> = mutableListOf(),
+        var autoElems: MutableList<Int> = mutableListOf(),
+        /** Huella de la planta con la que se hizo (si cambia, se rehace al abrir). */
+        var firma: String = "",
     )
 
     // ---------- escribir ----------
@@ -70,7 +79,8 @@ object Formato {
         "vista" to h.vista?.let { linkedMapOf("x" to it.x, "y" to it.y, "z" to it.z) },
         "undo" to h.undo.takeLast(HISTORIAL).map { paso(it) }, "redo" to h.redo.takeLast(HISTORIAL).map { paso(it) },
         "creada" to h.creada, "modificada" to h.modificada,
-    ).also { m -> if (h.elems.isNotEmpty()) m["elems"] = h.elems.map { elemento(it) }; if (h.calco != null) m["calco"] = h.calco; if (h.clase != "planta") m["clase"] = h.clase })
+    ).also { m -> if (h.elems.isNotEmpty()) m["elems"] = h.elems.map { elemento(it) }; if (h.calco != null) m["calco"] = h.calco; if (h.clase != "planta") m["clase"] = h.clase
+        if (h.origen != null) { m["origen"] = h.origen; m["fuente"] = h.fuente; m["auto"] = h.auto; m["autoElems"] = h.autoElems; m["firma"] = h.firma } })
 
     fun prefsJson(p: Prefs): String = JsonMin.write(linkedMapOf(
         "k" to p.k, "orto" to p.orto, "finger" to p.finger, "anc" to p.anc, "ref" to p.ref, "ajuste" to p.ajuste, "tinta" to p.tinta,
@@ -136,7 +146,9 @@ object Formato {
         val x = c("x") ?: return null; val y = c("y") ?: return null
         val clave = (m["clave"] as? String) ?: ""
         if (tipo == "simbolo" && Simbolos.de(clave) == null) return null
-        val mu = if (tipo == "mueble") Muebles.de(clave) ?: return null else null
+        // 2.21: lo visto de un mueble en un corte o fachada no está en el catálogo (sus líneas van en el texto)
+        val vista = tipo == "mueble" && clave == Volumenes.VISTA
+        val mu = if (tipo == "mueble" && !vista) Muebles.de(clave) ?: return null else null
         val lineal = tipo in Elemento.LINEALES
         val esc = mu != null && Escaleras.es(clave)
         val x2 = if (lineal) c("x2") ?: x else if (esc) c("peraltes")?.takeIf { it >= 2 && it <= 200 }?.let { Math.round(it).toDouble() } ?: 0.0 else 0.0
@@ -144,8 +156,9 @@ object Formato {
         if (lineal && D(Pt(x, y), Pt(x2, y2)) < 1e-6) return null
         val foto = ((m["foto"] as? String) ?: "").takeIf { Regex("[A-Za-z0-9._-]{1,80}").matches(it) && !it.startsWith(".") } ?: ""
         return Elemento(num(m["id"])?.toInt() ?: 0, tipo, x, y, x2, y2, ((num(m["rot"]) ?: 0.0) % 360 + 360) % 360, clave,
-            ((m["texto"] as? String) ?: "").take(2000), foto, (c("valor") ?: 0.0).coerceIn(-10000.0, 10000.0),
-            if (mu != null) c("ancho")?.takeIf { it > 0 && it <= 50 } ?: mu.ancho else 0.0, if (mu != null) c("fondo")?.takeIf { it > 0 && it <= 50 } ?: mu.fondo else 0.0)
+            ((m["texto"] as? String) ?: "").take(if (vista) 200000 else 2000), foto, (c("valor") ?: 0.0).coerceIn(-10000.0, 10000.0),
+            if (mu != null) c("ancho")?.takeIf { it > 0 && it <= 50 } ?: mu.ancho else if (vista) c("ancho") ?: .01 else 0.0,
+            if (mu != null) c("fondo")?.takeIf { it > 0 && it <= 50 } ?: mu.fondo else if (vista) c("fondo") ?: .01 else 0.0)
     }
 
     /** Lista de elementos con ids únicos y positivos. */
@@ -177,8 +190,11 @@ object Formato {
         val creada = num(o["creada"])?.toLong() ?: ahora
         return Hoja(id, (o["nombre"] as? String)?.takeIf { it.isNotBlank() } ?: nombre, shapes, sig, vista, hist("undo"), hist("redo"),
             creada, num(o["modificada"])?.toLong() ?: creada, leerElementos(o["elems"]), (o["calco"] as? String)?.takeIf { it.isNotBlank() },
-            (o["clase"] as? String)?.takeIf { it in CLASES } ?: "planta")
+            (o["clase"] as? String)?.takeIf { it in CLASES } ?: "planta",
+            (o["origen"] as? String)?.takeIf { it.isNotBlank() }, (o["fuente"] as? String) ?: "",
+            enteros(o["auto"]), enteros(o["autoElems"]), (o["firma"] as? String) ?: "")
     }
+    private fun enteros(v: Any?): MutableList<Int> = (v as? List<*>)?.mapNotNull { num(it)?.toInt() }?.toMutableList() ?: mutableListOf()
 
     fun leerPrefs(texto: String?): Prefs {
         val p = Prefs(); val o = try { texto?.let { JsonMin.parse(it) } as? Map<*, *> } catch (e: JsonMin.Error) { null } ?: return p

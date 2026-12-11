@@ -80,6 +80,8 @@ object Proyeccion {
     /** Mismo paño: caras paralelas sobre la misma recta (dos trazos alineados no hacen arista). */
     private fun mismoPano(a: Cara, b: Cara): Boolean {
         if (a === b) return true
+        // 2.21: los pedacitos de un mismo muro curvo son un solo paño (antes salía una arista cada 5 cm)
+        if (a.s === b.s && a.lado == b.lado && Js.abs(a.h - b.h) < 1e-6 && (a.s.bulge.getOrNull(a.lado) ?: 0.0) != 0.0) return true
         val la = Js.hypot(a.d.x, a.d.y); val lb = Js.hypot(b.d.x, b.d.y); if (la < 1e-9 || lb < 1e-9) return false
         if (Js.abs(cruz(a.d, b.d)) / (la * lb) > 2e-3) return false
         return Js.abs(cruz(a.d, Pt(b.a.x - a.a.x, b.a.y - a.a.y))) / la < .01 && Js.abs(a.h - b.h) < 1e-6
@@ -118,7 +120,10 @@ object Proyeccion {
      * los tramos de u ocupados por muros cortados (ahí no se ve nada más allá). Agrega aristas, vanos y, si [techos],
      * la línea de arriba de cada paño.
      */
-    private fun alzar(Ar: Armador, A: Pt, U: Pt, n: Pt, L: Double, C: List<Cara>, x: (Double) -> Double, cortados: List<Pair<Double, Double>>, techos: Boolean) {
+    /** Lo que ve cada rayo (cada 2 cm): la cara de muro, o si ahí hay un muro cortado. */
+    private class Muestras(val vistas: Array<Vista?>, val cortado: BooleanArray) { val N get() = vistas.size - 1 }
+
+    private fun alzar(Ar: Armador, A: Pt, U: Pt, n: Pt, L: Double, C: List<Cara>, x: (Double) -> Double, cortados: List<Pair<Double, Double>>, techos: Boolean): Muestras {
         val N = Math.ceil(L / PASO).toInt()
         val vistas = arrayOfNulls<Vista>(N + 1); val cortado = BooleanArray(N + 1)
         for (k in 0..N) { val u = Js.min(k * PASO, L)
@@ -164,6 +169,76 @@ object Proyeccion {
             }
             k = f + 1
         }
+        return Muestras(vistas, cortado)
+    }
+
+    /** Una caja de mueble en la hoja: x de la hoja, alturas (m, hacia arriba) y qué tan lejos está del que mira. */
+    private class Caja(val x0: Double, val x1: Double, val z0: Double, val z1: Double, val t: Double, val g: Int)
+
+    /**
+     * 2.21: muebles y escaleras de la planta en la vista. Cada volumen se proyecta a una caja; se dibuja lo que no tapan
+     * los muros ni las cajas más cercanas, y se borra de los muros ya dibujados (desde [desde]) lo que tapan los muebles.
+     * [x] pasa u a la x de la hoja y de regreso (es su propia inversa).
+     */
+    private fun muebles(Ar: Armador, A: Pt, U: Pt, n: Pt, L: Double, x: (Double) -> Double, M: Muestras, elems: List<Elemento>, desde: Int) {
+        val cajas = ArrayList<Caja>()
+        for ((g, e) in elems.withIndex()) for (v in Volumenes.de(e)) {
+            var u0 = 1e18; var u1 = -1e18; var t0 = 1e18; var t1 = -1e18
+            for (q in v.pts) { val wx = q.x - A.x; val wy = q.y - A.y; val u = wx * U.x + wy * U.y; val t = wx * n.x + wy * n.y
+                u0 = Js.min(u0, u); u1 = Js.max(u1, u); t0 = Js.min(t0, t); t1 = Js.max(t1, t) }
+            if (t1 <= 0 || u1 <= 0 || u0 >= L) continue
+            val a = Js.max(0.0, u0); val b = Js.min(L, u1); if (b - a < .01 || v.z1 - v.z0 < .005) continue
+            cajas.add(Caja(Js.min(x(a), x(b)), Js.max(x(a), x(b)), v.z0, v.z1, Js.max(0.0, t0), g))
+        }
+        if (cajas.isEmpty()) return
+        val N = M.N
+        fun k(xs: Double) = Math.round(x(xs) / PASO).toInt().coerceIn(0, N)
+        // ¿un muro tapa el punto (xs, z) que está a [t] del que mira?
+        fun muroTapa(xs: Double, z: Double, t: Double): Boolean { val i = k(xs)
+            if (M.cortado[i]) return t > 1e-6
+            val v = M.vistas[i] ?: return false
+            return v.t < t - 1e-3 && z < v.cara.h - 1e-4 }
+        fun cajaTapa(xs: Double, z: Double, t: Double, propia: Caja?) = cajas.any { it !== propia && it.t < t - 1e-3 &&
+            xs > it.x0 + 1e-4 && xs < it.x1 - 1e-4 && z > it.z0 + 1e-4 && z < it.z1 - 1e-4 }
+        // lo que ya se dibujó de muros (líneas delgadas): se tapa donde haya un mueble delante
+        val viejas = ArrayList(Ar.shapes.subList(desde, Ar.shapes.size)); while (Ar.shapes.size > desde) Ar.shapes.removeAt(Ar.shapes.size - 1)
+        for (s in viejas) {
+            if (s.ths.any { it > 0 }) { Ar.shapes.add(s); continue }
+            fun prof(xs: Double): Double { val i = k(xs); return (i - 1..i + 1).mapNotNull { M.vistas.getOrNull(it)?.t }.minOrNull() ?: 1e9 }
+            val bx0 = s.pts.minOf { it.x }; val bx1 = s.pts.maxOf { it.x }; val bz0 = s.pts.minOf { -it.y }; val bz1 = s.pts.maxOf { -it.y }
+            if (cajas.none { it.x1 > bx0 && it.x0 < bx1 && it.z1 > bz0 && it.z0 < bz1 }) { Ar.shapes.add(s); continue }
+            val P = if (s.closed) s.pts + listOf(s.pts[0]) else s.pts
+            for (T in recortar(P) { q, _, _ -> !cajaTapa(q.x, -q.y, prof(q.x), null) }) Ar.linea(T)
+        }
+        // las cajas: lo que se ve de cada una, agrupado por mueble (un elemento «visto» por mueble, en gris y sin cotas)
+        val porMueble = LinkedHashMap<Int, MutableList<Simbolos.Trazo>>()
+        for (c in cajas) {
+            val R = listOf(Pt(c.x0, -c.z0), Pt(c.x1, -c.z0), Pt(c.x1, -c.z1), Pt(c.x0, -c.z1), Pt(c.x0, -c.z0))
+            // las cajas de un mismo mueble a la misma distancia se ven como una sola silueta (escalera de lado, mesa con patas)
+            val hermanas = cajas.filter { it.g == c.g && Js.abs(it.t - c.t) < 1e-3 }
+            fun dentro(x: Double, z: Double) = hermanas.any { x > it.x0 - 1e-6 && x < it.x1 + 1e-6 && z > it.z0 - 1e-6 && z < it.z1 + 1e-6 }
+            val T = recortar(R) { q, nx, nz -> !muroTapa(q.x, -q.y, c.t) && !cajaTapa(q.x, -q.y, c.t, c) &&
+                !(dentro(q.x + nx * 1e-3, -q.y + nz * 1e-3) && dentro(q.x - nx * 1e-3, -q.y - nz * 1e-3)) }
+            val L = porMueble.getOrPut(c.g) { ArrayList() }
+            // entera: como rectángulo cerrado (se ve hecho a mano de una pieza)
+            if (T.size == 1 && T[0].size == 5 && D(T[0][0], T[0][4]) < 1e-9) L.add(Simbolos.L(T[0].dropLast(1), true)) else for (Q in T) L.add(Simbolos.L(Q))
+        }
+        for ((_, L) in porMueble) { if (L.isEmpty()) continue; val v = Volumenes.visto(L); Ar.elem { v.copy(id = it) } }
+    }
+
+    /** Parte la polilínea [P] en los tramos donde [ve] (punto, normal x, normal z) es cierto, probando cada 2 cm. */
+    private fun recortar(P: List<Pt>, ve: (Pt, Double, Double) -> Boolean): List<List<Pt>> {
+        val out = ArrayList<List<Pt>>(); var cur = ArrayList<Pt>()
+        for (i in 1 until P.size) { val a = P[i - 1]; val b = P[i]; val d = D(a, b); if (d < 1e-9) continue
+            val m = Math.max(1, Math.ceil(d / PASO).toInt()); val nx = -(b.y - a.y) / d; val nz = -(b.x - a.x) / d
+            for (j in 0 until m) { val p0 = Pt(a.x + (b.x - a.x) * j / m, a.y + (b.y - a.y) * j / m); val p1 = Pt(a.x + (b.x - a.x) * (j + 1) / m, a.y + (b.y - a.y) * (j + 1) / m)
+                if (ve(Pt((p0.x + p1.x) / 2, (p0.y + p1.y) / 2), nx, nz)) { if (cur.isEmpty()) cur.add(p0); if (j == m - 1) cur.add(p1) }
+                else if (cur.isNotEmpty()) { cur.add(p0); if (cur.size >= 2) out.add(cur); cur = ArrayList() } } }
+        if (cur.size >= 2) out.add(cur)
+        // quitar puntos repetidos o en línea
+        return out.map { T -> val Q = ArrayList<Pt>(); for (q in T) { if (Q.isNotEmpty() && D(Q.last(), q) < 1e-9) continue
+            if (Q.size >= 2) { val o = Q[Q.size - 2]; val l = Q.last(); if (Js.abs((l.x - o.x) * (q.y - o.y) - (l.y - o.y) * (q.x - o.x)) < 1e-9) Q.removeAt(Q.size - 1) }
+            Q.add(q) }; Q }.filter { it.size >= 2 && D(it.first(), it.last()) + (if (it.size > 2) 1.0 else 0.0) > .005 }
     }
 
     private fun terrenoYNiveles(Ar: Armador, x0: Double, x1: Double, alturas: List<Double>) {
@@ -173,7 +248,7 @@ object Proyeccion {
     }
 
     /** Corte por la línea [e] (elemento «corte» de la planta), mirando hacia donde apuntan sus flechas. */
-    fun corte(shapes: List<Forma>, e: Elemento): Resultado? {
+    fun corte(shapes: List<Forma>, e: Elemento, elems: List<Elemento> = emptyList()): Resultado? {
         val A = e.p; val B = e.p2; val L = D(A, B); if (L < .3) return null
         val U = Pt((B.x - A.x) / L, (B.y - A.y) / L); val sg = if (e.rot == 0.0) 1.0 else -1.0; val n = Pt(-U.y * sg, U.x * sg)
         // a la derecha del que mira va la x positiva (si no, el dibujo saldría al revés)
@@ -192,7 +267,7 @@ object Proyeccion {
                     val w = Pt(p.x - A.x, p.y - A.y); val u = cruz(w, d) / den; val t = cruz(w, U) / den
                     if (u < 0 || u > L || t < 0 || t > 1) continue
                     cortes.add(Corte(u, th / sen, s, j, Pt(A.x + U.x * u, A.y + U.y * u))) } } }
-        if (cortes.isEmpty() && C.isEmpty()) return null
+        if (cortes.isEmpty() && C.isEmpty() && elems.none { Volumenes.de(it).isNotEmpty() }) return null
         val hMax = (cortes.map { alturaLado(it.s, it.j) } + C.map { it.h }).maxOrNull() ?: ALTURA
         for (c in cortes) { val h = alturaLado(c.s, c.j); val xc = x(c.u)
             // ¿pasa el corte por una puerta o ventana de ese muro?
@@ -205,7 +280,9 @@ object Proyeccion {
                 if (ab > 0) Ar.linea(listOf(Pt(xc, -ab), Pt(xc, -ar))) }
         }
         val cortados = cortes.map { (it.u - it.w / 2) to (it.u + it.w / 2) }
-        alzar(Ar, A, U, n, L, C, x, cortados, techos = cortes.isEmpty())
+        val desde = Ar.shapes.size
+        val M = alzar(Ar, A, U, n, L, C, x, cortados, techos = cortes.isEmpty())
+        muebles(Ar, A, U, n, L, x, M, elems, desde)
         // la losa sobre los muros cortados
         if (cortes.isNotEmpty()) { val a = cortes.minOf { x(it.u) - it.w / 2 }; val b = cortes.maxOf { x(it.u) + it.w / 2 }
             Ar.linea(listOf(Pt(a, -hMax - LOSA / 2), Pt(b, -hMax - LOSA / 2)), grosor = LOSA)
@@ -215,18 +292,62 @@ object Proyeccion {
         return Resultado(Ar.shapes, Ar.elems, Ar.id, L)
     }
 
+    // ---------- 2.21: cortes y fachadas conectados a la planta ----------
+    /** Rafael: «que sean en vivo, si se modifica la planta también cortes, fachadas, etc., todo esté conectado». */
+    fun fuenteDe(nombre: String, clase: String): String =
+        if (clase == "alzado") "fachada:" + vistaDeNombre(nombre) else "corte:" + nombre.removePrefix("Corte ").substringBefore("-").trim()
+
+    /** Huella de lo que usa la vista: muros (con vanos, alturas, usos), muebles y la línea de corte. Cambia si cambian. */
+    fun firma(shapes: List<Forma>, elems: List<Elemento>, fuente: String): String {
+        val b = StringBuilder(fuente)
+        for (s in shapes) b.append('|').append(Formato.forma(s))
+        val letra = fuente.removePrefix("corte:")
+        for (e in elems) if (e.tipo == "mueble" || (e.tipo == "corte" && e.texto == letra)) b.append('#').append(e)
+        return b.length.toString(16) + "-" + b.toString().hashCode().toUInt().toString(16)
+    }
+
+    fun generar(shapes: List<Forma>, elems: List<Elemento>, fuente: String): Resultado? = when {
+        fuente.startsWith("corte:") -> elems.firstOrNull { it.tipo == "corte" && it.texto == fuente.removePrefix("corte:") }?.let { corte(shapes, it, elems) }
+        fuente.startsWith("fachada:") -> fachada(shapes, fuente.removePrefix("fachada:"), elems)
+        else -> null
+    }
+
+    /**
+     * Rehace lo que salió de la planta en la hoja [h] si la planta cambió. Lo que la persona dibujó encima se queda.
+     * Devuelve true si cambió algo. No cuesta nada al dibujar: solo corre al abrir la hoja (o al crearla).
+     */
+    fun sincronizar(h: Formato.Hoja, shapes: List<Forma>, elems: List<Elemento>): Boolean {
+        if (h.origen == null || h.fuente.isEmpty()) return false
+        val f = firma(shapes, elems, h.fuente)
+        if (f == h.firma) return false
+        val r = generar(shapes, elems, h.fuente)
+        h.firma = f
+        if (r == null) return false   // la línea de corte ya no está: se queda lo último
+        val viejos = h.auto.toSet(); val viejosE = h.autoElems.toSet()
+        h.shapes.removeAll { it.id in viejos }; h.elems.removeAll { it.id in viejosE }
+        var id = Js.max(h.nextId.toDouble(), (h.shapes.maxOfOrNull { it.id } ?: 0) + 1.0).toInt()
+        h.auto = r.shapes.map { s -> s.id = id++; s.id }.toMutableList(); h.shapes.addAll(0, r.shapes); h.nextId = id
+        var ide = (h.elems.maxOfOrNull { it.id } ?: 999) + 1
+        val nuevos = r.elems.map { it.copy(id = ide++) }
+        h.autoElems = nuevos.map { it.id }.toMutableList(); h.elems.addAll(0, nuevos)
+        // deshacer guardaba lo de antes: ya no aplica
+        h.undo.clear(); h.redo.clear()
+        return true
+    }
+
     /** Fachada vista desde [vista] ("principal" = desde abajo del plano, "posterior", "izquierda", "derecha"). */
-    fun fachada(shapes: List<Forma>, vista: String): Resultado? {
+    fun fachada(shapes: List<Forma>, vista: String, elems: List<Elemento> = emptyList()): Resultado? {
         val n = VISTAS[vista] ?: VISTAS.getValue("principal")
         val C = caras(shapes); if (C.isEmpty()) return null
         val r = Pt(-n.y, n.x)
-        val P = C.flatMap { listOf(it.a, it.b) }
+        val P = C.flatMap { listOf(it.a, it.b) } + elems.flatMap { e -> Volumenes.de(e).flatMap { it.pts } }
         val rmin = P.minOf { it.x * r.x + it.y * r.y } - 1; val rmax = P.maxOf { it.x * r.x + it.y * r.y } + 1
         val nmin = P.minOf { it.x * n.x + it.y * n.y } - 1
         val A = Pt(r.x * rmin + n.x * nmin, r.y * rmin + n.y * nmin); val L = rmax - rmin
         val Ar = Armador()
-        alzar(Ar, A, r, n, L, C, { it }, emptyList(), techos = true)
+        val M = alzar(Ar, A, r, n, L, C, { it }, emptyList(), techos = true)
         if (Ar.shapes.isEmpty()) return null
+        muebles(Ar, A, r, n, L, { it }, M, elems, 0)
         val alturas = C.map { it.h }.distinct()
         terrenoYNiveles(Ar, 0.0, L, alturas)
         return Resultado(Ar.shapes, Ar.elems, Ar.id, L)

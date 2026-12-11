@@ -11,9 +11,11 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
+import trazario.core.Formato
 import trazario.core.Libretas
 import trazario.core.Plano
 import trazario.core.Prefs
+import trazario.core.Proyeccion
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -88,10 +90,29 @@ class MainActivity : Activity(), PantallaPlano.Acciones, PantallaLibretas.Accion
     private fun abrirHoja(l: Libretas.InfoLibreta, hojaId: String, esEjemplo: Boolean) {
         cerrarHoja()
         val hoja = L.cargarHoja(l.id, hojaId)
+        val alDia = alDiaConLaPlanta(l, hoja)
         val p = PantallaPlano(this, L, l, hoja, prefs, this); p.esEjemplo = esEjemplo
+        if (alDia) p.avisoAlAbrir("Al día con la planta")
         plano = p; raiz.addView(p, FrameLayout.LayoutParams(-1, -1))
         inicio.visibility = View.GONE
         p.plano.requestFocus()
+    }
+
+    /**
+     * 2.21: un corte o fachada conectado a su planta se rehace al abrirlo si la planta cambió (lo dibujado encima se
+     * queda). Solo aquí: dibujar en la planta no cuesta nada. Devuelve true si se rehízo.
+     */
+    private fun alDiaConLaPlanta(l: Libretas.InfoLibreta, hoja: Formato.Hoja): Boolean {
+        val o = hoja.origen ?: return false
+        if (l.hojas.none { it.id == o }) return false
+        return try {
+            val t0 = System.nanoTime(); val base = L.cargarHoja(l.id, o)
+            val cambio = Proyeccion.sincronizar(hoja, base.shapes, base.elems)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            if (cambio) { L.guardarHoja(l.id, hoja); Registro.log("[En vivo] ${hoja.nombre} rehecho desde la planta: ${hoja.auto.size} líneas, ${hoja.autoElems.size} elementos, $ms ms") }
+            else Registro.log("[En vivo] ${hoja.nombre} ya estaba al día ($ms ms)")
+            cambio
+        } catch (e: Exception) { Registro.log("[En vivo] no se pudo rehacer ${hoja.nombre}: $e"); false }
     }
 
     private fun cerrarHoja(despues: (() -> Unit)? = null) {

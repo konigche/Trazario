@@ -198,6 +198,36 @@ object Escaleras {
         }
         return if (espejo(e.clave)) out.map { voltear(it) } else out
     }
+    /**
+     * 2.21: cada huella como polígono local con la altura de su nivel, para cortes y fachadas (se ve maciza desde el
+     * piso). La última llegada es el piso de arriba, no va.
+     */
+    fun peldanos(e: Elemento): List<Pair<List<Pt>, Double>> {
+        val i = info(e); val w = e.ancho; val f = e.fondo; val n = i.peraltes; val p = i.peralte; val a = i.tramo
+        val out = ArrayList<Pair<List<Pt>, Double>>()
+        fun caja(x0: Double, y0: Double, x1: Double, y1: Double, k: Int) = out.add(listOf(Pt(x0, y0), Pt(x1, y0), Pt(x1, y1), Pt(x0, y1)) to k * p)
+        val x0 = -w / 2
+        when (i.tipo) {
+            "esc_l" -> { val (t1, t2) = reparto(n - 2, f - a, w - a); val h1 = (f - a) / t1; val h2 = (w - a) / t2
+                val xa = x0 + a; val yt = -f / 2; val ya = yt + a
+                for (k in 0 until t1) caja(x0, f / 2 - (k + 1) * h1, xa, f / 2 - k * h1, k + 1)
+                caja(x0, yt, xa, ya, t1 + 1)
+                for (k in 0 until t2) caja(xa + k * h2, yt, xa + (k + 1) * h2, ya, t1 + 2 + k) }
+            "esc_u" -> { val t1 = Math.ceil((n - 2) / 2.0).toInt().coerceAtLeast(1); val t2 = (n - 2 - t1).coerceAtLeast(1)
+                val h = (f - a) / t1; val xa = x0 + a; val xb = w / 2 - a; val yt = -f / 2; val ya = yt + a; val y2 = f / 2 - t2 * h
+                for (k in 0 until t1) caja(x0, f / 2 - (k + 1) * h, xa, f / 2 - k * h, k + 1)
+                caja(x0, yt, w / 2, Js.max(ya, y2), t1 + 1)
+                for (k in 0 until t2) caja(xb, y2 + k * h, w / 2, y2 + (k + 1) * h, t1 + 2 + k) }
+            "esc_caracol" -> { val R = Js.min(w, f) / 2; val r0 = Js.max(.06, R * .1); val tn = n - 1
+                val tot = Js.min(360.0, tn * 30.0) * Math.PI / 180; val paso = tot / tn; val g0 = Math.PI / 2
+                for (k in 0 until tn) { val ga = g0 - k * paso; val gb = g0 - (k + 1) * paso; val gm = (ga + gb) / 2
+                    out.add(listOf(Pt(r0 * Js.cos(ga), r0 * Js.sin(ga)), Pt(R * Js.cos(ga), R * Js.sin(ga)), Pt(R * Js.cos(gm), R * Js.sin(gm)),
+                        Pt(R * Js.cos(gb), R * Js.sin(gb)), Pt(r0 * Js.cos(gb), r0 * Js.sin(gb))) to (k + 1) * p) } }
+            else -> { val tn = n - 1; val h = f / tn
+                for (k in 0 until tn) caja(x0, f / 2 - (k + 1) * h, w / 2, f / 2 - k * h, k + 1) }
+        }
+        return if (espejo(e.clave)) out.map { (P, z) -> P.map { Pt(-it.x, it.y) } to z } else out
+    }
     private fun kCorte(kc: Int, n: Int) = (kc.toDouble() / Js.max(1.0, (n - 1).toDouble())).coerceIn(0.0, 1.0)
     private fun voltear(t: Trazo): Trazo = when (t) {
         is L -> L(t.p.map { Pt(-it.x, it.y) }, t.cerrada)

@@ -450,7 +450,7 @@ class PantallaPlano(
         ver(aGirar, gira); ver(aDuplicar, esElem && (el == "simbolo" || el == "mueble"))
         ver(aAlargar, e.puedeAlargar); ver(aRedondear, e.puedeRedondear); ver(aEsquina, e.puedeEsquina); ver(aDiagonal, e.puedeDiagonal)
         ver(aBorrar, !((e.modoSel == "punto" && !e.puedeBorrarPunto) || poniendo || esCuarto))
-        ver(aSeparar, e.puedeSeparar); ver(aCorregir, e.esLibre); ver(aTipoVano, esVano); ver(aGrosor, trazo && hoja.clase != "alzado")
+        ver(aSeparar, e.puedeSeparar); ver(aCorregir, e.esLibre && !(trazo && e.modoSel == "todo" && hoja.clase != "alzado")); ver(aTipoVano, esVano); ver(aGrosor, trazo && hoja.clase != "alzado")
         ver(aDibujarCorte, esElem && el == "corte" && hoja.clase == "planta")
         val enPlanta = hoja.clase != "alzado"
         ver(aConvertir, trazo && !e.esLibre && enPlanta); ver(aColumna, trazo && e.chico && e.usoSel != "columna" && enPlanta)
@@ -461,7 +461,7 @@ class PantallaPlano(
         aConvertir.activo = popoverTipo == "convertir"
         val esEsc = esElem && el == "mueble" && trazario.core.Escaleras.es(e.elemClave)
         ver(aVoltearEsc, esEsc); ver(aDebajo, esEsc); aDebajo.activo = popoverTipo == "debajo"
-        ver(aForma, e.modoSel == "todo" && enPlanta); aForma.activo = popoverTipo == "forma"
+        ver(aForma, trazo && e.modoSel == "todo" && enPlanta); aForma.activo = popoverTipo == "forma"
         aTipoVano.activo = popoverTipo == "tipovano"; aGrosor.activo = popoverTipo == "grosor"
         val (icE, txE) = when (el) { "eje" -> "lapiz" to "Nombre"; "corte" -> "lapiz" to "Letra"; "nivel", "nivelz" -> "regla" to "Valor"; "mueble" -> "regla" to "Medidas"; else -> "lapiz" to "Editar" }
         if (aEditar.icono != icE) { aEditar.icono = icE; aEditar.invalidate() }; aEditar.etiqueta = txE
@@ -563,7 +563,9 @@ class PantallaPlano(
                     Triple(n + " · " + det + (if (est.usoSel == u) "  ✓" else ""), if (u == "") "grosor" else if (u == "columna") "columna" else "convertir", { cerrarPopover(); pl.convertir(u); actualizar() }) }
                 Menu(context, if (est.modoSel == "uno") "Convertir este lado en" else "Convertir en", ops) }
             "forma" -> { alternativas = pl.alternativas()
-                Menu(context, "Volver geometría", alternativas.map { a ->
+                // 2.21: «Corregir» del trazo a mano alzada vive aquí (no se repite en la barra)
+                val corregir = if (pl.estadoUi().esLibre) listOf(Triple("Corregir (automático)", "corregir", { cerrarPopover(); pl.corregirLibre(); actualizar() })) else emptyList()
+                Menu(context, "Volver geometría", corregir + alternativas.map { a ->
                     val ic = when (a.clave) { "recta" -> "line"; "arco" -> "arc"; "mano" -> "trazolibre"; else -> a.clave }
                     Triple(a.nombre, ic, { cerrarPopover(); pl.volverGeometria(a); actualizar() }) }) }
             "debajo" -> { val uso = pl.selElemento()?.texto ?: ""
@@ -593,6 +595,9 @@ class PantallaPlano(
         Animar.aparecer(v, if (tipo in setOf("vanos", "local", "mas", "grosor", "muro", "goma", "tipovano", "contexto") || (celular && tipo != "hoja")) 14f else -10f)
         actualizar()
     }
+
+    /** 2.21: aviso al abrir la hoja (p. ej. el corte se rehízo con la planta). */
+    fun avisoAlAbrir(t: String) { h.post { aviso.mostrar(t) } }
 
     /** 2.14: las hojas de la libreta por tipo; cambiar de hoja y agregar planta, alzado o corte. */
     private fun panelHojas(): View {
@@ -627,13 +632,14 @@ class PantallaPlano(
             // 2.17: alzado o corte sacados de la planta (si no se puede, se avisa y no se crea la hoja)
             if (clase != "planta" && copiar) {
                 val b = basePlanta(info)
-                val r = if (b == null) null else if (clase == "alzado") Proyeccion.fachada(formasDe(b), Proyeccion.vistaDeNombre(nombre))
-                    else { val letra = nombre.removePrefix("Corte ").substringBefore("-").trim()
-                        elemsDe(b).firstOrNull { it.tipo == "corte" && it.texto == letra }?.let { Proyeccion.corte(formasDe(b), it) } }
-                if (r == null) { aviso.mostrar(if (b == null) "No hay planta de dónde sacarlo" else "La planta no tiene muros con grosor que se vean de ese lado"); return }
+                // 2.21: queda conectada a la planta (se rehace sola al abrirla si la planta cambió)
+                val fuente = Proyeccion.fuenteDe(nombre, clase)
+                val r = if (b == null) null else Proyeccion.generar(formasDe(b), elemsDe(b), fuente)
+                if (b == null || r == null) { aviso.mostrar(if (b == null) "No hay planta de dónde sacarlo" else "La planta no tiene muros con grosor que se vean de ese lado"); return }
                 val nueva = libretas.crearHoja(libreta.id, nombre, clase)
-                val h = libretas.cargarHoja(libreta.id, nueva.id); h.shapes = r.shapes; h.elems = r.elems; h.nextId = r.nextId; libretas.guardarHoja(libreta.id, h)
-                Registro.log("Hoja nueva: $nombre ($clase) sacada de la planta: ${r.shapes.size} líneas")
+                val h = libretas.cargarHoja(libreta.id, nueva.id); h.origen = b; h.fuente = fuente
+                Proyeccion.sincronizar(h, formasDe(b), elemsDe(b)); libretas.guardarHoja(libreta.id, h)
+                Registro.log("Hoja nueva: $nombre ($clase) conectada a la planta: ${h.auto.size} líneas, ${h.autoElems.size} elementos")
                 acciones.irAHoja(nueva.id); return
             }
             val nueva = libretas.crearHoja(libreta.id, nombre, clase)

@@ -2939,7 +2939,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 "nivel" -> Js.min(D(q, p) - 14, if (q.x > p.x && q.x < p.x + 110 && Js.abs(q.y - p.y + 10) < 12) 0.0 else 1e9)
                 "eje" -> { val u = ejeU(e); val g = Pt(p.x - u.x * 15, p.y - u.y * 15)
                     Js.min(D(q, g) - 16, distSeg(q, p, toS(e.p2)) - 6) }
-                "mueble" -> { val a = -e.rot * Math.PI / 180; val w = toW(q); val dx = w.x - e.x; val dy = w.y - e.y
+                // 2.21: lo visto de un mueble en un corte o fachada sale de la planta: no se elige ni se mueve
+                "mueble" -> if (e.clave == Volumenes.VISTA) 1e9 else { val a = -e.rot * Math.PI / 180; val w = toW(q); val dx = w.x - e.x; val dy = w.y - e.y
                     val lx = dx * Js.cos(a) - dy * Js.sin(a); val ly = dx * Js.sin(a) + dy * Js.cos(a); val t = 8 / view.z
                     if (Js.abs(lx) <= e.ancho / 2 + t && Js.abs(ly) <= e.fondo / 2 + t) -1.0 else 1.0 }
                 else -> { val sb = Simbolos.de(e.clave); D(q, p) - Js.max(14.0, (sb?.radio ?: .3) * view.z) }

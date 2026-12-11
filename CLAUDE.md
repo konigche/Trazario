@@ -31,6 +31,7 @@ Y transmite esta regla: si delegas trabajo a otra sesión o dejas instrucciones 
 `main` tiene hasta 2.5. Lo más nuevo puede estar en una rama `claude/...` con PR abierto: parte de la más nueva que diga la tabla de ramas de la bitácora.
 
 ## Reglas que no se negocian
+- **Regla maestra de Rafael (2026-12-10):** «TODO absolutamente todo lo que te propongo debe estar super optimizado para Viwoods, eso es lo primero… igual la interfaz de primer nivel y no andes repitiendo menús o poniendo menús feos y sobrepuestos, cero funcional. El estándar de app debe ser SUPERIOR.» Antes de proponer o hacer algo: ¿cuánto cuesta en la Viwoods (al trazar, al soltar, al refrescar)? ¿Cabe sin encimarse sobre el dibujo? ¿Ya existe ese botón o menú en otro lado? Si sí, no se repite.
 - Interfaz, comentarios, commits y documentación en **español** (México), sin jerga de programación hacia Rafael.
 - **No rompas lo que sirve.** Si cambias la entrada del lápiz o la tinta rápida, entrega una APK **solo con ese cambio**, con interruptor en Ajustes → «Lápiz y pantalla» y marca en el registro, y que Rafael la pruebe antes de juntarla con otras cosas. Al optimizar el pintado, nunca rompas la tinta rápida (ver lecciones en la bitácora y en `SIGUIENTES_PASOS.md` §4).
 - En la Viwoods nunca uses eventos de Android (`onHoverEvent`, HOVER_ENTER/EXIT, `ACTION_DOWN`) para decidir si el lápiz toca: solo la presión del digitalizador.

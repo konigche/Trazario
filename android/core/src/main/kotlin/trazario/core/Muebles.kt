@@ -317,6 +317,6 @@ object Muebles {
     }
 
     /** Trazos de un mueble con sus medidas actuales. */
-    fun trazos(e: Elemento): List<Trazo> = if (Escaleras.es(e.clave)) Escaleras.trazos(e) else de(e.clave)?.dibujo?.invoke(e.ancho, e.fondo) ?: emptyList()
+    fun trazos(e: Elemento): List<Trazo> = if (e.clave == Volumenes.VISTA) Volumenes.trazosVisto(e) else if (Escaleras.es(e.clave)) Escaleras.trazos(e) else de(e.clave)?.dibujo?.invoke(e.ancho, e.fondo) ?: emptyList()
     fun radio(e: Elemento) = Js.hypot(e.ancho, e.fondo) / 2
 }

@@ -156,6 +156,18 @@ class Tableta : Base(DeviceConfig(screenHeight = 2560, screenWidth = 1920, xdpi 
             it.pl.move(1, c.x + x + Math.sin(k * 1.7) * 1.5, c.y + y + Math.cos(k * 1.3) * 1.5, .5) }
         it.pl.up(1); it.pl.selId = it.pl.shapes.last().id
         val m = PantallaPlano::class.java.getDeclaredMethod("alternarPopover", String::class.java); m.isAccessible = true; m.invoke(it, "forma") }
+    // 2.21: corte con muebles y escalera, sacado de la planta
+    @Test fun t40_corteMuebles() = foto("t40-corte-muebles", pantalla("corte") { p -> p.sample(); p.computeAtt()
+        val E = listOf(trazario.core.Elemento(60, "mueble", 1.6, 3.7, rot = 180.0, clave = "sofa3", ancho = 2.1, fondo = .9),
+            trazario.core.Elemento(61, "mueble", 1.6, 2.75, clave = "mesa_centro", ancho = 1.1, fondo = .6),
+            trazario.core.Elemento(62, "mueble", 4.6, .45, clave = "refri_m", ancho = .8, fondo = .75),
+            trazario.core.Elemento(63, "mueble", 3.7, .4, clave = "gabinete90", ancho = .9, fondo = .6),
+            trazario.core.Elemento(64, "mueble", 4.6, 3.0, clave = "mesa4", ancho = 1.2, fondo = .8),
+            trazario.core.Elemento(65, "mueble", 4.6, 2.45, clave = "silla_com", ancho = .45, fondo = .5),
+            trazario.core.Elemento(66, "mueble", 1.5, .55, rot = 90.0, clave = "esc_recta", ancho = .9, fondo = 2.6),
+            trazario.core.Elemento(77, "corte", -1.0, 2.0, 7.0, 2.0, rot = 180.0, texto = "A"))
+        val r = trazario.core.Proyeccion.corte(p.shapes, E.last(), E)!!
+        p.shapes = r.shapes; p.elems = r.elems; p.nextId = r.nextId }) { it.pl.fit() }
     @Test fun t8_nivel() = foto("t8-nivel", pantalla("alzado") { alzado(it) }) { it.pl.fit(); val q = it.pl.toS(Pt(5.5, -1.5)); it.pl.down(1, q.x, q.y, "pen"); it.pl.up(1) }
 }
 

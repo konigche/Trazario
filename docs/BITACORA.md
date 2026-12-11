@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.20** (versionCode 41, rama `claude/project-thread-iiub2f`, 2026-12-11): formas chicas bien reconocidas (cuadro, rectángulo, triángulo, círculo; interruptor Ajustes → Dibujo → «Reconocer formas chicas», encendido) y **Forma** («Volver geometría»): lista de formas parecidas al trazo elegido. Incluye 2.18.1 y 2.19 (escaleras). Sin cambios en la tinta rápida; el cálculo nuevo es solo al soltar (~1 ms).
+**Última versión: 2.21** (versionCode 42, rama `claude/project-thread-iiub2f`, 2026-12-11): cortes y fachadas **conectados a la planta** (se rehacen solos al abrirlos si la planta cambió; lo dibujado encima se queda) y con **muebles y escaleras** vistos (silueta en gris, tapados por muros y por lo de delante). «Corregir» del trazo a mano ya vive dentro de «Forma». Incluye 2.18.1–2.20. Sin cambios en el lápiz ni en la tinta.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
@@ -20,7 +20,7 @@ También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, sol
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
 | `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.20 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.21 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
 
 Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
 Cuando crees una rama nueva, agrégala a la tabla.
@@ -42,6 +42,51 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.21 · 2026-12-11 · versionCode 42 · rama claude/project-thread-iiub2f
+- **Qué cambió:**
+  1. **Cortes y fachadas en vivo.** Al hacerlos desde la planta (línea de corte → «Dibujar corte», o Hojas → Agregar
+     alzado «desde la planta») quedan **conectados**: cada vez que abres el corte o la fachada, si la planta cambió
+     (muros, puertas, ventanas, alturas, muebles o la línea de corte), se rehace solo y avisa «Al día con la planta».
+     Lo que dibujes encima en el corte (notas, líneas, niveles) se queda. Si la planta no cambió no hace nada.
+  2. **Muebles y escaleras en cortes y fachadas.** Cada pieza sale con una silueta sencilla y reconocible: mesa con
+     cubierta y patas, silla con respaldo, sofá con asiento, respaldo y brazos, cama con cabecera, excusado con tanque,
+     cocina a .90, refrigerador 1.80, closet 2.40, auto con llantas y cabina, etc. La escalera sale con sus peldaños
+     (de lado, el dentado; de frente, una huella tras otra). Solo se ve lo que no tapan los muros ni lo que está más
+     cerca, y lo que tapa un mueble se borra de los muros de atrás (ventanas, aristas). Van en gris, sin cotas, y no
+     se pueden elegir (salen de la planta). DXF/DWG: capa MOBILIARIO.
+  3. **Muro curvo en corte o fachada**: antes salía una arista cada 5 cm (una mancha negra); ahora es un solo paño.
+  4. **Menús:** «Corregir» (trazo a mano alzada) ya no se repite junto a «Forma»: está dentro de Forma como
+     «Corregir (automático)», arriba de la lista.
+- **Dónde:** `core/Volumenes.kt` (nuevo: alturas y cajas por pieza, `de(e)`, el elemento «visto» `VISTA` con sus
+  líneas en el texto, `trazosVisto`), `core/Escaleras.kt` (`peldanos`), `core/Proyeccion.kt` (`Muestras`, `muebles`,
+  `recortar`, `fuenteDe`, `firma`, `generar`, `sincronizar`; `mismoPano` junta los pedazos de un muro curvo),
+  `core/Formato.kt` (Hoja: `origen`, `fuente`, `auto`, `autoElems`, `firma`; el mueble «vista» se lee sin catálogo y
+  con texto largo), `core/Muebles.kt` (`trazos` de «vista»), `core/Plano.kt` (`hitElem`: «vista» no se elige),
+  `app/MainActivity.kt` (`alDiaConLaPlanta` al abrir la hoja), `app/PantallaPlano.kt` (`agregarHoja` conecta,
+  `avisoAlAbrir`, Corregir dentro de Forma).
+- **Decisiones de Rafael:** «No mostraba el trazo del piso… Ya lo corregiste porque ya lo muestra» (confirmado: el
+  firme de 2.18.1 resolvió el corte). «Los cortes también deben mostrar los muebles y también sean en vivo, si se
+  modifica la planta también cortes, fachadas, etc., todo esté conectado.» Regla maestra (va en `CLAUDE.md`): «TODO
+  absolutamente todo… super optimizado para Viwoods, eso es lo primero… interfaz de primer nivel y no andes repitiendo
+  menús o poniendo menús feos y sobrepuestos… El estándar de app debe ser SUPERIOR».
+- **Interpretaciones mías sin confirmar:** «en vivo» = se rehace **al abrir** el corte o la fachada, no mientras
+  dibujas la planta (así no cuesta nada en la Viwoods al trazar; rehacer tarda unos ms y solo si la planta cambió). Lo
+  que salió de la planta se rehace aunque lo hayas borrado o movido en el corte; lo que dibujaste encima se queda; al
+  rehacerse se vacía deshacer de esa hoja. Los cortes hechos antes de 2.21 no están conectados (hay que sacarlos de
+  nuevo). Alturas de muebles típicas de México; la vegetación, tapetes, pasto y regaderas no salen; la escalera se ve
+  maciza desde el piso; ventanas y puertas no dejan ver a través (los muros tapan entero).
+- **Lecciones:** `Formato.leerElemento` descarta muebles que no están en el catálogo y corta el texto a 2000: un
+  elemento nuevo que viaje en el archivo necesita su excepción ahí (lo detectó la captura, no las pruebas: ahora
+  `Version221Test` lo guarda y lo lee). Los muebles como líneas de la hoja salían con cotas por todos lados: por eso
+  van como un elemento por mueble.
+- **Pruebas:** `:core:test` 166 pruebas, 0 fallas (nuevo `Version221Test`: corte con mesa .76, refri 1.80 y peldaños;
+  fachada con auto y sin la mesa de adentro; en vivo: sin cambios no rehace, una nota en la planta no rehace, quitar
+  el refri o mover un muro sí, lo dibujado encima se queda, ids sin repetir, guardar y leer). Capturas en
+  `/mnt/project-files/capturas/2.21/`. APK firmadas y verificadas. Falta: que Rafael lo pruebe en la Viwoods.
+- **APK:** /mnt/project-files/apk/Trazario-{viwoods,general}-2.21.apk
+- **Pendiente para quien siga:** su registro con `[Vigía]` (traba con muebles); M24/M25 por defecto; si quiere ver a
+  través de ventanas en fachadas o la escalera con hueco debajo en el corte.
 
 ### 2.20 · 2026-12-11 · versionCode 41 · commit 6e7427b · rama claude/project-thread-iiub2f
 - **Qué cambió:**
