@@ -54,7 +54,11 @@ Cuando crees una rama nueva, agrégala a la tabla.
   duren 30 días. La repo es pública, así que cualquiera con cuenta de GitHub puede bajar esas APK (la llave no va
   dentro de la APK).
 - **Lecciones:** el workflow falla a propósito si la firma no empieza con `a955066c`, para que nunca salga una APK
-  con otra llave. Desde el entorno de Claude no se puede leer el estado de Actions.
+  con otra llave. Desde el entorno de Claude no se leen los registros de Actions, pero sí el resultado y los avisos del
+  check (`gh api repos/konigche/Trazario/commits/SHA/check-runs` y `.../check-runs/ID/annotations`); por eso
+  `.github/gradle.sh` deja el error de Gradle como aviso. La primera corrida falló por memoria (Kotlin compilando las
+  dos variantes a la vez): se corrigió con `-Xmx4g` y compilación en el mismo proceso. Con eso la 2.22 compiló en
+  GitHub (viwoods y general) y pasaron las pruebas de `:core` (corrida verde sin firma).
 - **Pendiente para quien siga:** que Rafael cargue los secretos y confirme que el primer artifact se instala encima
   de la 2.21 sin desinstalar.
 
