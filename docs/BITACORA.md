@@ -6,7 +6,7 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.22** (versionCode 43, `main`, 2026-12-12): **Distancia** entre dos muros o líneas paralelas (se elige uno, «Distancia», se toca el otro y se escribe la separación de cara a cara o de eje a eje). APK pendiente de firmar con la llave de Rafael. Antes, 2.21 (2026-12-11): cortes y fachadas **conectados a la planta** (se rehacen solos al abrirlos si la planta cambió; lo dibujado encima se queda) y con **muebles y escaleras** vistos (silueta en gris, tapados por muros y por lo de delante). «Corregir» del trazo a mano ya vive dentro de «Forma». Incluye 2.18.1–2.20. Sin cambios en el lápiz ni en la tinta.
+**Última versión: 2.22** (versionCode 43, `main`, 2026-12-12): **Distancia** entre dos muros o líneas paralelas (se elige uno, «Distancia», se toca el otro y se escribe la separación de cara a cara o de eje a eje). APK pendiente: Rafael lo compila en su PC. Antes, 2.21 (2026-12-11): cortes y fachadas **conectados a la planta** (se rehacen solos al abrirlos si la planta cambió; lo dibujado encima se queda) y con **muebles y escaleras** vistos (silueta en gris, tapados por muros y por lo de delante). «Corregir» del trazo a mano ya vive dentro de «Forma». Incluye 2.18.1–2.20. Sin cambios en el lápiz ni en la tinta.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
 `main` tiene todo hasta 2.22 (PR #3 y #4 juntados el 2026-12-12). Trabaja desde `main`.
@@ -68,7 +68,8 @@ Cuando crees una rama nueva, agrégala a la tabla.
 - **Pruebas:** `:core:test` 169 de 169 (nuevo `ParaleloTest`, 3 casos: muros sueltos de cara a cara y de eje a eje
   con deshacer; lados opuestos de un cuarto y un muro suelto al revés; rechazo de no paralelos, el mismo muro, cero
   y Escape). No toca el lápiz ni la tinta. Falta en la Viwoods: que el toque al segundo muro se sienta inmediato.
-- **APK:** pendiente; necesita la llave de firma de Rafael (no regenerarla).
+- **APK:** pendiente; Rafael lo compila en su PC con su propia llave (`TRAZARIO_FIRMA` apuntando a su
+  `firma.properties`, luego `gradlew :app:assembleViwoodsRelease`). No pedir la llave por chat.
 - **Pendiente para quien siga:** compilar `:app`, firmar y probar; luego el orden de la auditoría (2.23 M24/M25 por
   defecto) cuando Rafael lo apruebe.
 
