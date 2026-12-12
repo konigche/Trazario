@@ -9,20 +9,20 @@
 **Última versión: 2.21** (versionCode 42, rama `claude/project-thread-iiub2f`, 2026-12-11): cortes y fachadas **conectados a la planta** (se rehacen solos al abrirlos si la planta cambió; lo dibujado encima se queda) y con **muebles y escaleras** vistos (silueta en gris, tapados por muros y por lo de delante). «Corregir» del trazo a mano ya vive dentro de «Forma». Incluye 2.18.1–2.20. Sin cambios en el lápiz ni en la tinta.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
-`main` tiene todo hasta 2.5 (PR #2 juntado). 2.6 a 2.11 están en su rama con el PR #4 abierto.
+`main` tiene todo hasta 2.21 (PR #3 y #4 juntados el 2026-12-12). Trabaja desde `main`.
 
 ## Ramas
 
 | Rama | Contiene | Estado |
 |---|---|---|
-| `main` | Solo el prototipo web rescatado (`8c50009`) | Atrasada. Falta juntar el trabajo Android. |
-| `claude/project-thread-jp3pe8` | Plan Kotlin, núcleo, app, 1.0 → 2.0 (`7095fab`) | PR #1 abierto contra `main` |
-| `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Sin PR |
-| `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Sin PR; hilo de menús 2.5 |
-| `claude/project-thread-bktscd` | 2.5 + esta documentación de traspaso | Juntada en `main` (PR #2) |
-| `claude/project-thread-iiub2f` | `main` + 2.6 a 2.21 (recorte, áreas ocultables, cotas más rápidas, alargar, empalme, diagonal; sin M16; M17 a M23; orto de vértices; biblioteca grande; islas) | PR #4 contra `main` |
+| `main` | Todo: web, app Android 1.0 → 2.21 y documentación | **Al día. Parte de aquí.** |
+| `claude/project-thread-jp3pe8` | Plan Kotlin, núcleo, app, 1.0 → 2.0 (`7095fab`) | Incluida en `main` (PR #1) |
+| `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Incluida en `main` |
+| `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Incluida en `main` |
+| `claude/project-thread-bktscd` | 2.5 + documentación de traspaso | Incluida en `main` (PR #2 y #3) |
+| `claude/project-thread-iiub2f` | 2.6 a 2.21 (`5a5d283`) | Incluida en `main` (PR #4, 2026-12-12) |
 
-Cada rama contiene a la anterior (historia lineal). **Para seguir, parte de la rama más nueva de esta tabla** (o de `main` si su PR ya se juntó).
+Cada rama contiene a la anterior. **Para seguir, parte de `main`**, salvo que aquí aparezca una rama más nueva sin juntar.
 Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Plantilla de entrada (copia y llena)
@@ -42,6 +42,14 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### Sin versión · 2026-12-12 · `main` al día con la 2.21
+- **Qué cambió:** se juntó todo en `main`: la rama `claude/project-thread-iiub2f` (2.6 a 2.21, PR #4) y la de
+  documentación `claude/project-thread-bktscd` (PR #3). El PR #3 decía que `main` estaba en 2.5; se juntó sin tomar su
+  texto (ya era viejo) y se corrigieron la tabla de ramas, `CLAUDE.md`, `SIGUIENTES_PASOS.md` §2.1 y
+  `PROMPT_OTRA_CUENTA.md`.
+- **Decisiones de Rafael:** «Primero pasa todo a main».
+- **Pendiente para quien siga:** trabaja desde `main`.
 
 ### 2.21 · 2026-12-11 · versionCode 42 · commit aa302d2 · rama claude/project-thread-iiub2f
 - **Qué cambió:**

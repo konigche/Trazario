@@ -129,8 +129,8 @@ Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
 
 ### 2.1 Ramas y entregas
 
-- `main` tiene hasta 2.5 (PR #2). Lo más nuevo puede estar en una rama `claude/...` con PR abierto: la tabla de ramas
-  vive en `docs/BITACORA.md`. Parte siempre de la más nueva y, al crear una rama, agrégala a esa tabla.
+- `main` está al día (2.21, PR #3 y #4 juntados el 2026-12-12). Parte de `main`; la tabla de ramas vive en
+  `docs/BITACORA.md` y, al crear una rama, agrégala ahí. Si la tabla marca una rama más nueva sin juntar, parte de esa.
 - Cada hilo de trabajo usa su propia rama `claude/...` y abre un PR contra `main` cuando Rafael lo pida o lo apruebe.
 - Commits, comentarios e interfaz **en español**.
 - Rafael prefiere **pocas entregas grandes** y le cuesta aprobar permisos desde el celular: junta cambios y entrega APK completa.

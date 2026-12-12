@@ -28,7 +28,7 @@ Y transmite esta regla: si delegas trabajo a otra sesión o dejas instrucciones 
 3. `docs/MEJORAS_TINTA_2.1.md` si vas a tocar el lápiz, la tinta o el refresco (M2–M15).
 4. `HANDOFF.md` (modelo de datos y decisiones del prototipo web) y `docs/MIGRACION_KOTLIN.md` (plan del port) solo como fondo.
 
-`main` tiene hasta 2.5. Lo más nuevo puede estar en una rama `claude/...` con PR abierto: parte de la más nueva que diga la tabla de ramas de la bitácora.
+**Trabaja desde `main`**: tiene todo hasta 2.21 (PR #3 y #4 juntados el 2026-12-12). Si la tabla de ramas de la bitácora marca una rama más nueva sin juntar, parte de esa.
 
 ## Reglas que no se negocian
 - **Regla maestra de Rafael (2026-12-10):** «TODO absolutamente todo lo que te propongo debe estar super optimizado para Viwoods, eso es lo primero… igual la interfaz de primer nivel y no andes repitiendo menús o poniendo menús feos y sobrepuestos, cero funcional. El estándar de app debe ser SUPERIOR.» Antes de proponer o hacer algo: ¿cuánto cuesta en la Viwoods (al trazar, al soltar, al refrescar)? ¿Cabe sin encimarse sobre el dibujo? ¿Ya existe ese botón o menú en otro lado? Si sí, no se repite.
