@@ -18,7 +18,7 @@ name: APK
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/apk.yml"]
+    paths: ["android/**", ".github/**"]
   workflow_dispatch:
 
 permissions:
@@ -41,9 +41,9 @@ jobs:
       ALIAS: ${{ secrets.TRAZARIO_ALIAS }}
       CLAVE_ALIAS: ${{ secrets.TRAZARIO_CLAVE_ALIAS }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -58,7 +58,7 @@ jobs:
           echo "Versión $v"
 
       - name: Pruebas del núcleo
-        run: ./gradlew --no-daemon :core:test
+        run: ../.github/gradle.sh :core:test
 
       - name: Firma
         id: firma
@@ -83,11 +83,11 @@ jobs:
 
       - name: Revisar que la app compile (sin firma)
         if: steps.firma.outputs.hay != 'si'
-        run: ./gradlew --no-daemon :app:compileViwoodsReleaseKotlin :app:compileGeneralReleaseKotlin
+        run: ../.github/gradle.sh :app:compileViwoodsReleaseKotlin :app:compileGeneralReleaseKotlin
 
       - name: Compilar APK firmadas
         if: steps.firma.outputs.hay == 'si'
-        run: ./gradlew --no-daemon :app:assembleViwoodsRelease :app:assembleGeneralRelease
+        run: ../.github/gradle.sh :app:assembleViwoodsRelease :app:assembleGeneralRelease
 
       - name: Comprobar la firma (a955066c…)
         if: steps.firma.outputs.hay == 'si'
