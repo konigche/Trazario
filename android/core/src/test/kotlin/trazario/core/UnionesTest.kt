@@ -14,7 +14,7 @@ class UnionesTest {
         }
         A.fit(); return A
     }
-    private fun png(A: Plano, n: String) { val l = LienzoJava2D(1100, 820, 1.0); A.pintar(l); javax.imageio.ImageIO.write(l.img, "png", File("/tmp/uni/$n.png"))
+    private fun png(A: Plano, n: String) { val l = LienzoJava2D(1100, 820, 1.0); A.pintar(l); File("/tmp/uni").mkdirs(); javax.imageio.ImageIO.write(l.img, "png", File("/tmp/uni/$n.png"))
         println("UNI $n: " + A.shapes.joinToString(" | ") { "id${it.id} ${if (it.closed) "cerrado" else "abierto"} pts=${it.pts.map { p -> "(${"%.2f".format(p.x)},${"%.2f".format(p.y)})" }} att=${it.att}" }) }
 
     @Test fun escenarios() {

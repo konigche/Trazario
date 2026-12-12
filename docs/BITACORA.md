@@ -6,16 +6,16 @@
 
 ## Estado en una línea (actualízala siempre)
 
-**Última versión: 2.21** (versionCode 42, rama `claude/project-thread-iiub2f`, 2026-12-11): cortes y fachadas **conectados a la planta** (se rehacen solos al abrirlos si la planta cambió; lo dibujado encima se queda) y con **muebles y escaleras** vistos (silueta en gris, tapados por muros y por lo de delante). «Corregir» del trazo a mano ya vive dentro de «Forma». Incluye 2.18.1–2.20. Sin cambios en el lápiz ni en la tinta.
+**Última versión: 2.22** (versionCode 43, `main`, 2026-12-12): **Distancia** entre dos muros o líneas paralelas (se elige uno, «Distancia», se toca el otro y se escribe la separación de cara a cara o de eje a eje). APK pendiente de firmar con la llave de Rafael. Antes, 2.21 (2026-12-11): cortes y fachadas **conectados a la planta** (se rehacen solos al abrirlos si la planta cambió; lo dibujado encima se queda) y con **muebles y escaleras** vistos (silueta en gris, tapados por muros y por lo de delante). «Corregir» del trazo a mano ya vive dentro de «Forma». Incluye 2.18.1–2.20. Sin cambios en el lápiz ni en la tinta.
 También existe **2.5.1** (versionCode 21): la 2.5 exacta con número nuevo, solo para comparar en la Viwoods (no está en git).
 Última probada por Rafael en la Viwoods: **2.8** (punto al acercar el lápiz, escritura fantasma, un cierre, «empeoró el rendimiento»).
-`main` tiene todo hasta 2.21 (PR #3 y #4 juntados el 2026-12-12). Trabaja desde `main`.
+`main` tiene todo hasta 2.22 (PR #3 y #4 juntados el 2026-12-12). Trabaja desde `main`.
 
 ## Ramas
 
 | Rama | Contiene | Estado |
 |---|---|---|
-| `main` | Todo: web, app Android 1.0 → 2.21 y documentación | **Al día. Parte de aquí.** |
+| `main` | Todo: web, app Android 1.0 → 2.22 y documentación | **Al día. Parte de aquí.** |
 | `claude/project-thread-jp3pe8` | Plan Kotlin, núcleo, app, 1.0 → 2.0 (`7095fab`) | Incluida en `main` (PR #1) |
 | `claude/project-thread-ojix8t` | Lo anterior + 2.1 → 2.4.1 (`7f26b32`) | Incluida en `main` |
 | `claude/project-thread-pwl56z` | Lo anterior + 2.5 (`eb3cfba`) | Incluida en `main` |
@@ -42,6 +42,35 @@ Cuando crees una rama nueva, agrégala a la tabla.
 ---
 
 ## Entradas (lo más nuevo arriba)
+
+### 2.22 · 2026-12-12 · versionCode 43 · rama main
+- **Qué cambió:**
+  1. **Distancia entre dos trazos paralelos.** Eliges un muro o línea recta, tocas «Distancia» en la barra (o en el
+     menú al mantener, o en Buscar: «Separar dos muros paralelos a una distancia») y tocas el otro muro o línea
+     paralela, del mismo trazo o de otro. Sale el teclado con «Entre caras» (lo libre que mides en obra) y «Entre
+     ejes»; si ninguno tiene grosor, un solo campo «Separación». Escribes la medida y el segundo se recorre paralelo
+     a sí mismo; los muros unidos lo siguen como en «Mover». El primero no se mueve. Si no son paralelos (más de 3°),
+     están sobre la misma línea o tocas el mismo muro, avisa y sigue esperando el toque bueno. Deshacer lo regresa.
+  2. **Auditoría a fondo** en `docs/AUDITORIA_2026-12-12.md` (velocidad en la Viwoods, menús y orden, qué agregar).
+     Solo propuestas: nada se cambió por ella.
+- **Dónde:** `core/Plano.kt` (`empezarParalelo`, `elegirParalelo`, `medirParalelo`, `camposParalelo`,
+  `aplicarParalelo`, `Edicion.refId/refLado`, `SENO_PARALELO`; `tipo="paralelo"` en `curVal`, `camposEd`,
+  `teclado`, `applyPad`, `elegirAncla`, `textoColocar`), `app/PantallaPlano.kt` (`aDistancia`, prioridad 86, menú
+  al mantener, Buscar, Biblioteca no se enciende con `paralelo:`), `app/Estilo.kt` (ícono `paralelo`).
+- **Decisiones de Rafael:** «que dos trazos se puedan separar paralelamente por distancia»; «siempre se sienta rápida
+  en un dispositivo de tinta eléctrica priorizando la Viwoods».
+- **Interpretaciones mías sin confirmar:** se mueve el que se toca al final; la medida por defecto es libre entre
+  caras (un cuarto se dibuja por su cara interior, así que adentro de un cuarto es lo dibujado); se mide sobre la
+  normal del primero en el centro del segundo; hasta 3° cuenta como paralelo. Un muro tipo barra cuenta sin grosor.
+- **Lecciones:** `UnionesTest` fallaba en un entorno limpio porque escribía en `/tmp/uni` sin crearla; ya la crea.
+  En este entorno no hay SDK de Android (dl.google.com bloqueado) ni llave, así que `:app` no se compiló aquí:
+  revisar que compile antes de firmar.
+- **Pruebas:** `:core:test` 169 de 169 (nuevo `ParaleloTest`, 3 casos: muros sueltos de cara a cara y de eje a eje
+  con deshacer; lados opuestos de un cuarto y un muro suelto al revés; rechazo de no paralelos, el mismo muro, cero
+  y Escape). No toca el lápiz ni la tinta. Falta en la Viwoods: que el toque al segundo muro se sienta inmediato.
+- **APK:** pendiente; necesita la llave de firma de Rafael (no regenerarla).
+- **Pendiente para quien siga:** compilar `:app`, firmar y probar; luego el orden de la auditoría (2.23 M24/M25 por
+  defecto) cuando Rafael lo apruebe.
 
 ### Sin versión · 2026-12-12 · `main` al día con la 2.21
 - **Qué cambió:** se juntó todo en `main`: la rama `claude/project-thread-iiub2f` (2.6 a 2.21, PR #4) y la de

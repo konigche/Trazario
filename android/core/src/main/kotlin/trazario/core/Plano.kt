@@ -32,6 +32,9 @@ class Edicion(
     var vano = -1
     /** 2.15: vano de antes (el de la separación «sep»: de su borde final al borde inicial de [vano]). */
     var vanoRef = -1
+    /** 2.22 «Distancia»: el lado que se queda quieto ([refId], [refLado]); el que se mueve es ([id], [i]). */
+    var refId = -1
+    var refLado = -1
 }
 
 /**
@@ -99,6 +102,8 @@ data class EstadoTeclado(
  */
 /** Medida máxima que acepta el teclado (m): más que eso es un error de dedo y congelaría el dibujo. */
 const val MAX_MEDIDA = 1000.0
+/** 2.22: dos lados cuentan como paralelos hasta 3° de diferencia (seno de 3°). */
+const val SENO_PARALELO = 0.0523
 /** Campos del teclado al medir un mueble. */
 val CAMPOS_MUEBLE = listOf("anc" to "Ancho", "fon" to "Fondo")
 
@@ -1916,6 +1921,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
 
     /** Un toque (lápiz o dedo) sin arrastrar: elige una puerta o ventana, un trazo, o cambia o suelta la selección. */
     private fun elegirConToque(q: Pt) {
+        colocando?.let { c -> if (c.startsWith("paralelo:")) { elegirParalelo(q, c); return } }
         colocando?.let { c -> if (c.startsWith("vano:")) { ponerVanoEn(q, c.substringAfter(':')); return } }
         colocando?.let { c -> if (c.startsWith("medida:")) { porMedidas(toW(q), c.substringAfter(':')); return } }
         colocando?.let { c -> if (c !in Elemento.LINEALES) { colocar(c, toW(q)); return } else { alAviso(avisoTrazar(c)); return } }
@@ -2286,6 +2292,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (e.tipo == "local") return s.altura.takeIf { it > 0 } ?: 2.50
         if (e.tipo == "uso") return valorUso(e, s, f)
         if (e.tipo == "mover") return 0.0
+        if (e.tipo == "paralelo") return byId(e.refId)?.let { r -> medirParalelo(r, e.refLado, s, e.i, f)?.valor } ?: 0.0
         if (e.tipo == "radio") return 0.0
         if (e.tipo == "diag") { val B = e.base.firstOrNull { it.id == e.id } ?: s; return D(B.pts[e.i], B.pts[(e.i + 2) % 4]) }
         if (e.tipo == "vano") {
@@ -2314,6 +2321,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             (if (t == "corrediza" || t == "vcorrediza") listOf("hoj" to "Hojas") else emptyList()) }
         "uso" -> camposUso(e, s)
         "mover" -> listOf("mov" to "Mover")
+        "paralelo" -> camposParalelo(e, s)
         else -> camposDe(s, e.i)
     }
 
@@ -2345,6 +2353,8 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
                 (if (e.f == "dsf") " · de la línea a la barra" else if (e.f == "alt") " · altura sobre el piso" else "")
             return EstadoTeclado(t, camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m", prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false) }
         if (e.tipo == "mover") return EstadoTeclado("Mover el lado ${i + 1} · ${textoMover(s, i)}", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
+            prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
+        if (e.tipo == "paralelo") return EstadoTeclado("Distancia entre paralelos · se mueve el que tocaste al último", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
             prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
         if (e.tipo == "radio") return EstadoTeclado("Redondear la esquina · punto ${i + 1}", camposEd(e, s), e.f, false, e.anc, e.str.ifEmpty { "0" }, e.fresh, "m",
             prefs.ajuste, null, false, e.aviso, filaAncla = null, filaAjuste = false, curva = false)
@@ -2384,6 +2394,9 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
             e.vals["rad"]?.let { r -> if (r > 0) conVanos { e.aviso = redondear(f, e.i, r) } }; follow(setOf(f.id)); render(); return }
         if (e.tipo == "diag") { shapes = deepCopy(e.base); val f = edS()
             e.aviso = e.vals["dia"]?.let { d -> aplicarDiagonal(f, e.i, d) }; follow(setOf(f.id)); render(); return }
+        if (e.tipo == "paralelo") { shapes = deepCopy(e.base); val f = edS(); e.aviso = null
+            for ((k, x) in e.vals) e.aviso = aplicarParalelo(e, f, k, x) ?: e.aviso
+            follow(setOf(f.id)); render(); return }
         if (e.tipo != "lado") { shapes = deepCopy(e.base); aplicarMedidaExtra(e, edS()); render(); return }
         shapes = deepCopy(e.base); val s = edS(); val i = e.i; val V = e.vals
         if (compat) {
@@ -2477,7 +2490,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         val e = ed ?: return
         if (compat) { e.anc = a; prefs.anc = a; alPrefs(prefs); applyPad(); alUi(); return }
         if (e.tipo == "vano") { if (e.vals.isNotEmpty()) bake(); e.anc = a; setupPad(); render(); alUi(); return }
-        if (e.tipo == "local" || e.tipo == "nivel" || e.tipo == "mueble" || e.tipo == "cuarto" || e.tipo == "radio" || e.tipo == "diag") return
+        if (e.tipo == "local" || e.tipo == "nivel" || e.tipo == "mueble" || e.tipo == "cuarto" || e.tipo == "radio" || e.tipo == "diag" || e.tipo == "paralelo") return
         if (e.anclaForzada != null || e.bloqueado) return // #28: el extremo pegado manda
         e.anc = a; if (e.vals.isNotEmpty()) { marcarCambio(); applyPad() } else render(); alUi()
     }
@@ -2755,6 +2768,7 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
     }
 
     fun textoColocar(c: String): String = when {
+        c.startsWith("paralelo:") -> "Toca el muro o la línea paralela"
         c.startsWith("vano:") -> "Toca el muro donde va: " + Vano.nombre(c.substringAfter(':')).lowercase()
         c == "medida:cuarto" -> "Toca donde va la esquina del cuarto"
         c == "medida:muro" -> "Toca donde empieza el muro"
@@ -3586,6 +3600,87 @@ class Plano(var rnd: () -> Double = { Math.random() }, val compat: Boolean = fal
         if (ed != null) closePad(true)
         selLado = j
         ed = Edicion(s.id, j, snap(), snap(), "mov", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "mover" }
+        setupPad(); padVisible = true; render(); placePad(); ui()
+    }
+
+    // ---------- 2.22: distancia entre dos muros o líneas paralelas ----------
+    // Rafael: «que dos trazos se puedan separar paralelamente por distancia». Se elige un lado recto, «Distancia», y se
+    // toca otro lado recto paralelo (del mismo trazo o de otro). El teclado da la separación de cara a cara (lo que se
+    // mide en obra) o de eje a eje; al escribirla se recorre el lado que se tocó al último, paralelo a sí mismo, y los
+    // muros unidos lo siguen (como «Mover»). El primero no se mueve.
+
+    /** Separación de dos lados casi paralelos: [valor] en m y hacia dónde (sobre la normal izquierda del que se mueve) se aleja. */
+    class Paralelo(val valor: Double, val alejar: Double)
+
+    /**
+     * Separación entre el lado [ja] de [A] (quieto) y el lado [jb] de [B] (el que se mueve), medida sobre la normal de
+     * [A] en el centro de [B]: "lib" de cara a cara (si son líneas, de línea a línea) o "eje" de eje a eje.
+     * null si alguno es curvo, no son paralelos (más de 3°) o están sobre la misma recta.
+     */
+    fun medirParalelo(A: Forma, ja: Int, B: Forma, jb: Int, que: String): Paralelo? {
+        if (ja !in 0 until segN(A) || jb !in 0 until segN(B) || (A.id == B.id && ja == jb)) return null
+        val (a0, a1, bua) = segAB(A, ja); val (b0, b1, bub) = segAB(B, jb)
+        if (bua != 0.0 || bub != 0.0) return null
+        val La = D(a0, a1); val Lb = D(b0, b1); if (La < 1e-9 || Lb < 1e-9) return null
+        val ux = (a1.x - a0.x) / La; val uy = (a1.y - a0.y) / La; val vx = (b1.x - b0.x) / Lb; val vy = (b1.y - b0.y) / Lb
+        if (Js.abs(ux * vy - uy * vx) > SENO_PARALELO) return null
+        val nax = -uy; val nay = ux; val nbx = -vy; val nby = vx
+        val dot = if (nax * nbx + nay * nby >= 0) 1.0 else -1.0
+        val dB = ((b0.x + b1.x) / 2 - a0.x) * nax + ((b0.y + b1.y) / 2 - a0.y) * nay
+        if (Js.abs(dB) < 1e-6) return null
+        val sg = if (dB > 0) 1.0 else -1.0
+        // posiciones sobre la normal de A: el eje de cada muro (la línea dibujada más su desfase) y su medio grosor
+        val pA = ejes(A).getOrElse(ja) { 0.0 }; val pB = dB + ejes(B).getOrElse(jb) { 0.0 } * dot
+        val tA = if (A.uso(ja) == "barra") 0.0 else thAt(A, ja); val tB = if (B.uso(jb) == "barra") 0.0 else thAt(B, jb)
+        val v = if (que == "eje") Js.abs(pB - pA) else if (sg > 0) (pB - tB / 2) - (pA + tA / 2) else (pA - tA / 2) - (pB + tB / 2)
+        return Paralelo(v, sg * dot)
+    }
+
+    private fun camposParalelo(e: Edicion, s: Forma): List<Pair<String, String>> {
+        val r = byId(e.refId); val conGrosor = thAt(s, e.i) != 0.0 || (r != null && thAt(r, e.refLado) != 0.0)
+        return if (conGrosor) listOf("lib" to "Entre caras", "eje" to "Entre ejes") else listOf("lib" to "Separación")
+    }
+
+    /** Recorre el lado que se mueve para que la separación [que] quede en [x]. Devuelve el aviso, o null si quedó. */
+    private fun aplicarParalelo(e: Edicion, s: Forma, que: String, x: Double): String? {
+        val r = byId(e.refId) ?: return "Ya no existe el otro muro"
+        if (x <= 0) return "La separación debe ser mayor que 0"
+        if (x > 100) return "Máximo 100 m"
+        val m = medirParalelo(r, e.refLado, s, e.i, que) ?: return "Ya no son paralelos"
+        val d = (x - m.valor) * m.alejar
+        if (!moverLadoGeo(s, e.i, d)) return "Solo se mueve un lado recto"
+        // si el lado quieto es del mismo trazo y lo arrastró un vecino, se avisa (no se corrige a la fuerza)
+        val despues = medirParalelo(r, e.refLado, s, e.i, que)?.valor ?: return "Ya no son paralelos"
+        return if (Js.abs(despues - x) > 5e-4) "No se pudo: los muros unidos no lo permiten" else null
+    }
+
+    /** Barra de lo elegido → «Distancia»: el lado elegido se queda quieto y se toca el otro. */
+    fun empezarParalelo() {
+        val s = sel() ?: return
+        if (s.libre) { alAviso("Corrige el trazo a mano alzada para medir su distancia"); return }
+        val j = (selLado ?: ladoTocado).takeIf { it < segN(s) } ?: return
+        if (Js.o0(s.bulge.getOrNull(j)) != 0.0) { alAviso("Solo entre lados rectos"); return }
+        if (ed != null) closePad(true)
+        selLado = j; colocando = "paralelo:${s.id}:$j"
+        alAviso("Toca el muro o la línea paralela · se moverá esa"); ui(); render()
+    }
+
+    private fun elegirParalelo(q: Pt, c: String) {
+        val p = c.removePrefix("paralelo:").split(':'); val r = p.getOrNull(0)?.toIntOrNull()?.let { byId(it) }; val ja = p.getOrNull(1)?.toIntOrNull()
+        if (r == null || ja == null || ja >= segN(r)) { colocando = null; ui(); render(); return }
+        val h = hitLado(q.x, q.y)
+        if (h == null) { alAviso("Toca el otro muro o línea, paralelo al elegido"); return }
+        val (s, jb) = h
+        if (s.id == r.id && jb == ja) { alAviso("Ese es el mismo muro: toca el de enfrente"); return }
+        if (s.libre) { alAviso("Corrige el trazo a mano alzada para medir su distancia"); return }
+        if (Js.o0(s.bulge.getOrNull(jb)) != 0.0) { alAviso("Solo entre lados rectos"); return }
+        if (medirParalelo(r, ja, s, jb, "lib") == null) {
+            val (a0, a1) = segAB(r, ja); val (b0, b1) = segAB(s, jb)
+            var g = Js.abs(Js.atan2(a1.y - a0.y, a1.x - a0.x) - Js.atan2(b1.y - b0.y, b1.x - b0.x)) * 180 / Math.PI % 180
+            if (g > 90) g = 180 - g
+            alAviso(if (g < 3) "Están sobre la misma línea" else "No son paralelos: hay ${Js.toFixed(g, 1)}° entre ellos"); return }
+        colocando = null; selId = s.id; selLado = jb; selPunto = null; selVano = null
+        ed = Edicion(s.id, jb, snap(), snap(), "lib", LinkedHashMap(), "", true, "a").apply { guardado = false; tipo = "paralelo"; refId = r.id; refLado = ja }
         setupPad(); padVisible = true; render(); placePad(); ui()
     }
 

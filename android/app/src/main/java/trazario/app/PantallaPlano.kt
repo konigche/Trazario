@@ -139,6 +139,8 @@ class PantallaPlano(
     private val aConvertir = BotonAccion(ctx, "convertir", "Convertir")
     private val aDividir = BotonAccion(ctx, "dividir", "Dividir")
     private val aMover = BotonAccion(ctx, "mover", "Mover")
+    /** 2.22: separar este muro de otro paralelo a una medida (se toca el otro). */
+    private val aDistancia = BotonAccion(ctx, "paralelo", "Distancia")
     private val aAltura = BotonAccion(ctx, "altura", "Altura")
     private val aColumna = BotonAccion(ctx, "columna", "Columna")
     /** 2.19: escalera en espejo y lo que hay debajo. */
@@ -154,7 +156,7 @@ class PantallaPlano(
     private var ctxPos: Pair<Int, Int>? = null
     /** Las acciones de la barra de lo elegido que aplican ahora (visibles o mandadas a «Más»). */
     private fun accionesBarra(): List<BotonAccion> = listOf(aVano, aLocal, aCara, aMedidas, aAbatir, aMano, aEditar, aFoto, aGirar, aDuplicar,
-        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aForma, aConvertir, aColumna, aMover, aDividir, aAltura, aVoltearEsc, aDebajo, aGrosor, aTipoVano, aSeparar, aDibujarCorte, aBorrar).filter { it.visibility == VISIBLE }
+        aAlargar, aRedondear, aEsquina, aDiagonal, aCorregir, aForma, aConvertir, aColumna, aMover, aDistancia, aDividir, aAltura, aVoltearEsc, aDebajo, aGrosor, aTipoVano, aSeparar, aDibujarCorte, aBorrar).filter { it.visibility == VISIBLE }
     /** Capa a pantalla completa (diálogo de nombre); el lápiz no dibuja debajo. */
     private var capa: View? = null
     // teclado, paneles, aviso
@@ -218,7 +220,7 @@ class PantallaPlano(
         barra.agregar(aMedidas, 95); barra.agregar(aAbatir, 60); barra.agregar(aMano, 55)
         barra.agregar(aEditar, 95); barra.agregar(aFoto, 70); barra.agregar(aGirar, 60); barra.agregar(aDuplicar, 65)
         barra.agregar(aAlargar, 80); barra.agregar(aRedondear, 80); barra.agregar(aEsquina, 82); barra.agregar(aDiagonal, 75)
-        barra.agregar(aCorregir, 92); barra.agregar(aConvertir, 89); barra.agregar(aColumna, 91); barra.agregar(aMover, 87); barra.agregar(aDividir, 78); barra.agregar(aAltura, 84); barra.agregar(aVoltearEsc, 85); barra.agregar(aForma, 93); barra.agregar(aDebajo, 90)
+        barra.agregar(aCorregir, 92); barra.agregar(aConvertir, 89); barra.agregar(aColumna, 91); barra.agregar(aMover, 87); barra.agregar(aDistancia, 86); barra.agregar(aDividir, 78); barra.agregar(aAltura, 84); barra.agregar(aVoltearEsc, 85); barra.agregar(aForma, 93); barra.agregar(aDebajo, 90)
         barra.agregar(aGrosor, 70); barra.agregar(aTipoVano, 88); barra.agregar(aSeparar, 86); barra.agregar(aDibujarCorte, 94)
         barra.agregar(aBorrar, 100)
         barra.mas.alTocar = { alternarPopover("mas") }
@@ -250,6 +252,7 @@ class PantallaPlano(
         aDebajo.alTocar = { alternarPopover("debajo") }
         aColumna.alTocar = { cerrarPopover(); pl.convertir("columna"); actualizar() }
         aMover.alTocar = { cerrarPopover(); pl.medirMover(); actualizar() }
+        aDistancia.alTocar = { cerrarPopover(); pl.empezarParalelo(); actualizar() }
         aDividir.alTocar = { cerrarPopover(); pl.dividirLado(); actualizar() }
         aAltura.alTocar = { cerrarPopover(); pl.medirUso(); actualizar() }
         aTipoVano.alTocar = { alternarPopover("tipovano") }
@@ -418,7 +421,7 @@ class PantallaPlano(
         herramientas[0].second.marca = if (e.grosorActivo == 0.0) "—" else grosores.firstOrNull { Js.abs(it.th - e.grosorActivo) < 1e-6 }?.etiqueta ?: Js.toFixed(e.grosorActivo * 100, 0)
         bGrosor.fijar(e.grosorActivo); bGrosor.activo = popoverTipo == "grosor"
         bDeshacer.habilitado = e.puedeDeshacer; bRehacer.habilitado = e.puedeRehacer
-        bBiblioteca.activo = popoverTipo == "biblioteca" || (e.colocando != null && e.colocando != "nota" && e.colocando != queEje())
+        bBiblioteca.activo = popoverTipo == "biblioteca" || (e.colocando != null && e.colocando != "nota" && e.colocando != queEje() && e.colocando?.startsWith("paralelo:") != true)
         bNota.activo = e.colocando == "nota"
         val q = queEje(); bEje.activo = e.colocando == q
         bCorte.activo = e.colocando == "corte"; bCorte.visibility = if (hoja.clase == "planta") VISIBLE else GONE
@@ -456,7 +459,8 @@ class PantallaPlano(
         ver(aConvertir, trazo && !e.esLibre && enPlanta); ver(aColumna, trazo && e.chico && e.usoSel != "columna" && enPlanta)
         // 2.18: Mover y Dividir toman el lado tocado aunque esté elegido todo el trazo (sin cambiar a «Solo este muro»)
         val objeto = e.cerrado && e.usoSel in Forma.OBJETOS
-        ver(aMover, trazo && e.ladoRecto && !objeto); ver(aDividir, trazo && !e.esLibre && e.ladoRecto && !objeto)
+        ver(aMover, trazo && e.ladoRecto && !objeto); ver(aDistancia, trazo && !e.esLibre && e.ladoRecto && !objeto)
+        aDistancia.activo = e.colocando?.startsWith("paralelo:") == true; ver(aDividir, trazo && !e.esLibre && e.ladoRecto && !objeto)
         ver(aAltura, trazo && enPlanta && e.usoSel != "columna")
         aConvertir.activo = popoverTipo == "convertir"
         val esEsc = esElem && el == "mueble" && trazario.core.Escaleras.es(e.elemClave)
@@ -695,6 +699,7 @@ class PantallaPlano(
         if (hoja.clase != "alzado") {
             c("Convertir en barra, muro bajo, isla, mesa o columna", "Elige un trazo primero", "convertir", "cocina barra isla mesa columna estructural pretil") { if (pl.sel() != null) alternarPopover("convertir") else aviso.mostrar("Toca primero el trazo que quieres convertir") }
             c("Mover un muro entero", "Elige el muro y «Solo este muro», luego arrastra o escribe", "mover", "alinear eje desplazar recorrer") { if (pl.sel() != null) { pl.elegirAlcance("uno"); pl.medirMover() } else aviso.mostrar("Toca primero el muro que quieres mover") }
+            c("Separar dos muros paralelos a una distancia", "Elige un muro, «Distancia» y toca el paralelo: se mueve ese", "paralelo", "paralelo separacion separación distancia offset ancho libre entre muros pasillo") { if (pl.sel() != null) { pl.elegirAlcance("uno"); pl.empezarParalelo() } else aviso.mostrar("Toca primero el muro que se queda quieto") }
             c("Dividir un muro", "Para darle a cada parte su grosor, altura o uso", "dividir", "partir cortar segmento") { if (pl.sel() != null) { pl.elegirAlcance("uno"); pl.dividirLado() } else aviso.mostrar("Toca primero el muro que quieres dividir") }
         }
         c("Deshacer", null, "undo", "atras") { pl.deshacer() }
@@ -774,6 +779,7 @@ class PantallaPlano(
             aConvertir -> ops.add(Triple("Convertir en muro bajo, barra, isla, mesa o columna", "convertir", { cerrarPopover(); alternarPopover("convertir") }))
             aColumna -> ops.add(Triple("Hacerlo columna (estructural)", "columna", { cerrarYActualizar(); pl.convertir("columna") }))
             aMover -> ops.add(Triple("Mover este muro entero", "mover", { cerrarPopover(); pl.medirMover(); actualizar() }))
+            aDistancia -> ops.add(Triple("Distancia a otro muro paralelo", "paralelo", { cerrarPopover(); pl.empezarParalelo(); actualizar() }))
             aDividir -> ops.add(Triple("Dividir este muro en dos", "dividir", { cerrarYActualizar(); pl.dividirLado() }))
             aAltura -> ops.add(Triple("Altura, grosor y desfase", "altura", { cerrarPopover(); pl.medirUso(); actualizar() }))
             aEditar -> ops.add(Triple(aEditar.etiqueta, aEditar.icono, { cerrarYActualizar(); aEditar.alTocar?.invoke() }))

@@ -161,6 +161,8 @@ object Iconos {
         // 2.18: convertir, dividir, mover un muro, columna y altura
         "convertir" to listOf(El.Rect(3f, 3f, 8.5f, 8.5f, 1.6f), El.Circ(16.5f, 16.5f, 4.2f), El.P("M14 6.5h4.5V11"), El.P("M16.5 9l2 2 2-2")),
         "dividir" to p("M3 12h18", "M12 6.5v11", "M9.5 6.5h5M9.5 17.5h5"),
+        // 2.22 «Distancia»: dos muros paralelos y la cota entre ellos
+        "paralelo" to p("M5 4v16", "M19 4v16", "M8 12h8", "M10 10l-2 2 2 2", "M14 10l2 2-2 2"),
         "mover" to p("M3 12h18", "M12 3.5v5M9.8 5.7 12 3.5l2.2 2.2", "M12 20.5v-5M9.8 18.3l2.2 2.2 2.2-2.2"),
         "columna" to listOf(El.Rect(6.5f, 6.5f, 11f, 11f, 1f), El.P("M6.5 6.5l11 11M17.5 6.5l-11 11")),
         "altura" to p("M12 4v16", "M9.5 6.5 12 4l2.5 2.5", "M9.5 17.5 12 20l2.5-2.5", "M4 20h16", "M4 4h16"),
