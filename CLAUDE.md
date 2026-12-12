@@ -43,7 +43,7 @@ Y transmite esta regla: si delegas trabajo a otra sesión o dejas instrucciones 
 - Lo que no se ve es exacto; lo que se ve parece hecho a mano.
 - Sube `versionCode` y `versionName` en cada APK (`android/app/build.gradle.kts`).
 - **Nunca regeneres la firma** (`/mnt/project-files/firma/`): Rafael perdería sus libretas.
-- **No uses GitHub Actions** (Rafael no tiene minutos).
+- **GitHub Actions sí, solo `.github/workflows/apk.yml`** (desde 2026-12-12, Rafael: «entonces hazlo desde GitHub»; la repo es pública y sale gratis): en cada push a `main` que toque `android/` corre `:core:test` y, con los secretos de la firma cargados por Rafael, deja las APK firmadas en la pestaña Actions. Nunca pidas la llave por chat ni agregues otros workflows sin que Rafael lo pida.
 
 ## Estructura
 - `android/core/`: núcleo JVM puro (geometría, reconocimiento, solver, uniones, cuartos, render a `Lienzo`, DXF, DWG, PDF, libretas). Pruebas JUnit en `android/core/src/test/`.

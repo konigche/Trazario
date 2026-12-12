@@ -41,7 +41,7 @@ No necesitas pedirme permiso para nada de eso.
      cd android && ./gradlew -Ptrazario.espejo=true :core:test :app:assembleViwoodsRelease :app:assembleGeneralRelease
    Sube versionCode y versionName en android/app/build.gradle.kts en cada APK. Las APK salen en
    android/app/build/outputs/apk/{viwoods,general}/release/. Entrégamelas con nombre Trazario-viwoods-X.Y.apk y
-   Trazario-general-X.Y.apk para descargar. No uses GitHub Actions.
+   Trazario-general-X.Y.apk para descargar. GitHub Actions ya compila las APK en cada push a `main` (`.github/workflows/apk.yml`); no agregues otros workflows.
 5. Háblame en español sencillo, sin tecnicismos. Prefiero pocas entregas grandes. Si cambias la entrada del lápiz o la
    tinta rápida, entrégalo solo y con interruptor, como dice CLAUDE.md.
 

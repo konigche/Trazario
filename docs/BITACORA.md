@@ -43,6 +43,21 @@ Cuando crees una rama nueva, agrégala a la tabla.
 
 ## Entradas (lo más nuevo arriba)
 
+### Sin versión · 2026-12-12 · APK desde GitHub Actions
+- **Qué cambió:** `.github/workflows/apk.yml`. En cada push a `main` que toque `android/` (o a mano con «Run
+  workflow» en la pestaña Actions) GitHub corre las pruebas del núcleo y, si Rafael cargó los 4 secretos de la firma,
+  compila las APK viwoods y general firmadas con la llave de siempre y las deja para descargar como artifact
+  `Trazario-X.Y`. Sin secretos solo revisa que la app compile.
+- **Decisiones de Rafael:** «Pero si lo haces tu gastas tokens y si lo hace GitHub es gratis no?» … «entonces hazlo
+  desde GitHub». Esto reemplaza la regla vieja «No uses GitHub Actions» en `CLAUDE.md`.
+- **Interpretaciones mías sin confirmar:** que compile en cada push a `main` (no en ramas ni PR) y que los artifacts
+  duren 30 días. La repo es pública, así que cualquiera con cuenta de GitHub puede bajar esas APK (la llave no va
+  dentro de la APK).
+- **Lecciones:** el workflow falla a propósito si la firma no empieza con `a955066c`, para que nunca salga una APK
+  con otra llave. Desde el entorno de Claude no se puede leer el estado de Actions.
+- **Pendiente para quien siga:** que Rafael cargue los secretos y confirme que el primer artifact se instala encima
+  de la 2.21 sin desinstalar.
+
 ### 2.22 · 2026-12-12 · versionCode 43 · rama main
 - **Qué cambió:**
   1. **Distancia entre dos trazos paralelos.** Eliges un muro o línea recta, tocas «Distancia» en la barra (o en el

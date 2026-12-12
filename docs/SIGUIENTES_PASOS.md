@@ -138,7 +138,7 @@ Lo que sigue viene de 1.4–1.5 y Rafael ya no lo ha reportado como problema:
 
 ### 2.2 Compilar
 
-- **No uses GitHub Actions** (Rafael no tiene minutos).
+- **GitHub Actions (desde 2026-12-12):** `.github/workflows/apk.yml` compila en cada push a `main` que toque `android/` (o con «Run workflow»). Corre `:core:test`; si existen los secretos `TRAZARIO_JKS_BASE64`, `TRAZARIO_CLAVE`, `TRAZARIO_ALIAS` y `TRAZARIO_CLAVE_ALIAS`, arma `firma.properties` en el equipo de GitHub, compila viwoods y general, comprueba que el certificado empiece con `a955066c` y sube el artifact `Trazario-X.Y` (30 días) a la pestaña Actions. Sin secretos solo revisa que `:app` compile. Rafael carga los secretos él mismo; nunca se piden por chat. Desde este entorno no se puede leer el resultado de Actions (el proxy lo bloquea): pídele a Rafael que mire la pestaña.
 - La APK se compila en la nube con `dl.google.com` permitido (2.6: entorno por defecto de la cuenta de Rafael, red
   sin restricción; también existe un entorno personal «Trazario» con ese host). SDK en `~/android-sdk` (cmdline-tools,
   `platforms;android-35`, `build-tools;35.0.0`), `android/local.properties` con `sdk.dir`. El contenedor se borra al
